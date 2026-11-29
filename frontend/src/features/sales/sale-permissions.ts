@@ -1,19 +1,21 @@
 import { canOpenScreen } from '@gestaonf/permissions';
-import type { SaleStatus } from '../../api/client';
+import type { Sale } from '../../api/client';
 import type { PermissionView } from '../permissions/usePermissions';
 
-export type SaleActions = Readonly<{ edit: boolean; remove: boolean; finance: boolean }>;
+export type SaleActions = Readonly<{ edit: boolean; remove: boolean; discard: boolean; finance: boolean }>;
 
-export const noSaleActions: SaleActions = { edit: false, remove: false, finance: false };
+export const noSaleActions: SaleActions = { edit: false, remove: false, discard: false, finance: false };
 
-/** Regra única das ações da venda na interface (D15). O servidor decide do mesmo jeito (D14). */
-export function saleActions(status: SaleStatus, access: Pick<PermissionView, 'can' | 'viewer'>): SaleActions {
-  if (status === 'CANCELED') return noSaleActions;
+/** O descarte do próprio rascunho pede Criar vendas. O de outra pessoa pede Excluir venda. */
+export function saleActions(sale: Pick<Sale, 'status' | 'createdByUserId'>, access: Pick<PermissionView, 'can' | 'viewer'>, userId: string): SaleActions {
+  if (sale.status === 'CANCELED') return noSaleActions;
+  const draft = sale.status === 'DRAFT';
   return {
-    edit: access.can(status === 'DRAFT' ? 'sales.create' : 'sales.edit'),
-    remove: access.can('sales.delete'),
+    edit: access.can(draft ? 'sales.create' : 'sales.edit'),
+    remove: !draft && access.can('sales.delete'),
+    discard: draft && access.can(sale.createdByUserId === userId ? 'sales.create' : 'sales.delete'),
     // O Financeiro só lista parcelas de vendas confirmadas.
-    finance: status === 'CONFIRMED' && canOpenScreen(access.viewer, 'finance'),
+    finance: sale.status === 'CONFIRMED' && canOpenScreen(access.viewer, 'finance'),
   };
 }
 

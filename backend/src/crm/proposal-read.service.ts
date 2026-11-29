@@ -1,11 +1,12 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { customers, services, crmContacts, crmOpportunities, crmProposalItems, crmProposals } from '@gestaonf/database/schema';
+import { customers, services, crmContacts, crmOpportunities, crmProposalItems, crmProposals, sales } from '@gestaonf/database/schema';
 import { and, count, desc, eq, exists, ilike, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.module.js';
 import { CrmPolicyService } from './crm-policy.service.js';
 import { inCompanies, period } from './crm-query.js';
 import { escapeLike } from './crm-normalization.js';
 import { proposalCode } from './proposal-money.js';
+import { activeProposalSale } from './proposal-sale-link.js';
 import type { CrmContext } from './crm.schemas.js';
 import type { ProposalList, ProposalPrefill } from './proposal.schemas.js';
 
@@ -39,7 +40,10 @@ export class ProposalReadService {
     const db = this.database.db;
     const join = and(eq(crmOpportunities.companyId, crmProposals.companyId), eq(crmOpportunities.id, crmProposals.opportunityId));
     const [items, [summary]] = await Promise.all([
-      db.select({ proposal: crmProposals, contactName: crmContacts.name, assignedUserId: crmOpportunities.assignedUserId }).from(crmProposals)
+      db.select({
+        proposal: crmProposals, contactName: crmContacts.name, assignedUserId: crmOpportunities.assignedUserId,
+        hasActiveSale: exists(db.select({ id: sales.id }).from(sales).where(activeProposalSale(crmProposals.companyId, crmProposals.id))).mapWith(Boolean),
+      }).from(crmProposals)
         .innerJoin(crmOpportunities, join).innerJoin(crmContacts, and(eq(crmContacts.companyId, crmProposals.companyId), eq(crmContacts.id, crmProposals.contactId)))
         .where(filter).orderBy(desc(crmProposals.createdAt), desc(crmProposals.id)).limit(input.limit).offset(input.offset),
       db.select({ total: count(), totalAmount: sql<string>`coalesce(sum(${crmProposals.totalAmount}), 0)::text`,

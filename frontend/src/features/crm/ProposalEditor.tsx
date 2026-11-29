@@ -56,7 +56,12 @@ function payloadRows(items: Row[]): ProposalItemInput[] {
     return { serviceId: item.serviceId, quantity: quantity.toFixed(4), unitPrice, discountType: item.discountType, discountInput, description: text(item.description) };
   });
 }
-const actions: Record<string, string> = { CREATED: 'Proposta criada', UPDATED: 'Rascunho atualizado', SENT: 'Envio registrado', ACCEPTED: 'Aceite registrado', DECLINED: 'Recusa registrada', CONVERTED: 'Pedido criado' };
+const actions: Record<string, string> = {
+  CREATED: 'Proposta criada', UPDATED: 'Rascunho atualizado', SENT: 'Envio registrado',
+  ACCEPTED: 'Aceite registrado', DECLINED: 'Recusa registrada', CONVERTED: 'Pedido criado',
+  SALE_DRAFT_CREATED: 'Pedido criado em rascunho', SALE_DRAFT_DISCARDED: 'Rascunho do pedido descartado',
+  SALE_CONFIRMED: 'Pedido confirmado', CONVERSION_REVERTED: 'Pedido excluído; proposta disponível para novo pedido',
+};
 
 export function ProposalEditor({ companyId, source, onClose, onSaved }: { companyId: string; source: ProposalSource; onClose: () => void; onSaved: (id: string, message: string) => void }) {
   const navigate = useNavigate();
@@ -91,6 +96,7 @@ export function ProposalEditor({ companyId, source, onClose, onSaved }: { compan
     quickServiceTrigger.current = null;
   }, [quickServiceOpen]);
   const current = detail.data;
+  const linkedSale = current?.sale;
   const candidates = prefill.data?.customerCandidates ?? [];
   const totals = useMemo(() => {
     let gross = 0, discount = 0;
@@ -105,7 +111,20 @@ export function ProposalEditor({ companyId, source, onClose, onSaved }: { compan
   const customerMode = canCreateCustomer ? draft?.customerMode : 'EXISTING';
   const update = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft(valueDraft => valueDraft ? { ...valueDraft, [key]: value } : valueDraft);
   const updateRow = (key: string, change: Partial<Row>) => setDraft(value => value ? { ...value, items: value.items.map(row => row.key === key ? { ...row, ...change } : row) } : value);
-  const refresh = async () => { await Promise.all([detail.refetch(), queryClient.invalidateQueries({ queryKey: ['proposals', companyId] }), queryClient.invalidateQueries({ queryKey: ['crm-opportunities', companyId] }), queryClient.invalidateQueries({ queryKey: ['crm-status-count', companyId] }), queryClient.invalidateQueries({ queryKey: ['crm', 'overview'] })]); };
+  const refresh = async (includeHistory = false) => {
+    const updates = [
+      detail.refetch(),
+      queryClient.invalidateQueries({ queryKey: ['proposals', companyId] }),
+      queryClient.invalidateQueries({ queryKey: ['crm-opportunities', companyId] }),
+      queryClient.invalidateQueries({ queryKey: ['crm-status-count', companyId] }),
+      queryClient.invalidateQueries({ queryKey: ['crm', 'overview'] }),
+    ];
+    if (includeHistory && current) {
+      updates.push(queryClient.invalidateQueries({ queryKey: ['proposal-history', companyId, current.id] }));
+      updates.push(queryClient.invalidateQueries({ queryKey: ['crm-history', companyId, current.contactId] }));
+    }
+    await Promise.all(updates);
+  };
   const save = useMutation({ mutationFn: async () => {
     if (!draft) throw new Error('Aguarde o carregamento da proposta.');
     const items = payloadRows(draft.items);
@@ -135,8 +154,12 @@ export function ProposalEditor({ companyId, source, onClose, onSaved }: { compan
     return api.proposalAction(companyId, current.id, input.action, { expectedVersion: current.version, ...(input.action === 'decline' ? { reason: text(input.reason ?? '') } : {}) }, crypto.randomUUID());
   }, onSuccess: async (result: ProposalResult, variables) => {
     setPanel('NONE'); setReason(''); setError('');
-    await refresh();
-    if (variables.action === 'convert' && result.reviewUrl) { navigate(result.reviewUrl); return; }
+    await refresh(variables.action === 'convert');
+    if (variables.action === 'convert') {
+      if (result.reviewUrl) navigate(result.reviewUrl);
+      else setNotice('Pedido criado em rascunho.');
+      return;
+    }
     if (variables.action === 'send') pdf.mutate();
     setNotice(variables.action === 'send' ? 'Proposta criada e PDF gerado.' : variables.action === 'accept' ? 'Proposta aceita.' : 'Proposta recusada.');
   }, onError: (reason) => setError(reason instanceof Error ? reason.message : 'Não foi possível concluir a ação.') });
@@ -251,7 +274,15 @@ export function ProposalEditor({ companyId, source, onClose, onSaved }: { compan
                 </div>)}
               </div>
             </div>
-            {current?.sale && <div className="proposal-linked-sale"><Check size={17} /> Pedido {current.sale.orderCode} vinculado. <button type="button" onClick={() => navigate(`/portal-de-servicos?editar=${current.sale!.id}&empresa=${companyId}`)}>Abrir pedido <ArrowRight size={14} /></button></div>}
+            {linkedSale && <div className="proposal-linked-sale">
+              <Check size={17} aria-hidden="true" />
+              <span>{linkedSale.status === 'DRAFT'
+                ? `Pedido #${linkedSale.orderCode} em rascunho, aguardando confirmação.`
+                : `Pedido #${linkedSale.orderCode} confirmado.`}</span>
+              <button type="button" onClick={() => navigate(`/portal-de-servicos?editar=${linkedSale.id}&empresa=${companyId}`)}>
+                {linkedSale.status === 'DRAFT' ? 'Continuar pedido' : 'Abrir pedido'} <ArrowRight size={14} aria-hidden="true" />
+              </button>
+            </div>}
             {panel === 'DECLINE' && <div className="proposal-action-panel"><strong>Proposta recusada</strong><label className="field">Motivo (opcional)<input value={reason} onChange={(event) => setReason(event.target.value)} maxLength={2000} placeholder="O que o cliente informou?" /></label><button type="button" className="button button--primary" onClick={() => action('decline')} disabled={busy}>Confirmar recusa</button></div>}
             {notice && <p className="proposal-notice" role="status"><Check size={16} />{notice}</p>}{error && <p className="proposal-error" role="alert"><AlertCircle size={16} />{error}{id && <button type="button" onClick={async () => { await detail.refetch(); setDraft(null); setError(''); }}>Recarregar</button>}</p>}
         </div>}
@@ -277,7 +308,7 @@ export function ProposalEditor({ companyId, source, onClose, onSaved }: { compan
                 <button type="button" className="button button--secondary" onClick={() => setPanel('DECLINE')} disabled={busy}>Proposta recusada</button>
                 <button type="button" className="button button--primary" onClick={() => action('accept')} disabled={busy}><Check size={15} /> Proposta aceita</button>
               </>}
-              {current?.status === 'ACCEPTED' && access.can('proposals.convert') && (
+              {current?.status === 'ACCEPTED' && !linkedSale && access.can('proposals.convert') && (
                 <button type="button" className="button button--primary" onClick={() => action('convert')} disabled={busy}>Criar pedido <ArrowRight size={15} /></button>
               )}
             </>}

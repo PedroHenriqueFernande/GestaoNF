@@ -7,6 +7,7 @@ import { CustomersService } from '../customers/customers.service.js';
 import { createCustomerSchema } from '../customers/customers.schemas.js';
 import { requirePermission, type Actor } from '../permissions/actor.js';
 import { requireItemPrice, takeKeptItem, type PricedItem } from '../sales/sale-price-policy.js';
+import { ORDER_CODE_TAKEN } from '../sales/sales-codes.js';
 import { SalesService, constraintName } from '../sales/sales.service.js';
 import { createSaleSchema } from '../sales/sales.schemas.js';
 import { CrmPolicyService, type CrmAccess } from './crm-policy.service.js';
@@ -15,6 +16,7 @@ import { LeadCaptureService } from './lead-capture.service.js';
 import { commandHash, lockKeys, type CrmDb, type CrmTx } from './crm-normalization.js';
 import { createLeadSchema, createEntrySchema, keySchema, type CrmContext } from './crm.schemas.js';
 import { proposalAmounts, proposalCode, proposalTotals } from './proposal-money.js';
+import { activeProposalSale, recordProposalEventInTx } from './proposal-sale-link.js';
 import { createProposalSchema, updateProposalSchema, proposalCommandSchema, declineProposalSchema, proposalSettingsSchema, type CreateProposal, type UpdateProposal, type ProposalItemInput } from './proposal.schemas.js';
 import { parseInput } from '../common/validate.js';
 import type { ProposalSnapshot } from './proposal.types.js';
@@ -72,7 +74,7 @@ export class ProposalsService {
           return result;
         });
       } catch (e) {
-        if (constraintName(e) === 'sales_company_order_code_uq') continue;
+        if (constraintName(e) === ORDER_CODE_TAKEN) continue;
         if (constraintName(e) === 'customers_company_tax_id_uq') throw new ConflictException({ code: 'PROPOSAL_CUSTOMER_CONFLICT', message: 'CPF/CNPJ já cadastrado. Selecione o cliente existente.' });
         throw e;
       }
@@ -115,9 +117,10 @@ export class ProposalsService {
   }
   private async contextForCreation(a: CrmAccess, input: CreateProposal, key: string, tx: CrmTx) {
     if (input.opportunityId) {
-      const opportunity = await this.policy.opportunity(a, input.opportunityId, tx, true);
-      const contact = await this.policy.contact(a, opportunity.contactId, tx, true);
+      const initial = await this.policy.opportunity(a, input.opportunityId, tx);
+      const contact = await this.policy.contact(a, initial.contactId, tx, true);
       this.policy.activeContact(contact);
+      const opportunity = await this.policy.opportunity(a, input.opportunityId, tx, true);
       if (opportunity.archivedAt) throw failure('PROPOSAL_OPPORTUNITY_ARCHIVED', 'Restaure a negociação antes de criar proposta');
       return { contact, opportunity };
     }
@@ -132,7 +135,8 @@ export class ProposalsService {
     const captureKey = commandHash({ proposalCreationKey: key, actor: a.userId });
     const capture = contacts.length ? await this.capture.captureInTx(a, createEntrySchema.parse(common), captureKey, tx, contacts[0].id)
       : await this.capture.captureInTx(a, createLeadSchema.parse({ ...common, lead: { name: customer.name, organizationName: customer.tradeName, taxId: customer.taxId, taxIdKind: customer.taxId ? customer.kind : null, email: customer.email, phone: customer.phone } }), captureKey, tx);
-    const opportunity = await this.policy.opportunity(a, capture.opportunityId, tx, true), contact = await this.policy.contact(a, capture.leadId, tx, true);
+    const contact = await this.policy.contact(a, capture.leadId, tx, true);
+    const opportunity = await this.policy.opportunity(a, capture.opportunityId, tx, true);
     return { contact, opportunity };
   }
   create(ctx: CrmContext, raw: CreateProposal, key: string) {
@@ -157,15 +161,13 @@ export class ProposalsService {
     });
   }
   private result(p: Proposal) { return { proposalId: p.id, proposalNumber: p.proposalNumber, proposalCode: proposalCode(p.proposalNumber), customerId: p.customerId, status: p.status, version: p.version, totalAmount: p.totalAmount }; }
-  private async event(a: CrmAccess, tx: CrmTx, p: Proposal, kind: string, before: Record<string, unknown> | null, after: Record<string, unknown>, reason?: string | null) {
-    const [event] = await tx.insert(crmProposalEvents).values({ companyId: a.companyId, proposalId: p.id, actorType: 'USER', actorUserId: a.userId, eventType: kind, before, after, reason }).returning();
-    await this.history.record(tx, a, { contactId: p.contactId, opportunityId: p.opportunityId, proposalId: p.id, kind: `PROPOSAL_${kind}`, causeReference: `proposal-event:${event.id}`, changes: { proposalCode: proposalCode(p.proposalNumber), eventId: event.id, status: p.status } });
-    await tx.update(crmOpportunities).set({ lastActivityAt: new Date() }).where(and(eq(crmOpportunities.companyId, a.companyId), eq(crmOpportunities.id, p.opportunityId)));
+  private event(a: CrmAccess, tx: CrmTx, p: Proposal, kind: string, before: Record<string, unknown> | null, after: Record<string, unknown>, reason?: string | null) {
+    return recordProposalEventInTx(tx, a, p, kind, before, after, reason);
   }
   async get(ctx: CrmContext, id: string) {
     const a = await this.policy.access(ctx), p = await this.row(a, id);
     const [items, [sale]] = await Promise.all([this.database.db.select().from(crmProposalItems).where(and(eq(crmProposalItems.companyId, a.companyId), eq(crmProposalItems.proposalId, id))).orderBy(asc(crmProposalItems.position)),
-      this.database.db.select({ id: sales.id, orderCode: sales.orderCode, status: sales.status }).from(sales).where(and(eq(sales.companyId, a.companyId), eq(sales.sourceProposalId, id))).limit(1)]);
+      this.database.db.select({ id: sales.id, orderCode: sales.orderCode, status: sales.status }).from(sales).where(activeProposalSale(a.companyId, id)).limit(1)]);
     const { issuedSnapshot: _snapshot, issuedHash: _hash, ...proposal } = p;
     return { ...proposal, proposalCode: proposalCode(p.proposalNumber), items, sale: sale ?? null };
   }
@@ -180,8 +182,8 @@ export class ProposalsService {
     return this.database.db.transaction(async tx => {
       const a = await this.policy.access(ctx, tx), p = await this.row(a, id, tx, true); this.version(p, input.expectedVersion);
       if (p.status !== 'DRAFT') throw new ConflictException('Apenas rascunhos podem ser editados. Duplique a proposta para renegociar.');
+      const contact = await this.policy.contact(a, p.contactId, tx, 'share'); this.policy.activeContact(contact);
       const opportunity = await this.policy.opportunity(a, p.opportunityId, tx, true); if (opportunity.archivedAt) throw failure('PROPOSAL_OPPORTUNITY_ARCHIVED', 'Restaure a negociação');
-      const contact = await this.policy.contact(a, p.contactId, tx); this.policy.activeContact(contact);
       const beforeItems = await tx.select().from(crmProposalItems).where(and(eq(crmProposalItems.companyId, a.companyId), eq(crmProposalItems.proposalId, id))).orderBy(asc(crmProposalItems.position));
       const rows = await this.items(a, input.items, tx, 'PATCH /crm/proposals/:id', beforeItems.map(pricedTerms));
       const [updated] = await tx.update(crmProposals).set({ ...proposalTotals(rows), version: p.version + 1, updatedAt: new Date() }).where(eq(crmProposals.id, id)).returning();
@@ -211,7 +213,8 @@ export class ProposalsService {
     const input = parseInput(action === 'decline' ? declineProposalSchema : proposalCommandSchema, raw);
     return this.command(ctx, `${action}:${id}`, key, input, async (a, tx) => {
       const p = await this.row(a, id, tx, true); this.version(p, input.expectedVersion);
-      const opportunity = await this.policy.opportunity(a, p.opportunityId, tx, true), contact = await this.policy.contact(a, p.contactId, tx); this.policy.activeContact(contact);
+      const contact = await this.policy.contact(a, p.contactId, tx, 'share'); this.policy.activeContact(contact);
+      const opportunity = await this.policy.opportunity(a, p.opportunityId, tx, true);
       if (opportunity.archivedAt) throw failure('PROPOSAL_OPPORTUNITY_ARCHIVED', 'Restaure a negociação');
       if (p.status !== (action === 'send' ? 'DRAFT' : 'SENT')) throw new ConflictException('Estado incompatível com esta ação');
       if (action === 'send') return this.result(await this.issue(a, tx, p, opportunity, contact.customerId));
@@ -241,11 +244,13 @@ export class ProposalsService {
     await this.event(a, tx, updated, 'SENT', { status: p.status }, { status: updated.status });
     return updated;
   }
-  /** Exclusão lógica. Proposta convertida em pedido não pode ser excluída. */
+  /** Exclusão lógica da proposta sem pedido ativo. */
   async remove(ctx: CrmContext, id: string) {
     await this.database.db.transaction(async tx => {
       const a = await this.policy.access(ctx, tx), p = await this.row(a, id, tx, true);
       if (p.status === 'CONVERTED') throw new ConflictException({ code: 'PROPOSAL_CONVERTED', message: 'Proposta convertida em pedido não pode ser excluída.' });
+      const [linked] = await tx.select({ id: sales.id }).from(sales).where(activeProposalSale(a.companyId, id)).limit(1);
+      if (linked) throw new ConflictException({ code: 'PROPOSAL_HAS_ACTIVE_SALE', message: 'Esta proposta tem um pedido vinculado e não pode ser excluída.' });
       const now = new Date();
       const [deleted] = await tx.update(crmProposals).set({ deletedAt: now, deletedByUserId: a.userId, version: p.version + 1, updatedAt: now }).where(eq(crmProposals.id, id)).returning();
       await this.event(a, tx, deleted, 'DELETED', { status: p.status }, { deleted: true });
@@ -255,9 +260,9 @@ export class ProposalsService {
     const input = parseInput(proposalCommandSchema, raw);
     return this.command(ctx, `duplicate:${id}`, key, input, async (a, tx) => {
       const p = await this.row(a, id, tx, true); this.version(p, input.expectedVersion);
+      const contact = await this.policy.contact(a, p.contactId, tx, 'share'); this.policy.activeContact(contact);
       const opportunity = await this.policy.opportunity(a, p.opportunityId, tx, true);
       if (opportunity.archivedAt) throw failure('PROPOSAL_OPPORTUNITY_ARCHIVED', 'Restaure a negociação');
-      const contact = await this.policy.contact(a, p.contactId, tx); this.policy.activeContact(contact);
       const [customer] = await tx.select().from(customers).where(and(eq(customers.companyId, a.companyId), eq(customers.id, p.customerId))).for('share').limit(1);
       if (customer.status !== 'ACTIVE' || contact.customerId !== p.customerId) throw failure('PROPOSAL_CUSTOMER_INVALID', 'Revise o vínculo do cliente antes de duplicar');
       const source = p.issuedSnapshot ? p.issuedSnapshot as unknown as ProposalSnapshot : await this.snapshot(a, p, tx, new Date());
@@ -276,27 +281,24 @@ export class ProposalsService {
     const input = parseInput(proposalCommandSchema, raw);
     return this.command(ctx, `convert:${id}`, key, input, async (a, tx) => {
       const p = await this.row(a, id, tx, true);
-      const opportunity = await this.policy.opportunity(a, p.opportunityId, tx, true);
-      const [existing] = await tx.select().from(sales).where(and(eq(sales.companyId, a.companyId), eq(sales.sourceProposalId, id))).limit(1);
+      const [existing] = await tx.select({ id: sales.id, orderCode: sales.orderCode, status: sales.status })
+        .from(sales).where(activeProposalSale(a.companyId, id)).limit(1);
       if (existing) return { ...this.result(p), saleId: existing.id, orderCode: existing.orderCode, saleStatus: existing.status, reviewUrl: `/portal-de-servicos?editar=${existing.id}&empresa=${a.companyId}` };
       this.version(p, input.expectedVersion);
       if (p.status !== 'ACCEPTED') throw new ConflictException('Apenas uma proposta aceita pode ser convertida');
-      const contact = await this.policy.contact(a, p.contactId, tx, true); this.policy.activeContact(contact);
+      const initial = await this.policy.opportunity(a, p.opportunityId, tx);
+      if (initial.archivedAt) throw failure('PROPOSAL_OPPORTUNITY_ARCHIVED', 'Restaure a negociação');
+      const contact = await this.policy.contact(a, p.contactId, tx, 'share'); this.policy.activeContact(contact);
       if (contact.customerId !== p.customerId) throw failure('PROPOSAL_CUSTOMER_CONFLICT', 'Vínculo do cliente mudou. Revise antes de converter');
-      if (opportunity.archivedAt) throw failure('PROPOSAL_OPPORTUNITY_ARCHIVED', 'Restaure a negociação');
       const snapshot = p.issuedSnapshot as unknown as ProposalSnapshot;
       if (commandHash(snapshot) !== p.issuedHash) throw new ConflictException('Documento da proposta inconsistente');
       const saleInput = createSaleSchema.parse({ customerId: p.customerId, notes: `Proposta ${snapshot.proposalCode}`,
         items: snapshot.items.map(i => ({ serviceId: i.serviceId, quantity: i.quantity, unitPrice: i.unitPrice, discountAmount: i.discountAmount, description: i.descriptionSnapshot })), installments: [] });
       const sale = await this.saleService.createDraftInTx(tx, actor, randomUUID(), saleInput, { sourceProposalId: id, requestHash: commandHash({ proposalId: id, issuedHash: p.issuedHash }), frozenItems: snapshot.items }, 'POST /crm/proposals/:id/convert');
-      const [updated] = await tx.update(crmProposals).set({ status: 'CONVERTED', convertedAt: new Date(), version: p.version + 1, updatedAt: new Date() }).where(eq(crmProposals.id, id)).returning();
-      const settings = await this.settingsInTx(a, tx);
-      if (settings.winOpportunityOnProposalConversion && opportunity.commercialStatus !== 'WON') {
-        await tx.update(crmOpportunities).set({ commercialStatus: 'WON', closedAt: new Date(), reasonCode: null, reasonText: null, version: opportunity.version + 1, updatedAt: new Date() }).where(eq(crmOpportunities.id, opportunity.id));
-        await this.history.record(tx, a, { contactId: p.contactId, opportunityId: p.opportunityId, kind: 'STATUS_CHANGED', changes: { before: opportunity.commercialStatus, after: 'WON' }, causeReference: `proposal:${id}` });
-      }
-      await this.event(a, tx, updated, 'CONVERTED', { status: p.status }, { status: updated.status, saleId: sale.id, orderCode: sale.orderCode });
-      return { ...this.result(updated), saleId: sale.id, orderCode: sale.orderCode, saleStatus: sale.status, reviewUrl: `/portal-de-servicos?editar=${sale.id}&empresa=${a.companyId}` };
+      const opportunity = await this.policy.opportunity(a, p.opportunityId, tx, true);
+      if (opportunity.archivedAt) throw failure('PROPOSAL_OPPORTUNITY_ARCHIVED', 'Restaure a negociação');
+      await this.event(a, tx, p, 'SALE_DRAFT_CREATED', { status: p.status }, { status: p.status, saleId: sale.id, orderCode: sale.orderCode });
+      return { ...this.result(p), saleId: sale.id, orderCode: sale.orderCode, saleStatus: sale.status, reviewUrl: `/portal-de-servicos?editar=${sale.id}&empresa=${a.companyId}` };
     });
   }
   private async settingsInTx(a: CrmAccess, db: CrmDb) {

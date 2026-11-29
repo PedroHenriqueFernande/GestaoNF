@@ -15,6 +15,7 @@ import { permissionView } from '../features/permissions/usePermissions';
 import { SupportWidget } from '../features/support/SupportWidget';
 import './dropdown.css';
 import './workspace-sidebar.css';
+import { confirmLeave } from './leave-guard';
 import './workspace-header.css';
 
 const MOBILE_QUERY = '(max-width: 959px)';
@@ -145,7 +146,13 @@ export function WorkspaceLayout({ user, companies, companyId, onCompanyChange, a
   return <div className={`app-shell client-workspace workspace-layout${mobileOpen ? ' workspace-layout--menu-open' : ''}${isCollapsed ? ' workspace-layout--collapsed' : ''} ${className}`}>
     <a className="workspace-skip-link" href="#workspace-main">Ir para o conteúdo</a>
     {mobileOpen && <button type="button" className="workspace-menu-backdrop" aria-label="Fechar menu de navegação" onClick={() => setMobileOpen(false)} />}
-    <aside id="workspace-sidebar" ref={sidebarRef} className="workspace-sidebar" role={mobile && mobileOpen ? 'dialog' : undefined} aria-modal={mobile && mobileOpen ? true : undefined} aria-label="Menu principal" aria-hidden={mobile && !mobileOpen ? true : undefined} inert={mobile && !mobileOpen}>
+    <aside id="workspace-sidebar" ref={sidebarRef} className="workspace-sidebar" role={mobile && mobileOpen ? 'dialog' : undefined} aria-modal={mobile && mobileOpen ? true : undefined} aria-label="Menu principal" aria-hidden={mobile && !mobileOpen ? true : undefined} inert={mobile && !mobileOpen}
+      onClickCapture={(event) => {
+        if (event.target instanceof Element && event.target.closest('a[href]') && !confirmLeave()) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}>
       <button type="button" className="workspace-sidebar__collapse" onClick={() => setCollapsed((value) => !value)} aria-label={isCollapsed ? 'Expandir menu' : 'Recolher menu'} title={isCollapsed ? 'Expandir menu' : 'Recolher menu'}>
         {isCollapsed ? <ChevronRight size={16} strokeWidth={2.4} /> : <ChevronLeft size={16} strokeWidth={2.4} />}
       </button>

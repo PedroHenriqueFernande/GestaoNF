@@ -118,13 +118,13 @@ export type TaxPreview = { items: Array<{ serviceId: string; taxProfileId?: stri
   municipalityIbgeCode: string | null; notice: string };
 export type SaleItemInput = { serviceId: string; taxProfileId?: string | null; quantity: string; unitPrice: string; discountAmount: string; description?: string | null; performedOn?: string | null };
 export type SaleInstallmentInput = { paymentMethod: PaymentMethod; amount: string } & ({ dueOn: string; receivedOn?: never } | { receivedOn: string; dueOn?: never });
-export type SaleInput = { customerId: string; soldOn: string; fiscalSeriesId?: string | null; workOrderNumber?: string | null; notes?: string | null; attachmentIds?: string[]; items: SaleItemInput[]; installments: SaleInstallmentInput[] };
-export type ConfirmedSaleInput = Omit<SaleInput, 'items' | 'installments'> & { items: (SaleItemInput & { id?: string })[]; installments: (SaleInstallmentInput & { id?: string })[] };
+export type SaleInput = { customerId: string; soldOn: string | null; fiscalSeriesId?: string | null; workOrderNumber?: string | null; notes?: string | null; attachmentIds?: string[]; items: SaleItemInput[]; installments: SaleInstallmentInput[] };
+export type ConfirmedSaleInput = Omit<SaleInput, 'soldOn' | 'items' | 'installments'> & { soldOn: string; items: (SaleItemInput & { id?: string })[]; installments: (SaleInstallmentInput & { id?: string })[] };
 export type Sale = {
   id: string; companyId: string; orderCode: string; workOrderNumber: string | null; customerId: string;
   customerNameSnapshot: string; customerKindSnapshot: 'PF' | 'PJ' | null; customerTaxIdSnapshot: string | null;
   status: SaleStatus; soldOn: string | null; subtotalAmount: string; discountAmount: string; totalAmount: string;
-  notes: string | null; fiscalSeriesId: string | null; version: number; createdAt: string; confirmedAt: string | null;
+  notes: string | null; fiscalSeriesId: string | null; version: number; createdAt: string; confirmedAt: string | null; createdByUserId: string;
 };
 export type SaleListItem = Sale & { createdByUserName: string };
 export type SaleMovement = { id: string; kind: 'RECEIPT' | 'REVERSAL'; amount: string; effectiveOn: string; paymentMethod: PaymentMethod | null; reference: string | null; reversesMovementId: string | null; recordedAt: string };
@@ -257,11 +257,12 @@ export type ProposalItem = ProposalItemInput & { id: string; proposalId: string;
 export type ProposalDetail = Proposal & { items: ProposalItem[]; sale: { id: string; orderCode: string; status: SaleStatus } | null };
 export type ProposalResult = { proposalId: string; proposalCode: string; customerId: string; status: Proposal['status']; version: number; totalAmount: string; saleId?: string; orderCode?: string; reviewUrl?: string };
 export type ProposalFilters = { search?: string; status?: ProposalStatus | 'ALL'; contactId?: string; customerId?: string; opportunityId?: string; serviceId?: string; from?: string; to?: string };
-export type ProposalList = { items: Proposal[]; total: number; limit: number; offset: number; summary: { total: number; totalAmount: string; sent: number; accepted: number; converted: number } };
+export type ProposalListItem = Proposal & { hasActiveSale: boolean };
+export type ProposalList = { items: ProposalListItem[]; total: number; limit: number; offset: number; summary: { total: number; totalAmount: string; sent: number; accepted: number; converted: number } };
 export type ProposalPrefill = { contact?: CrmLead; customer?: Customer | null; customerCandidates?: Pick<Customer, 'id' | 'name' | 'kind' | 'taxId' | 'status'>[]; customerDraft?: { kind: 'PF' | 'PJ' | null; taxId: string | null; email: string | null; phone: string | null }; service?: Service | null; suggestedItems?: ProposalItemInput[]; requiresCustomerDetails?: boolean; requiresServiceSelection?: boolean; opportunities?: CrmOpportunityRecord[]; contacts?: { id: string; name: string }[]; requiresOpportunitySelection?: boolean; requiresOpportunityCreation?: boolean };
 export type ProposalEvent = { id: string; eventType: string; actorType: string; reason: string | null; recordedAt: string };
 export type ProposalSettings = { companyId: string; winOpportunityOnProposalConversion: boolean; proposalSentStageId: string | null; version: number };
-export type ApiIssue = { path: string; message: string };
+export type ApiIssue = { path: string; message: string; code?: string };
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public issues: ApiIssue[] = [], public code?: string) {
@@ -475,15 +476,18 @@ export const api = {
     return request<SalesOverview>(`/sales/overview?${query}`);
   },
   sale: (companyId: string, id: string) => request<SaleDetail>(`/sales/${id}`, {}, { companyId }),
-  createSale: (companyId: string, input: SaleInput, key: string) => request<SaleDetail>('/sales', { method: 'POST', headers: { 'Idempotency-Key': key }, body: json(input) }, { companyId }),
-  updateSale: (companyId: string, id: string, expectedVersion: number, input: SaleInput) =>
-    request<SaleDetail>(`/sales/${id}`, { method: 'PATCH', body: json({ ...input, expectedVersion }) }, { companyId }),
+  createSale: (companyId: string, input: SaleInput, key: string, options: { keepalive?: boolean } = {}) =>
+    request<SaleDetail>('/sales', { method: 'POST', headers: { 'Idempotency-Key': key }, body: json(input), keepalive: options.keepalive }, { companyId }),
+  updateSale: (companyId: string, id: string, expectedVersion: number, input: SaleInput, options: { keepalive?: boolean } = {}) =>
+    request<SaleDetail>(`/sales/${id}`, { method: 'PATCH', body: json({ ...input, expectedVersion }), keepalive: options.keepalive }, { companyId }),
   updateConfirmedSale: (companyId: string, id: string, expectedVersion: number, input: ConfirmedSaleInput) =>
     request<SaleDetail>(`/sales/${id}/confirmed`, { method: 'PATCH', body: json({ ...input, expectedVersion }) }, { companyId }),
   confirmSale: (companyId: string, id: string, expectedVersion: number, initialReceipts: { installmentId: string; amount: string; paymentMethod: PaymentMethod; receivedOn: string }[]) =>
     request<SaleDetail>(`/sales/${id}/confirm`, { method: 'POST', body: json({ expectedVersion, initialReceipts }) }, { companyId }),
   cancelSale: (companyId: string, id: string, expectedVersion: number, reason: string) =>
     request<SaleDetail>(`/sales/${id}/cancel`, { method: 'POST', body: json({ expectedVersion, reason }) }, { companyId }),
+  discardSale: (companyId: string, id: string, expectedVersion: number) =>
+    request<void>(`/sales/${id}/discard`, { method: 'POST', body: json({ expectedVersion }) }, { companyId }),
   receiveSaleInstallment: (companyId: string, saleId: string, installmentId: string, input: { amount: string; paymentMethod: PaymentMethod; receivedOn: string; reference?: string | null }, key: string) =>
     request<SaleDetail>(`/sales/${saleId}/installments/${installmentId}/receipts`, { method: 'POST', headers: { 'Idempotency-Key': key }, body: json(input) }, { companyId }),
   reverseSaleReceipt: (companyId: string, saleId: string, movementId: string, reason: string, key: string) =>

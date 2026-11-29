@@ -1,7 +1,7 @@
 import { companyAvailable } from '../accounts/account-policy.js';
 import { BadRequestException, ConflictException, ForbiddenException, GoneException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { companies, companyUsers, storedFiles, users } from '@gestaonf/database/schema';
-import { and, count, desc, eq, ilike, inArray, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, inArray, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseService } from '../database/database.module.js';
 import { CLEANUP_GRACE_MS, DOWNLOAD_TTL_SECONDS, FILE_TYPES, IMAGE_MAX_BYTES, MAX_PENDING_UPLOADS, PDF_MAX_BYTES, UPLOAD_TTL_SECONDS, EXTENSIONS, safeFileName, type FileMime } from './files.config.js';
@@ -149,6 +149,16 @@ export class FilesService {
       else if (row.saleId === saleId) await tx.update(storedFiles).set({ saleId: null, status: 'DELETING', deletedAt: now, updatedAt: now }).where(eq(storedFiles.id, row.id));
     }
   }
+
+  /** Desvincula os anexos e agenda a remoção dos objetos pelo worker. */
+  async releaseSaleFilesInTx(tx: Tx, companyId: string, saleId: string) {
+    const scope = and(eq(storedFiles.companyId, companyId), eq(storedFiles.saleId, saleId));
+    const now = new Date();
+    await tx.update(storedFiles).set({ status: 'DELETING', deletedAt: now, updatedAt: now })
+      .where(and(scope, ne(storedFiles.status, 'DELETED')));
+    await tx.update(storedFiles).set({ saleId: null, updatedAt: now }).where(scope);
+  }
+
   async cleanup(limit = 30) {
     if (!this.storage.enabled) return { cleaned: 0, failed: 0 };
     const due = or(and(isNull(storedFiles.stagingCleanedAt), lt(storedFiles.expiresAt, new Date(Date.now() - CLEANUP_GRACE_MS))), eq(storedFiles.status, 'DELETING'), and(eq(storedFiles.status, 'READY'), isNull(storedFiles.saleId), lt(storedFiles.unattachedExpiresAt, new Date())))!;

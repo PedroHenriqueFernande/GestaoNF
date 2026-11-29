@@ -358,6 +358,13 @@
       "when": 1795615907705,
       "tag": "0050_crm_proposal_soft_delete_trigger",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1795808574524,
+      "tag": "0051_sale_drafts",
+      "breakpoints": true
     }
   ]
 }

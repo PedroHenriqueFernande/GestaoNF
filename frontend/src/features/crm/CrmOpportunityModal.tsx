@@ -18,6 +18,10 @@ const activityNames: Record<string, string> = {
   PROPOSAL_CREATED: 'Proposta criada', PROPOSAL_UPDATED: 'Proposta atualizada', PROPOSAL_SENT: 'Proposta emitida',
   PROPOSAL_ACCEPTED: 'Proposta aceita', PROPOSAL_DECLINED: 'Proposta recusada', PROPOSAL_CONVERTED: 'Proposta convertida em pedido',
   PROPOSAL_DELETED: 'Proposta excluída',
+  PROPOSAL_SALE_DRAFT_CREATED: 'Pedido criado em rascunho',
+  PROPOSAL_SALE_DRAFT_DISCARDED: 'Rascunho do pedido descartado',
+  PROPOSAL_SALE_CONFIRMED: 'Pedido confirmado',
+  PROPOSAL_CONVERSION_REVERTED: 'Pedido excluído; proposta disponível para novo pedido',
 };
 type EditState = { name: string; organizationName: string; phone: string; email: string; notes: string; serviceId: string; status: CrmStatus; reasonText: string };
 

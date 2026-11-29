@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { AlertCircle, ArrowRight, ChevronLeft, ChevronRight, FileText, Filter, Plus, RefreshCw, Search, Settings2, Trash2, X } from 'lucide-react';
-import { api, type Proposal, type ProposalFilters, type ProposalStatus, type User } from '../../api/client';
+import { api, ApiError, type Proposal, type ProposalFilters, type ProposalStatus, type User } from '../../api/client';
 import { useCompanyScope, useOverviewFallback } from '../../components/company-scope';
 import { RegistrationDialog } from '../../components/RegistrationDialog';
 import { WorkspaceLayout } from '../../components/WorkspaceLayout';
@@ -112,7 +112,11 @@ export function ProposalsPage({ user }: { user: User }) {
   const remove = useMutation({
     mutationFn: (item: Proposal) => api.deleteProposal(item.companyId, item.id),
     onSuccess: (_result, item) => { refreshLists(item.companyId); setConfirmDelete(null); setToast(`Proposta ${item.proposalCode} excluída.`); },
+    onError: (error, item) => {
+      if (error instanceof ApiError && error.status === 409) refreshLists(item.companyId);
+    },
   });
+  const deleteConflict = remove.error instanceof ApiError && remove.error.status === 409;
   const totalPages = Math.max(1, Math.ceil((list.data?.total ?? 0) / PAGE_SIZE));
   function apply(event: FormEvent) { event.preventDefault(); if (draft.from && draft.to && draft.from > draft.to) return setFilterError('Confira o período de criação.'); setFilterError(''); setFilters({ ...draft, search: draft.search?.trim() || undefined }); setPage(0); }
   function clear() { setDraft({ status: 'ALL' }); setFilters({ status: 'ALL' }); setPage(0); setFilterError(''); }
@@ -173,7 +177,7 @@ export function ProposalsPage({ user }: { user: User }) {
     </RegistrationDialog>
   )}
   {open && showEditor && <ProposalEditor key={JSON.stringify(open)} companyId={open.companyId} source={open.source} onClose={() => setOpen(null)} onSaved={saved} />}
-  {settingsOpen && !multiple && <div className="proposal-overlay" onMouseDown={event => { if (event.target === event.currentTarget) setSettingsOpen(false); }}><section className="proposal-dialog proposal-dialog--small" role="dialog" aria-modal="true" aria-labelledby="proposal-settings-title"><header className="proposal-dialog__head"><div><span>REGRAS COMERCIAIS</span><h2 id="proposal-settings-title">Configurações</h2><p>Defina como a proposta movimenta a negociação.</p></div><button type="button" onClick={() => setSettingsOpen(false)} aria-label="Fechar"><X size={19} /></button></header><div className="proposal-dialog__body proposal-fields">{settings.isPending ? <p>Carregando...</p> : settings.isError ? <p role="alert">Não foi possível carregar as configurações.</p> : <><label className="proposal-toggle"><input type="checkbox" checked={winOnConvert} onChange={event => setWinOnConvert(event.target.checked)} /><span>Marcar negociação como ganha quando a proposta aceita virar pedido</span></label><label>Etapa ao registrar envio<select value={sentStageId} onChange={event => setSentStageId(event.target.value)}><option value="">Não alterar etapa</option>{pipelines.data?.items.flatMap(pipeline => pipeline.stages.map(stage => <option key={stage.id} value={stage.id}>{pipeline.name} · {stage.name}</option>))}</select></label><p className="proposal-muted">A etapa só será aplicada quando pertencer ao funil da negociação.</p></>}{updateSettings.isError && <p className="proposal-error" role="alert">{updateSettings.error instanceof Error ? updateSettings.error.message : 'Não foi possível salvar.'}</p>}</div><footer className="proposal-dialog__footer"><button type="button" className="button button--secondary" onClick={() => setSettingsOpen(false)}>Cancelar</button><button type="button" className="button button--primary" disabled={!settings.data || updateSettings.isPending} onClick={() => updateSettings.mutate()}>{updateSettings.isPending ? 'Salvando...' : 'Salvar'}</button></footer></section></div>}
+  {settingsOpen && !multiple && <div className="proposal-overlay" onMouseDown={event => { if (event.target === event.currentTarget) setSettingsOpen(false); }}><section className="proposal-dialog proposal-dialog--small" role="dialog" aria-modal="true" aria-labelledby="proposal-settings-title"><header className="proposal-dialog__head"><div><span>REGRAS COMERCIAIS</span><h2 id="proposal-settings-title">Configurações</h2><p>Defina como a proposta movimenta a negociação.</p></div><button type="button" onClick={() => setSettingsOpen(false)} aria-label="Fechar"><X size={19} /></button></header><div className="proposal-dialog__body proposal-fields">{settings.isPending ? <p>Carregando...</p> : settings.isError ? <p role="alert">Não foi possível carregar as configurações.</p> : <><label className="proposal-toggle"><input type="checkbox" checked={winOnConvert} onChange={event => setWinOnConvert(event.target.checked)} /><span>Marcar negociação como ganha quando o pedido da proposta for confirmado</span></label><label>Etapa ao registrar envio<select value={sentStageId} onChange={event => setSentStageId(event.target.value)}><option value="">Não alterar etapa</option>{pipelines.data?.items.flatMap(pipeline => pipeline.stages.map(stage => <option key={stage.id} value={stage.id}>{pipeline.name} · {stage.name}</option>))}</select></label><p className="proposal-muted">A etapa só será aplicada quando pertencer ao funil da negociação.</p></>}{updateSettings.isError && <p className="proposal-error" role="alert">{updateSettings.error instanceof Error ? updateSettings.error.message : 'Não foi possível salvar.'}</p>}</div><footer className="proposal-dialog__footer"><button type="button" className="button button--secondary" onClick={() => setSettingsOpen(false)}>Cancelar</button><button type="button" className="button button--primary" disabled={!settings.data || updateSettings.isPending} onClick={() => updateSettings.mutate()}>{updateSettings.isPending ? 'Salvando...' : 'Salvar'}</button></footer></section></div>}
   {confirmDelete && <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !remove.isPending) setConfirmDelete(null); }} onKeyDown={event => { if (event.key === 'Escape' && !remove.isPending) setConfirmDelete(null); }}>
     <div className="confirm-card" role="alertdialog" aria-modal="true" aria-labelledby="proposal-delete-title" aria-describedby="proposal-delete-description">
       <div className="confirm-card__icon"><Trash2 size={24} /></div>
@@ -182,7 +186,7 @@ export function ProposalsPage({ user }: { user: User }) {
       {remove.isError && <div className="inline-error" role="alert">{remove.error instanceof Error ? remove.error.message : 'Não foi possível excluir a proposta.'}</div>}
       <div className="confirm-card__actions">
         <button type="button" className="button button--secondary" autoFocus onClick={() => setConfirmDelete(null)} disabled={remove.isPending}>Cancelar</button>
-        <button type="button" className="button button--danger" onClick={() => remove.mutate(confirmDelete)} disabled={remove.isPending}>{remove.isPending ? 'Excluindo...' : 'Excluir proposta'}</button>
+        <button type="button" className="button button--danger" onClick={() => remove.mutate(confirmDelete)} disabled={remove.isPending || deleteConflict}>{remove.isPending ? 'Excluindo...' : 'Excluir proposta'}</button>
       </div>
     </div>
   </div>}

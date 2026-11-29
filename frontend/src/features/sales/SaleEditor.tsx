@@ -4,16 +4,18 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Building2, CalendarDays, ChevronDown, Plus, Trash2, UsersRound, X } from 'lucide-react';
 import { PERMISSION_DENIED_MESSAGE } from '@gestaonf/permissions';
 import { followedDiscountCents } from '../../utils/reference-discount';
-import { api, ApiError, type Company, type ConfirmedSaleInput, type Customer, type CustomerInput, type PaymentMethod, type SaleDetail, type SaleInput, type Service, type StoredFile, type TaxSnapshot } from '../../api/client';
+import { api, ApiError, type ApiIssue, type Company, type ConfirmedSaleInput, type Customer, type CustomerInput, type PaymentMethod, type SaleDetail, type Service, type StoredFile, type TaxProfile } from '../../api/client';
 import { CustomerForm } from '../customers/CustomerForm';
 import { ServiceCreateModal } from '../services/ServiceCreateModal';
 import { SaleDropdown } from './SaleDropdown';
 import { SaleAttachments } from '../files/SaleAttachments';
 import { NfseSaleActions } from '../fiscal/NfseSaleActions';
 import { usePermissions } from '../permissions/usePermissions';
+import { blockSignKeys, discountCents, discountPercent, fieldIds, fixed, grossCents, lineTotalCents, money, serverFieldId, today, toDraftRequest, unsigned, type DraftRequest, type ItemLine, type PaymentLine } from './sale-draft';
+import { SaleDiscardDialog } from './SaleDiscardDialog';
+import { saleActions } from './sale-permissions';
+import { LEAVE_MESSAGE, useSaleAutosave, type SaveState } from './useSaleAutosave';
 
-type ItemLine = { key: string; id?: string; serviceId: string; name: string; taxProfileId?: string | null; taxSnapshot?: TaxSnapshot | null; description?: string | null; performedOn?: string | null; quantity: string; unitPrice: string; discountAmount: string; discountPercent: string; discountBasis: 'AMOUNT' | 'PERCENT'; referencePrice: string | null; referenceDiscount: Readonly<{ amount: string; quantity: string }> | null };
-type PaymentLine = { key: string; id?: string; paycode?: string | null; hasHistory?: boolean; initiallyPaid?: boolean; paidAmount?: string; paymentMethod: PaymentMethod; amount: string; dueOn: string; state: 'PAID' | 'PENDING'; receivedOn: string };
 const methods: { value: PaymentMethod; label: string }[] = [
   { value: 'PIX', label: 'PIX' }, { value: 'CASH', label: 'Dinheiro' }, { value: 'CREDIT_CARD', label: 'Cartão de crédito' },
   { value: 'DEBIT_CARD', label: 'Cartão de débito' }, { value: 'BOLETO', label: 'Boleto' }, { value: 'TRANSFER', label: 'Transferência' }, { value: 'OTHER', label: 'Outra' },
@@ -25,17 +27,7 @@ const saleSections = {
   'sale-payment-section': 'Formas de pagamento',
 };
 type SaleEditorError = { message: string; section?: keyof typeof saleSections };
-const today = () => new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const brl = (value: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
-const money = (value: string) => Number(value.replace(',', '.'));
-const fixed = (value: string, places: number) => Number.isFinite(money(value)) && money(value) >= 0 ? money(value).toFixed(places) : null;
-const grossCents = (line: Pick<ItemLine, 'quantity' | 'unitPrice'>) => {
-  const gross = Math.round(money(line.quantity) * money(line.unitPrice) * 100);
-  return Number.isFinite(gross) ? gross : 0;
-};
-const discountCents = (value: string) => Math.round(money(value || '0') * 100);
-const discountPercent = (amount: string, gross: number) => gross > 0 && Number.isFinite(discountCents(amount)) ? (discountCents(amount) / gross * 100).toFixed(2) : '0.00';
-const lineTotalCents = (line: ItemLine) => Math.max(0, grossCents(line) - discountCents(line.discountAmount));
 /** Sem a chave, preço e desconto seguem a referência; serviço sem preço no catálogo e sem original é livre (D6). */
 const priceLocked = (line: Pick<ItemLine, 'referencePrice'>, canChangePrice: boolean) => !canChangePrice && line.referencePrice !== null;
 /** Sem a chave, o desconto em R$ acompanha a quantidade sem passar do da referência, no total nem por unidade (regra em `followedDiscountCents`). */
@@ -70,8 +62,10 @@ function nextLookupIndex(current: number | null, count: number, direction: 1 | -
   return (current + direction + count) % count;
 }
 
-export function SaleEditor({ companyId, companies, draft, onCompanyChange, onClose, onCreated }: {
-  companyId: string; companies: Company[]; draft?: SaleDetail | null; onCompanyChange: (id: string) => void; onClose: () => void; onCreated: (sale: SaleDetail) => void;
+export function SaleEditor({ companyId, companies, draft, userId, onCompanyChange, onClose, onCreated, onDraftSaved, onReload, onLocked, onGone, onDiscarded }: {
+  companyId: string; companies: Company[]; draft?: SaleDetail | null; userId: string; onCompanyChange: (id: string) => void; onClose: () => void; onCreated: (sale: SaleDetail) => void;
+  onDraftSaved: (sale: SaleDetail) => void; onReload: (saleId: string) => void; onLocked: (sale: SaleDetail) => void; onGone: () => void;
+  onDiscarded: (sale: { orderCode: string; companyId: string }) => void;
 }) {
   const confirmedEdit = draft?.status === 'CONFIRMED';
   const mainRef = useRef<HTMLElement>(null);
@@ -100,17 +94,19 @@ export function SaleEditor({ companyId, companies, draft, onCompanyChange, onClo
   const [serviceDraft, setServiceDraft] = useState<ItemLine | null>(null);
   const [payments, setPayments] = useState<PaymentLine[]>(draft?.installments.map((part) => ({ key: crypto.randomUUID(), id: part.id, paycode: part.paycode, hasHistory: part.movements.length > 0, initiallyPaid: !!part.initialReceivedOn, paidAmount: part.paidAmount, paymentMethod: part.paymentMethod, amount: part.amount, dueOn: part.dueOn ?? today(), state: part.initialReceivedOn ? 'PAID' : 'PENDING', receivedOn: part.initialReceivedOn ?? today() })) ?? [{ key: crypto.randomUUID(), paymentMethod: 'PIX', amount: '', dueOn: today(), state: 'PENDING', receivedOn: today() }]);
   const receiptBlocked = !canReceive && payments.some((line) => needsReceivePermission(line, confirmedEdit));
-  const [soldOn, setSoldOn] = useState(draft?.soldOn ?? today());
+  const [soldOn, setSoldOn] = useState(draft ? draft.soldOn ?? '' : today());
   const [workOrderNumber, setWorkOrderNumber] = useState(draft?.workOrderNumber ?? '');
   const [notes, setNotes] = useState(draft?.notes ?? '');
   const [error, setError] = useState<SaleEditorError | null>(null);
   /** Negação de permissão: o aviso fica só com o texto padrão, sem o complemento do rascunho. */
-  const [denied, setDenied] = useState(false);
   const [saving, setSaving] = useState(false);
   const [attachments, setAttachments] = useState<StoredFile[]>(draft?.attachments ?? []);
   const [uploading, setUploading] = useState(false);
-  const [pendingDraft, setPendingDraft] = useState<SaleDetail | null>(draft ?? null);
-  const createKey = useRef(crypto.randomUUID());
+  const [savedSale, setSavedSale] = useState<SaleDetail | null>(draft?.status === 'DRAFT' ? draft : null);
+  const [issues, setIssues] = useState<ApiIssue[]>([]);
+  const [discard, setDiscard] = useState<{ sale: SaleDetail; trigger: HTMLButtonElement } | null>(null);
+  const openingDiscard = useRef(false);
+  const confirming = useRef(false);
   const errorRef = useRef<HTMLDivElement>(null);
   const customerInputRef = useRef<HTMLInputElement>(null);
   const serviceInputRef = useRef<HTMLInputElement>(null);
@@ -123,15 +119,34 @@ export function SaleEditor({ companyId, companies, draft, onCompanyChange, onClo
   const services = useQuery({ queryKey: ['sales-services', companyId, serviceTerm], queryFn: () => api.services(companyId, { search: serviceTerm, status: 'ACTIVE', page: 0, limit: 100 }), enabled: !!companyId });
   const taxRules = useQuery({ queryKey: ['fiscal-tax', companyId], queryFn: () => api.taxProfiles(companyId), enabled: !!companyId });
   const companyProfile = useQuery({ queryKey: ['company', companyId], queryFn: () => api.company(companyId), enabled: !!companyId });
-  const availableRules = taxRules.data?.filter(rule => rule.status === 'ACTIVE' && rule.revisions.some(revision => revision.effectiveFrom <= soldOn) &&
-    (items.length ? items.every(line => rule.scope === 'COMPANY' || rule.serviceId === line.serviceId &&
-      (rule.scope === 'SERVICE' || rule.municipalityIbgeCode === companyProfile.data?.cityIbgeCode))
-      : rule.scope === 'COMPANY')) ?? [];
+  const competence = soldOn || (confirmedEdit ? '' : new Date().toISOString().slice(0, 10));
+  const city = companyProfile.data?.cityIbgeCode;
+  const currentRules = taxRules.data?.filter(rule => rule.status === 'ACTIVE' &&
+    rule.revisions.some(revision => revision.effectiveFrom <= competence)) ?? [];
+  const appliesToService = (rule: TaxProfile, serviceId: string) => rule.scope === 'COMPANY' || rule.serviceId === serviceId &&
+    (rule.scope === 'SERVICE' || Boolean(city && rule.municipalityIbgeCode === city));
+  const availableRules = currentRules.filter(rule => items.length
+    ? items.every(line => appliesToService(rule, line.serviceId)) : rule.scope === 'COMPANY');
   const selectedRuleMissing = selectedTaxProfileId !== '' && selectedTaxProfileId !== '__mixed__' &&
     !availableRules.some(rule => rule.id === selectedTaxProfileId);
-  const selectedRuleUnavailable = selectedTaxProfileId !== '' && selectedTaxProfileId !== '__mixed__' &&
-    (!draft || ruleChanged || items.some(line => !line.id)) &&
-    items.length > 0 && !taxRules.isPending && !companyProfile.isPending && selectedRuleMissing;
+  const selectedRuleUnavailable = !taxRules.isPending && !companyProfile.isPending && (confirmedEdit
+    ? items.length > 0 && selectedRuleMissing && (ruleChanged || items.some(line => !line.id))
+    : items.some(line => line.taxProfileId && !currentRules.some(rule => rule.id === line.taxProfileId && appliesToService(rule, line.serviceId))));
+  const draftRequest: DraftRequest = confirmedEdit ? { kind: 'empty' } : toDraftRequest({ customerId, soldOn, workOrderNumber, notes,
+    ...(draft ? { fiscalSeriesId: draft.fiscalSeriesId } : {}),
+    ...(canAttach ? { attachmentIds: attachments.map(file => file.id) } : {}), items, payments, taxRuleInvalid: selectedRuleUnavailable }, { saved: savedSale, canReceive });
+  const autosave = useSaleAutosave({ enabled: !confirmedEdit, companyId, initial: draft?.status === 'DRAFT' ? draft : null, request: draftRequest,
+    onSaved: sale => { setSavedSale(sale); onDraftSaved(sale); },
+    onDiscovered: sale => { setSavedSale(sale); onDraftSaved(sale); }, onGone, onLocked });
+  const canDiscard = savedSale ? saleActions(savedSale, access, userId).discard : false;
+  const fieldKeys = { itemKeys: items.map(line => line.key), paymentKeys: payments.filter(line => line.touched || line.id).map(line => line.key) };
+  const numberValue = (value: string) => confirmedEdit ? value : unsigned(value);
+  const numberKeys = confirmedEdit ? undefined : blockSignKeys;
+  function focusField(id: string | null) { if (id) document.getElementById(id)?.focus(); }
+  function changePayment(key: string, patch: Partial<PaymentLine>, immediately = false) {
+    if (immediately) autosave.now();
+    setPayments(current => current.map(line => line.key === key ? { ...line, ...patch, touched: true } : line));
+  }
   const serviceOptions = services.data?.items ?? [];
   const customerOptions = customers.data?.items ?? [];
   const activeCustomer = customerHighlight === null ? undefined : customerOptions[customerHighlight];
@@ -141,8 +156,8 @@ export function SaleEditor({ companyId, companies, draft, onCompanyChange, onClo
   const unallocatedCents = Math.round(total * 100) - Math.round(paymentTotal * 100);
 
   useEffect(() => {
-    if (error) errorRef.current?.focus();
-  }, [error]);
+    if (error || issues.length) errorRef.current?.focus();
+  }, [error, issues]);
 
   useEffect(() => {
     if (customerId) return;
@@ -157,6 +172,7 @@ export function SaleEditor({ companyId, companies, draft, onCompanyChange, onClo
   }, [selectedService, serviceInput]);
 
   function chooseCustomer(customer: Customer) {
+    autosave.now();
     setCustomerId(customer.id);
     setCustomerInput(customer.name);
     setCustomerTerm('');
@@ -220,12 +236,9 @@ export function SaleEditor({ companyId, companies, draft, onCompanyChange, onClo
   }
 
   function changeCompany(id: string) {
-    if (id === companyId) return;
+    if (id === companyId || draft || savedSale) return;
     if (uploading) { setError({ message: 'Aguarde o envio do arquivo antes de trocar a empresa.' }); return; }
-    setAttachments([]);
     onCompanyChange(id);
-    setCustomerId(''); setCustomerTerm(''); setCustomerInput(''); setCustomerOpen(false); setCustomerHighlight(null); setServiceTerm(''); setServiceInput('');
-    setSelectedService(null); setServiceDraft(null); setServiceOpen(false); setServiceCreateOpen(false); setServiceHighlight(null); setItems([]); setSelectedTaxProfileId(''); setRuleChanged(false); setPendingDraft(null); createKey.current = crypto.randomUUID();
   }
 
   function closeServiceModal() {
@@ -237,7 +250,8 @@ export function SaleEditor({ companyId, companies, draft, onCompanyChange, onClo
   }
 
   function saveService() {
-    if (!serviceDraft || !validItem(serviceDraft)) return;
+    if (!serviceDraft || !validItem(serviceDraft) || (!confirmedEdit && money(serviceDraft.unitPrice) <= 0)) return;
+    autosave.now();
     setError(null);
     setItems((current) => [...current, serviceDraft]);
     closeServiceModal();
@@ -250,9 +264,8 @@ export function SaleEditor({ companyId, companies, draft, onCompanyChange, onClo
   async function submit(event: FormEvent<HTMLFormElement>) {
     if (event.target !== event.currentTarget) return;
     event.preventDefault();
-    setDenied(false);
+    if (!confirmedEdit) return;
     if (uploading) { setError({ message: 'Aguarde o envio e a validação dos anexos antes de salvar.' }); return; }
-    const saveDraftOnly = draft?.status === 'DRAFT' && (event.nativeEvent as SubmitEvent).submitter?.getAttribute('data-action') === 'save-draft';
     setError(null);
     if (!companyId || !customerId || !soldOn) {
       setError({ message: 'Informe a empresa, o cliente e a data da venda.', section: 'sale-identity-section' }); return;
@@ -273,41 +286,70 @@ export function SaleEditor({ companyId, companies, draft, onCompanyChange, onClo
       setError({ message: 'Informe o valor e a data de cada recebimento.', section: 'sale-payment-section' }); return;
     }
     if (receiptBlocked) {
-      setError({ message: PERMISSION_DENIED_MESSAGE, section: 'sale-payment-section' }); setDenied(true); return;
+      setError({ message: PERMISSION_DENIED_MESSAGE, section: 'sale-payment-section' }); return;
     }
     if (unallocatedCents !== 0 || total <= 0) {
       setError({ message: 'A soma das formas de pagamento precisa ser igual ao total dos serviços.', section: 'sale-payment-section' }); return;
     }
-    const payload: SaleInput = {
+    const payload: ConfirmedSaleInput = {
       customerId, soldOn, workOrderNumber: workOrderNumber.trim() || null, notes: notes.trim() || null, ...(canAttach ? { attachmentIds: attachments.map((file) => file.id) } : {}),
-      items: items.map((line) => ({ serviceId: line.serviceId, ...(line.taxProfileId !== undefined ? { taxProfileId: line.taxProfileId } : {}), quantity: fixed(line.quantity, 4)!, unitPrice: fixed(line.unitPrice, 2)!, discountAmount: fixed(line.discountAmount || '0', 2)!, ...(line.description !== undefined ? { description: line.description } : {}), ...(line.performedOn !== undefined ? { performedOn: line.performedOn } : {}) })),
-      installments: payments.map((line) => ({ paymentMethod: line.paymentMethod, amount: fixed(line.amount, 2)!, ...(line.state === 'PAID' ? { receivedOn: line.receivedOn } : { dueOn: line.dueOn }) })),
+      items: items.map((line) => ({ ...(line.id ? { id: line.id } : {}), serviceId: line.serviceId, ...(line.taxProfileId !== undefined ? { taxProfileId: line.taxProfileId } : {}), quantity: fixed(line.quantity, 4) ?? '', unitPrice: fixed(line.unitPrice, 2) ?? '', discountAmount: fixed(line.discountAmount || '0', 2) ?? '', ...(line.description !== undefined ? { description: line.description } : {}), ...(line.performedOn !== undefined ? { performedOn: line.performedOn } : {}) })),
+      installments: payments.map((line) => ({ ...(line.id ? { id: line.id } : {}), paymentMethod: line.paymentMethod, amount: fixed(line.amount, 2) ?? '', ...(line.state === 'PAID' ? { receivedOn: line.receivedOn } : { dueOn: line.dueOn }) })),
     };
     setSaving(true);
     try {
-      if (confirmedEdit && draft) {
-        const edited: ConfirmedSaleInput = { ...payload, items: items.map((line, index) => ({
-          ...payload.items[index], ...(line.id ? { id: line.id } : {}),
-        })), installments: payments.map((line, index) => ({
-          ...payload.installments[index], ...(line.id ? { id: line.id } : {}),
-        })) };
-        onCreated(await api.updateConfirmedSale(companyId, draft.id, draft.version, edited));
-        return;
-      }
-      const savedDraft = pendingDraft ? await api.updateSale(companyId, pendingDraft.id, pendingDraft.version, payload) : await api.createSale(companyId, payload, createKey.current);
-      setPendingDraft(savedDraft);
-      if (saveDraftOnly) { onCreated(savedDraft); return; }
-      const initialReceipts = payments.flatMap((line, index) => line.state === 'PAID' ? [{ installmentId: savedDraft.installments[index].id, amount: fixed(line.amount, 2)!, paymentMethod: line.paymentMethod, receivedOn: line.receivedOn }] : []);
-      const confirmed = await api.confirmSale(companyId, savedDraft.id, savedDraft.version, initialReceipts);
-      onCreated(confirmed);
+      onCreated(await api.updateConfirmedSale(companyId, draft.id, draft.version, payload));
     } catch (cause) {
-      if (!confirmedEdit && cause instanceof ApiError && cause.status === 409 && pendingDraft) {
-        const latest = await api.sale(companyId, pendingDraft.id).catch(() => null);
-        if (latest?.status === 'CONFIRMED') { onCreated(latest); return; }
-      }
-      setDenied(cause instanceof ApiError && cause.code === 'PERMISSION_DENIED');
       setError({ message: cause instanceof Error ? cause.message : 'Não foi possível registrar a venda. Tente novamente.' });
     } finally { setSaving(false); }
+  }
+
+  async function confirmDraft() {
+    if (confirming.current || openingDiscard.current) return;
+    setError(null); setIssues([]);
+    if (uploading) { setError({ message: 'Aguarde o envio e a validação dos anexos antes de confirmar.' }); return; }
+    if (draftRequest.kind === 'needs-customer' || draftRequest.kind === 'empty') {
+      setError({ message: 'Escolha o cliente e adicione ao menos um serviço.', section: customerId ? 'sale-services-section' : 'sale-identity-section' });
+      return;
+    }
+    if (draftRequest.kind === 'invalid') { focusField(draftRequest.issue.fieldId); return; }
+    confirming.current = true;
+    setSaving(true);
+    try {
+      const { saved, sale, active } = await autosave.flush();
+      if (!active || !saved || !sale) return;
+      const initialReceipts = sale.installments.flatMap(part => part.initialReceivedOn
+        ? [{ installmentId: part.id, amount: part.amount, paymentMethod: part.paymentMethod, receivedOn: part.initialReceivedOn }] : []);
+      const confirmed = await api.confirmSale(companyId, sale.id, sale.version, initialReceipts);
+      autosave.stop();
+      onCreated(confirmed);
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.code === 'SALE_NOT_READY') { setIssues(cause.issues); return; }
+      if (cause instanceof ApiError && (cause.status === 404 || cause.code === 'SALE_LOCKED' || cause.code === 'VERSION_CONFLICT')) {
+        await autosave.reconcile(cause);
+        return;
+      }
+      setError({ message: cause instanceof Error ? cause.message : 'Não foi possível confirmar o pedido. Tente novamente.' });
+    } finally { confirming.current = false; setSaving(false); }
+  }
+
+  async function leave() {
+    if (confirmedEdit) { onClose(); return; }
+    const { saved, active } = await autosave.flush();
+    if (!active || (!saved && !window.confirm(LEAVE_MESSAGE))) return;
+    autosave.stop();
+    onClose();
+  }
+
+  async function openDiscard(trigger: HTMLButtonElement) {
+    if (openingDiscard.current || confirming.current) return;
+    openingDiscard.current = true;
+    try {
+      const { sale, active } = await autosave.flush();
+      if (!active || !sale) return;
+      autosave.suspend();
+      setDiscard({ sale, trigger });
+    } finally { openingDiscard.current = false; }
   }
 
   const fiscalDirty = !!draft && (customerId !== draft.customerId || soldOn !== draft.soldOn || workOrderNumber !== (draft.workOrderNumber ?? '') || ruleChanged ||
@@ -316,22 +358,22 @@ export function SaleEditor({ companyId, companies, draft, onCompanyChange, onClo
       (line.description ?? null) !== original.descriptionSnapshot || (line.performedOn ?? null) !== original.performedOn; }));
   return <main ref={mainRef} id="workspace-main" className="sale-editor-page" tabIndex={-1}>
     <header className="sale-editor-header">
-      <h1 className="sr-only">{confirmedEdit ? `Editar venda #${draft.orderCode}` : draft ? `Rascunho #${draft.orderCode}` : 'Nova venda de serviço'}</h1>
-      <button type="button" className="sale-back" onClick={onClose} disabled={saving || uploading}><ArrowLeft size={16} aria-hidden="true" /> Portal de Serviços</button>
+      <h1 className="sr-only">{confirmedEdit ? `Editar venda #${draft.orderCode}` : savedSale ? `Continuar pedido #${savedSale.orderCode}` : 'Nova venda de serviço'}</h1>
+      <button type="button" className="sale-back" onClick={() => void leave()} disabled={saving || uploading}><ArrowLeft size={16} aria-hidden="true" /> Portal de Serviços</button>
       {confirmedEdit && nfseState.data?.lockReason && <p className="sale-field-hint" role="status">{nfseState.data.lockReason}</p>}
     </header>
-    <form onSubmit={submit} className="sale-editor-form">
+    <form onSubmit={submit} onBlur={confirmedEdit ? undefined : autosave.blur} className="sale-editor-form">
       <div className="sale-editor-fields">
         <div id="sale-identity-section" className="sale-editor-section" role="region" aria-labelledby="sale-identity-heading" tabIndex={-1}>
           <header className="sale-section-heading">
             <div className="sale-section-number" aria-hidden="true">01</div><h2 id="sale-identity-heading">Dados do lançamento</h2>
           </header>
           <div className="sale-identity-grid">
-            <div className="sale-field"><span><Building2 size={14} /> Empresa</span><SaleDropdown label="Empresa" value={companyId} options={companies.map((company) => ({ value: company.id, label: company.tradeName }))} onChange={changeCompany} disabled={saving || !!draft} /></div>
+            <div className="sale-field"><span><Building2 size={14} /> Empresa</span><SaleDropdown label="Empresa" value={companyId} options={companies.map((company) => ({ value: company.id, label: company.tradeName }))} onChange={changeCompany} disabled={saving || !!draft || !!savedSale} /></div>
             <div className="sale-field sale-field--customer"><span><UsersRound size={14} /> Cliente <button type="button" className="sale-customer-new" onClick={() => { setCustomerOpen(false); customerSave.reset(); setCustomerModalOpen(true); }} disabled={saving} aria-label="Novo cliente"><Plus size={13} /> Novo</button></span>
               <div className="sale-lookup-picker" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setCustomerOpen(false); }}>
                 <div className="sale-lookup-combobox">
-                  <input ref={customerInputRef} role="combobox" aria-label="Buscar cliente" aria-autocomplete="list" aria-expanded={customerOpen} aria-controls="sale-customer-options" aria-activedescendant={customerOpen && activeCustomer ? `sale-customer-option-${activeCustomer.id}` : undefined} autoComplete="off" placeholder="Buscar ou selecionar cliente" value={customerInput} disabled={saving} onFocus={() => { setCustomerOpen(true); setCustomerHighlight(null); }} onChange={(event) => { setCustomerInput(event.target.value); setCustomerId(''); setCustomerOpen(true); setCustomerHighlight(null); }} onKeyDown={handleCustomerKeyDown} />
+                  <input id={fieldIds.customer} ref={customerInputRef} role="combobox" aria-label="Buscar cliente" aria-autocomplete="list" aria-expanded={customerOpen} aria-controls="sale-customer-options" aria-activedescendant={customerOpen && activeCustomer ? `sale-customer-option-${activeCustomer.id}` : undefined} autoComplete="off" placeholder="Buscar ou selecionar cliente" value={customerInput} disabled={saving} onFocus={() => { setCustomerOpen(true); setCustomerHighlight(null); }} onChange={(event) => { setCustomerInput(event.target.value); setCustomerId(''); setCustomerOpen(true); setCustomerHighlight(null); }} onKeyDown={handleCustomerKeyDown} />
                   <button type="button" aria-label="Mostrar clientes" aria-expanded={customerOpen} disabled={saving} onClick={() => { const shouldOpen = !customerOpen; customerInputRef.current?.focus(); setCustomerOpen(shouldOpen); setCustomerHighlight(null); }}><ChevronDown size={16} /></button>
                 </div>
                 {customerOpen && <div id="sale-customer-options" className="sale-lookup-options" role="listbox" aria-label="Clientes cadastrados" onPointerMove={() => { if (customerHighlight !== null) setCustomerHighlight(null); }}>
@@ -342,7 +384,7 @@ export function SaleEditor({ companyId, companies, draft, onCompanyChange, onClo
                 </div>}
               </div>
             </div>
-            <div className="sale-field sale-field--tax"><span>Regra de tributação</span><SaleDropdown label="Regra de tributação" value={selectedTaxProfileId} disabled={saving || taxRules.isPending || companyProfile.isPending}
+            <div className="sale-field sale-field--tax"><span>Regra de tributação</span><SaleDropdown id={fieldIds.taxRule} label="Regra de tributação" value={selectedTaxProfileId} disabled={saving || taxRules.isPending || companyProfile.isPending}
               options={[
                 { value: '', label: 'Sem regra' },
                 ...(selectedTaxProfileId === '__mixed__' ? [{ value: '__mixed__', label: 'Manter regras registradas' }] : []),
@@ -351,21 +393,25 @@ export function SaleEditor({ companyId, companies, draft, onCompanyChange, onClo
               ]}
               onChange={profileId => {
                 if (profileId === selectedTaxProfileId) return;
+                autosave.now();
                 setSelectedTaxProfileId(profileId);
                 setRuleChanged(true);
                 setItems(current => current.map(item => ({ ...item, taxProfileId: profileId || null })));
               }} /></div>
-            <label className="sale-field"><span><CalendarDays size={14} /> Data da venda</span><input type="date" value={soldOn} onChange={(event) => setSoldOn(event.target.value)} required /></label>
-            <label className="sale-field"><span>Número da OS <small className="sale-optional">Opcional</small></span><input value={workOrderNumber} onChange={(event) => setWorkOrderNumber(event.target.value)} maxLength={40} placeholder="Ex.: OS-0021" /></label>
+            <label className="sale-field"><span><CalendarDays size={14} /> Data da venda</span><input id={fieldIds.soldOn} type="date" value={soldOn} disabled={saving} onChange={(event) => setSoldOn(event.target.value)} required={confirmedEdit} /></label>
+            <label className="sale-field"><span>Número da OS <small className="sale-optional">Opcional</small></span><input value={workOrderNumber} disabled={saving} onChange={(event) => setWorkOrderNumber(event.target.value)} maxLength={40} placeholder="Ex.: OS-0021" /></label>
           </div>
-          {selectedRuleUnavailable && <p className="sale-rule-warning" role="alert">A regra selecionada não atende todos os serviços. Escolha outra regra ou Sem regra.</p>}
+          {selectedRuleUnavailable && <p className="sale-rule-warning" role="alert">{confirmedEdit
+            ? 'A regra selecionada não atende todos os serviços. Escolha outra regra ou Sem regra.'
+            : 'Há regras sem vigência ou incompatíveis com o serviço ou município. Escolha outra regra ou Sem regra.'}</p>}
           {taxRules.isError && <p className="sale-rule-warning" role="alert">Não foi possível carregar as regras de tributação.</p>}
-          {(canAttach || confirmedEdit) && <div className="sale-editor-attachments">
+          {(canAttach || confirmedEdit || savedSale) && <div className="sale-editor-attachments">
             <div className="sale-editor-document-actions">
-              {canAttach && <SaleAttachments key={companyId} companyId={companyId} files={attachments} onChange={setAttachments} onBusyChange={setUploading} disabled={saving} />}
+              {canAttach && <SaleAttachments key={companyId} companyId={companyId} files={attachments} onChange={(files) => { autosave.now(); setAttachments(files); }} onBusyChange={setUploading} disabled={saving} confirmRemoval={!confirmedEdit} />}
               {confirmedEdit && <div className="sale-editor-fiscal-actions"><NfseSaleActions companyId={companyId} saleId={draft.id} saleVersion={draft.version} disabled={saving || uploading || fiscalDirty} /></div>}
             </div>
             {confirmedEdit && <small className="sale-editor-order-code">Pedido #{draft.orderCode}</small>}
+            {savedSale && <small className="sale-editor-order-code">Rascunho #{savedSale.orderCode}</small>}
           </div>}
         </div>
 
@@ -374,7 +420,7 @@ export function SaleEditor({ companyId, companies, draft, onCompanyChange, onClo
           <div className="sale-add-service">
             <div className="sale-lookup-picker" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setServiceOpen(false); }}>
               <div className="sale-lookup-combobox">
-                <input ref={serviceInputRef} role="combobox" aria-label="Buscar serviço" aria-autocomplete="list" aria-expanded={serviceOpen} aria-controls="sale-service-options" aria-activedescendant={serviceOpen && activeService ? `sale-service-option-${activeService.id}` : undefined} autoComplete="off" placeholder="Buscar ou selecionar serviço" value={serviceInput} disabled={saving} onFocus={() => { setServiceOpen(true); setServiceHighlight(null); }} onChange={(event) => { setServiceInput(event.target.value); setSelectedService(null); setServiceOpen(true); setServiceHighlight(null); }} onKeyDown={handleServiceKeyDown} />
+                <input id={fieldIds.service} ref={serviceInputRef} role="combobox" aria-label="Buscar serviço" aria-autocomplete="list" aria-expanded={serviceOpen} aria-controls="sale-service-options" aria-activedescendant={serviceOpen && activeService ? `sale-service-option-${activeService.id}` : undefined} autoComplete="off" placeholder="Buscar ou selecionar serviço" value={serviceInput} disabled={saving} onFocus={() => { setServiceOpen(true); setServiceHighlight(null); }} onChange={(event) => { setServiceInput(event.target.value); setSelectedService(null); setServiceOpen(true); setServiceHighlight(null); }} onKeyDown={handleServiceKeyDown} />
                 <button ref={serviceToggleRef} type="button" aria-label="Mostrar serviços" aria-expanded={serviceOpen} disabled={saving} onClick={() => { const shouldOpen = !serviceOpen; serviceInputRef.current?.focus(); setServiceOpen(shouldOpen); setServiceHighlight(null); }}><ChevronDown size={16} /></button>
               </div>
               {serviceOpen && <div id="sale-service-options" className="sale-lookup-options" role="listbox" aria-label="Serviços cadastrados" onPointerMove={() => { if (serviceHighlight !== null) setServiceHighlight(null); }}>
@@ -391,12 +437,12 @@ export function SaleEditor({ companyId, companies, draft, onCompanyChange, onClo
             <div className="sale-lines-head"><span>Serviço</span><span>Quantidade</span><span>Valor unitário</span><span>Desconto R$</span><span>Desconto %</span><span>Total</span><span /></div>
             {items.map((line) => <div key={line.key} className="sale-item-line">
               <strong title={line.name}>{line.name}</strong>
-              <label className="sale-item-input"><span>Quantidade</span><input type="number" min="0.0001" step="any" aria-label={`Quantidade de ${line.name}`} value={line.quantity} onChange={(event) => setItems((current) => current.map((entry) => { if (entry.key !== line.key) return entry; const next = changeItem(entry, 'quantity', event.target.value); return priceLocked(entry, canChangePrice) ? followReferenceDiscount(next) : next; }))} /></label>
-              <label className="sale-item-input"><span>Valor unitário</span><input type="number" readOnly={priceLocked(line, canChangePrice)} aria-describedby={priceLocked(line, canChangePrice) ? 'sale-price-hint' : undefined} min="0" step="0.01" aria-label={`Valor unitário de ${line.name}`} value={line.unitPrice} onChange={(event) => setItems((current) => current.map((entry) => entry.key === line.key ? changeItem(entry, 'unitPrice', event.target.value) : entry))} /></label>
-              <label className="sale-item-input"><span>Desconto R$</span><input type="number" readOnly={priceLocked(line, canChangePrice)} aria-describedby={priceLocked(line, canChangePrice) ? 'sale-price-hint' : undefined} min="0" step="0.01" aria-label={`Desconto em reais de ${line.name}`} value={line.discountAmount} onChange={(event) => setItems((current) => current.map((entry) => entry.key === line.key ? changeItem(entry, 'discountAmount', event.target.value) : entry))} /></label>
-              <label className="sale-item-input"><span>Desconto %</span><input type="number" readOnly={priceLocked(line, canChangePrice)} aria-describedby={priceLocked(line, canChangePrice) ? 'sale-price-hint' : undefined} min="0" max="100" step="0.01" aria-label={`Desconto percentual de ${line.name}`} value={line.discountPercent} onChange={(event) => setItems((current) => current.map((entry) => entry.key === line.key ? changeItem(entry, 'discountPercent', event.target.value) : entry))} /></label>
+              <label className="sale-item-input"><span>Quantidade</span><input id={fieldIds.quantity(line.key)} type="number" min="0.0001" step="any" aria-label={`Quantidade de ${line.name}`} value={line.quantity} disabled={saving} onKeyDown={numberKeys} onChange={(event) => setItems((current) => current.map((entry) => { if (entry.key !== line.key) return entry; const next = changeItem(entry, 'quantity', numberValue(event.target.value)); return priceLocked(entry, canChangePrice) ? followReferenceDiscount(next) : next; }))} /></label>
+              <label className="sale-item-input"><span>Valor unitário</span><input id={fieldIds.unitPrice(line.key)} type="number" readOnly={priceLocked(line, canChangePrice)} aria-describedby={priceLocked(line, canChangePrice) ? 'sale-price-hint' : undefined} min={confirmedEdit ? '0' : '0.01'} step="0.01" aria-label={`Valor unitário de ${line.name}`} value={line.unitPrice} disabled={saving} onKeyDown={numberKeys} onChange={(event) => setItems((current) => current.map((entry) => entry.key === line.key ? changeItem(entry, 'unitPrice', numberValue(event.target.value)) : entry))} /></label>
+              <label className="sale-item-input"><span>Desconto R$</span><input id={fieldIds.discountAmount(line.key)} type="number" readOnly={priceLocked(line, canChangePrice)} aria-describedby={priceLocked(line, canChangePrice) ? 'sale-price-hint' : undefined} min="0" step="0.01" aria-label={`Desconto em reais de ${line.name}`} value={line.discountAmount} disabled={saving} onKeyDown={numberKeys} onChange={(event) => setItems((current) => current.map((entry) => entry.key === line.key ? changeItem(entry, 'discountAmount', numberValue(event.target.value)) : entry))} /></label>
+              <label className="sale-item-input"><span>Desconto %</span><input id={fieldIds.discountPercent(line.key)} type="number" readOnly={priceLocked(line, canChangePrice)} aria-describedby={priceLocked(line, canChangePrice) ? 'sale-price-hint' : undefined} min="0" max="100" step="0.01" aria-label={`Desconto percentual de ${line.name}`} value={line.discountPercent} disabled={saving} onKeyDown={numberKeys} onChange={(event) => setItems((current) => current.map((entry) => entry.key === line.key ? changeItem(entry, 'discountPercent', numberValue(event.target.value)) : entry))} /></label>
               <span className="sale-line-total">{brl(lineTotalCents(line) / 100)}</span>
-              <button type="button" className="sale-remove-line" onClick={() => setItems((current) => current.filter((entry) => entry.key !== line.key))} aria-label={`Remover ${line.name}`}><Trash2 size={16} /></button>
+              <button type="button" className="sale-remove-line" disabled={saving} onClick={() => { autosave.now(); setItems(current => current.filter(entry => entry.key !== line.key)); }} aria-label={`Remover ${line.name}`}><Trash2 size={16} /></button>
             </div>)}
           </div>}
           {!!items.length && <div className="sale-subtotal"><span>Total dos serviços</span><strong>{brl(total)}</strong></div>}
@@ -404,37 +450,52 @@ export function SaleEditor({ companyId, companies, draft, onCompanyChange, onClo
 
         <div id="sale-payment-section" className="sale-editor-section" role="region" aria-labelledby="sale-payment-heading" tabIndex={-1}>
           <header className="sale-section-heading"><div className="sale-section-number" aria-hidden="true">03</div><h2 id="sale-payment-heading">Formas de pagamento</h2></header>
-          <div className="sale-payment-list">{payments.map((line, index) => <div key={line.key} className="sale-payment-card"><div className="sale-payment-card__title"><strong>{index === 0 ? 'Recebimento' : `Recebimento ${index + 1}`}{line.paycode && <small> · Código {line.paycode}</small>}</strong><button type="button" aria-label={`Remover recebimento ${index + 1}`} title={line.hasHistory ? 'Recebimento com histórico de baixas não pode ser removido' : 'Remover recebimento'} disabled={line.hasHistory} onClick={() => setPayments((current) => current.filter((entry) => entry.key !== line.key))}><Trash2 size={15} /></button></div><div className="sale-payment-grid">
-            <div className="sale-field"><span>Forma de pagamento</span><SaleDropdown label={`Forma de pagamento do recebimento ${index + 1}`} value={line.paymentMethod} options={methods} disabled={line.initiallyPaid && line.hasHistory} onChange={(paymentMethod) => setPayments((current) => current.map((entry) => entry.key === line.key ? { ...entry, paymentMethod } : entry))} /></div>
-            <label className="sale-field"><span>Valor</span><input type="number" min={line.paidAmount && Number(line.paidAmount) > 0 ? line.paidAmount : '0.01'} step="0.01" value={line.amount} disabled={line.initiallyPaid && line.hasHistory} onChange={(event) => setPayments((current) => current.map((entry) => entry.key === line.key ? { ...entry, amount: event.target.value } : entry))} placeholder="0,00" /></label>
-            <div className="sale-field"><span>Situação</span><SaleDropdown label={`Situação do recebimento ${index + 1}`} value={line.state} options={canReceive || line.state === 'PAID' ? paymentStates : paymentStates.filter((option) => option.value === 'PENDING')} disabled={line.hasHistory} describedBy={!canReceive && needsReceivePermission(line, confirmedEdit) ? `sale-receipt-hint-${line.key}` : undefined} onChange={(state) => setPayments((current) => current.map((entry) => entry.key === line.key ? { ...entry, state } : entry))} /></div>
-            {line.state === 'PENDING' && <label className="sale-field"><span>Vencimento</span><input type="date" value={line.dueOn} onChange={(event) => setPayments((current) => current.map((entry) => entry.key === line.key ? { ...entry, dueOn: event.target.value } : entry))} required /></label>}
-            {line.state === 'PAID' && <label className="sale-field"><span>Recebido em</span><input type="date" value={line.receivedOn} disabled={line.hasHistory || (!canReceive && needsReceivePermission(line, confirmedEdit))} onChange={(event) => setPayments((current) => current.map((entry) => entry.key === line.key ? { ...entry, receivedOn: event.target.value } : entry))} required /></label>}
+          <div className="sale-payment-list">{payments.map((line, index) => <div key={line.key} className="sale-payment-card"><div className="sale-payment-card__title"><strong>{index === 0 ? 'Recebimento' : `Recebimento ${index + 1}`}{line.paycode && <small> · Código {line.paycode}</small>}</strong><button type="button" aria-label={`Remover recebimento ${index + 1}`} title={line.hasHistory ? 'Recebimento com histórico de baixas não pode ser removido' : 'Remover recebimento'} disabled={saving || line.hasHistory} onClick={() => { autosave.now(); setPayments(current => current.filter(entry => entry.key !== line.key)); }}><Trash2 size={15} /></button></div><div className="sale-payment-grid">
+            <div className="sale-field"><span>Forma de pagamento</span><SaleDropdown label={`Forma de pagamento do recebimento ${index + 1}`} value={line.paymentMethod} options={methods} disabled={saving || (line.initiallyPaid && line.hasHistory)} onChange={(paymentMethod) => changePayment(line.key, { paymentMethod }, true)} /></div>
+            <label className="sale-field"><span>Valor</span><input id={fieldIds.amount(line.key)} aria-label={`Valor do recebimento ${index + 1}`} type="number" min={line.paidAmount && Number(line.paidAmount) > 0 ? line.paidAmount : '0.01'} step="0.01" value={line.amount} disabled={saving || (line.initiallyPaid && line.hasHistory)} onKeyDown={numberKeys} onChange={(event) => changePayment(line.key, { amount: numberValue(event.target.value) })} placeholder="0,00" /></label>
+            <div className="sale-field"><span>Situação</span><SaleDropdown label={`Situação do recebimento ${index + 1}`} value={line.state} options={canReceive || line.state === 'PAID' ? paymentStates : paymentStates.filter((option) => option.value === 'PENDING')} disabled={saving || line.hasHistory} describedBy={!canReceive && needsReceivePermission(line, confirmedEdit) ? `sale-receipt-hint-${line.key}` : undefined} onChange={(state) => changePayment(line.key, { state }, true)} /></div>
+            {line.state === 'PENDING' && <label className="sale-field"><span>Vencimento</span><input id={fieldIds.dueOn(line.key)} type="date" value={line.dueOn} disabled={saving} onChange={(event) => changePayment(line.key, { dueOn: event.target.value })} required={confirmedEdit} /></label>}
+            {line.state === 'PAID' && <label className="sale-field"><span>Recebido em</span><input id={fieldIds.receivedOn(line.key)} type="date" value={line.receivedOn} disabled={saving || line.hasHistory || (!canReceive && needsReceivePermission(line, confirmedEdit))} onChange={(event) => changePayment(line.key, { receivedOn: event.target.value })} required={confirmedEdit} /></label>}
           </div>{!canReceive && needsReceivePermission(line, confirmedEdit) && <p id={`sale-receipt-hint-${line.key}`} className="sale-field-hint">{PERMISSION_DENIED_MESSAGE}</p>}{line.hasHistory && <p className="sale-payment-history">{brl(Number(line.paidAmount ?? '0'))} já baixados. O histórico do pagamento será preservado.</p>}</div>)}</div>
-          <button type="button" className="sale-add-payment" onClick={addPayment}><Plus size={15} /> Adicionar forma de pagamento</button>
+          <button type="button" id={fieldIds.addPayment} className="sale-add-payment" onClick={addPayment} disabled={saving}><Plus size={15} /> Adicionar forma de pagamento</button>
           <div className="sale-payment-balance"><span>Distribuído nos recebimentos</span><strong>{brl(paymentTotal)} <small>de {brl(total)}</small></strong></div>
         </div>
 
-        <div className="sale-editor-notes"><label className="sale-field"><span>Observações da venda <small className="sale-optional">Opcional</small></span><textarea value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={2000} rows={3} /></label></div>
+        <div className="sale-editor-notes"><label className="sale-field"><span>Observações da venda <small className="sale-optional">Opcional</small></span><textarea value={notes} disabled={saving} onChange={(event) => setNotes(event.target.value)} maxLength={2000} rows={3} /></label></div>
       </div>
-      {error && <div ref={errorRef} className="sale-form-error" role="alert" tabIndex={-1}>
-        <p>{error.message}{!denied && !error.section && pendingDraft?.status === 'DRAFT' && <span> Rascunho #{pendingDraft.orderCode} preservado. Tente confirmar novamente.</span>}</p>
-        {error.section && <a href={`#${error.section}`} onClick={(event) => {
+      {(error || issues.length > 0) && <div ref={errorRef} className="sale-form-error sale-confirm-issues" role="alert" tabIndex={-1}>
+        {error && <p>{error.message}</p>}
+        {error?.section && <a href={`#${error.section}`} onClick={(event) => {
           event.preventDefault();
           document.getElementById(event.currentTarget.hash.slice(1))?.focus();
         }}>Revisar {saleSections[error.section].toLocaleLowerCase('pt-BR')}</a>}
+        {issues.length > 0 && <>
+          <strong>Para confirmar o pedido, resolva:</strong>
+          <ul>{issues.map((issue, index) => <li key={`${issue.code ?? ''}:${issue.path}:${index}`}>
+            <button type="button" onClick={() => focusField(serverFieldId(issue.path, fieldKeys))}>{issue.message}</button>
+          </li>)}</ul>
+        </>}
       </div>}
-      <footer className="sale-editor-footer">
-        {draft?.status === 'DRAFT' && <button type="submit" data-action="save-draft" className="button button--secondary" disabled={saving || uploading}>Salvar rascunho</button>}
-        <div><button type="button" className="button button--secondary" onClick={onClose} disabled={saving || uploading}>Cancelar</button></div>
-        <div><button type="submit" className="button button--primary" disabled={saving || uploading}>{saving ? 'Salvando...' : confirmedEdit ? 'Salvar alterações' : draft ? 'Confirmar pedido' : pendingDraft ? 'Tentar confirmar' : 'Registrar venda de serviço'}</button></div>
+      <footer className={`sale-editor-footer${canDiscard ? ' sale-editor-footer--discard' : ''}`}>
+        {!confirmedEdit && <SaveStatus state={autosave.state} onFocusField={focusField} onRetry={autosave.retry}
+          onReload={() => { if (savedSale) onReload(savedSale.id); }} />}
+        <div><button type="button" className="button button--secondary" onClick={() => void leave()} disabled={saving || uploading}>{confirmedEdit ? 'Cancelar' : 'Voltar'}</button></div>
+        {canDiscard && <div><button type="button" className="button button--secondary" disabled={saving || uploading || autosave.state.kind === 'conflict'}
+          onClick={(event) => void openDiscard(event.currentTarget)}>Descartar rascunho</button></div>}
+        <div>{confirmedEdit
+          ? <button type="submit" className="button button--primary" disabled={saving || uploading}>{saving ? 'Salvando...' : 'Salvar alterações'}</button>
+          : <button type="button" className="button button--primary" onClick={() => void confirmDraft()} disabled={saving || uploading}>{saving ? 'Confirmando...' : 'Confirmar pedido'}</button>}</div>
       </footer>
     </form>
+    {discard && <SaleDiscardDialog companyId={companyId} sale={discard.sale}
+      onClose={() => { discard.trigger.focus(); setDiscard(null); autosave.resume(); }}
+      onDiscarded={() => { autosave.stop(); onDiscarded(discard.sale); }} />}
     {selectedService && serviceDraft && <SaleServiceModal
       service={selectedService}
       line={serviceDraft}
       canChangePrice={canChangePrice}
-      onChange={(field, value) => setServiceDraft((current) => current ? changeItem(current, field, value) : null)}
+      draftMode={!confirmedEdit}
+      onChange={(field, value) => setServiceDraft((current) => current ? changeItem(current, field, numberValue(value)) : null)}
       onSave={saveService}
       onClose={closeServiceModal}
       returnFocus={serviceToggleRef}
@@ -449,9 +510,37 @@ export function SaleEditor({ companyId, companies, draft, onCompanyChange, onClo
   </main>;
 }
 
-function SaleServiceModal({ service, line, canChangePrice, onChange, onSave, onClose, returnFocus }: {
+const lowerFirst = (value: string) => value.charAt(0).toLowerCase() + value.slice(1);
+function saveStatusText(state: SaveState) {
+  switch (state.kind) {
+    case 'pending': return 'Alterações pendentes…';
+    case 'saving': return 'Salvando…';
+    case 'saved': return `Salvo às ${state.at.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+    case 'needs-customer': return 'Escolha o cliente para salvar o rascunho';
+    case 'invalid': return `Não salvo: corrija ${state.label}`;
+    case 'denied': return `Não salvo: ${lowerFirst(PERMISSION_DENIED_MESSAGE)}`;
+    case 'error': return `Não salvo: ${state.message}`;
+    case 'conflict': return 'Não salvo: este rascunho foi alterado em outra aba ou por outra pessoa. Recarregar descarta o que você mudou depois do último salvamento.';
+    case 'gone': return 'Este rascunho foi descartado.';
+    case 'locked': return 'Este pedido já foi confirmado.';
+    default: return '';
+  }
+}
+
+/** Indicador do rascunho (D10): região viva sempre montada; os botões ficam fora dela. */
+function SaveStatus({ state, onFocusField, onRetry, onReload }: { state: SaveState; onFocusField: (id: string) => void; onRetry: () => void; onReload: () => void }) {
+  return <div className="sale-save-status">
+    <p role="status" aria-live="polite">{saveStatusText(state)}</p>
+    {state.kind === 'invalid' && <button type="button" className="sale-save-status__action" onClick={() => onFocusField(state.fieldId)}>Ir para o campo</button>}
+    {state.kind === 'error' && <button type="button" className="sale-save-status__action" onClick={onRetry}>Tentar novamente</button>}
+    {state.kind === 'conflict' && <button type="button" className="sale-save-status__action" onClick={onReload}>Recarregar</button>}
+  </div>;
+}
+
+function SaleServiceModal({ service, line, canChangePrice, draftMode, onChange, onSave, onClose, returnFocus }: {
   service: Service;
   canChangePrice: boolean;
+  draftMode: boolean;
   line: ItemLine;
   onChange: (field: 'quantity' | 'unitPrice' | 'discountAmount' | 'discountPercent', value: string) => void;
   onSave: () => void;
@@ -483,7 +572,7 @@ function SaleServiceModal({ service, line, canChangePrice, onChange, onSave, onC
   const locked = priceLocked(line, canChangePrice);
   function submitItem(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!validItem(line)) { setError('Revise a quantidade, o valor e o desconto. O desconto não pode superar o valor do serviço.'); return; }
+    if (!validItem(line) || (draftMode && money(line.unitPrice) <= 0)) { setError('Revise a quantidade, o valor e o desconto. O desconto não pode superar o valor do serviço.'); return; }
     onSave();
   }
 
@@ -492,10 +581,10 @@ function SaleServiceModal({ service, line, canChangePrice, onChange, onSave, onC
       <header className="sale-service-modal__header"><div><span>ADICIONAR SERVIÇO</span><h2 id="sale-service-modal-title">{service.name}</h2><p>Defina os valores deste item antes de incluir na venda.</p></div><button type="button" onClick={onClose} aria-label="Fechar janela"><X size={19} /></button></header>
       <form onSubmit={submitItem}>
         <div className="sale-service-modal__fields">
-          <label className="sale-field"><span>Quantidade</span><input type="number" min="0.0001" step="any" value={line.quantity} onChange={(event) => { setError(''); onChange('quantity', event.target.value); }} required /></label>
-          <label className="sale-field"><span>Valor unitário (R$)</span><input type="number" readOnly={locked} aria-describedby={locked ? 'sale-service-price-hint' : undefined} min="0" step="0.01" value={line.unitPrice} onChange={(event) => { setError(''); onChange('unitPrice', event.target.value); }} required /></label>
-          <label className="sale-field"><span>Desconto em R$</span><input type="number" readOnly={locked} aria-describedby={locked ? 'sale-service-price-hint' : undefined} min="0" step="0.01" value={line.discountAmount} onChange={(event) => { setError(''); onChange('discountAmount', event.target.value); }} /></label>
-          <label className="sale-field"><span>Desconto em %</span><input type="number" readOnly={locked} aria-describedby={locked ? 'sale-service-price-hint' : undefined} min="0" max="100" step="0.01" value={line.discountPercent} onChange={(event) => { setError(''); onChange('discountPercent', event.target.value); }} /></label>
+          <label className="sale-field"><span>Quantidade</span><input onKeyDown={draftMode ? blockSignKeys : undefined} type="number" min="0.0001" step="any" value={line.quantity} onChange={(event) => { setError(''); onChange('quantity', event.target.value); }} required /></label>
+          <label className="sale-field"><span>Valor unitário (R$)</span><input onKeyDown={draftMode ? blockSignKeys : undefined} type="number" readOnly={locked} aria-describedby={locked ? 'sale-service-price-hint' : undefined} min={draftMode ? "0.01" : "0"} step="0.01" value={line.unitPrice} onChange={(event) => { setError(''); onChange('unitPrice', event.target.value); }} required /></label>
+          <label className="sale-field"><span>Desconto em R$</span><input onKeyDown={draftMode ? blockSignKeys : undefined} type="number" readOnly={locked} aria-describedby={locked ? 'sale-service-price-hint' : undefined} min="0" step="0.01" value={line.discountAmount} onChange={(event) => { setError(''); onChange('discountAmount', event.target.value); }} /></label>
+          <label className="sale-field"><span>Desconto em %</span><input onKeyDown={draftMode ? blockSignKeys : undefined} type="number" readOnly={locked} aria-describedby={locked ? 'sale-service-price-hint' : undefined} min="0" max="100" step="0.01" value={line.discountPercent} onChange={(event) => { setError(''); onChange('discountPercent', event.target.value); }} /></label>
         </div>
         {!canChangePrice && <p id="sale-service-price-hint" className="sale-field-hint">{PERMISSION_DENIED_MESSAGE}</p>}
         <div className="sale-service-modal__summary"><div><span>Valor bruto</span><strong>{brl(grossCents(line) / 100)}</strong></div><div><span>Desconto</span><strong>{brl((discountCents(line.discountAmount) || 0) / 100)}</strong></div><div><span>Total do item</span><strong>{brl(lineTotalCents(line) / 100)}</strong></div></div>

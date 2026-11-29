@@ -5,8 +5,8 @@ import { api, type StoredFile } from '../../api/client';
 import { uploadFile } from './upload-file';
 import './files.css';
 
-export function SaleAttachments({ companyId, files, onChange, onBusyChange, disabled }: {
-  companyId: string; files: StoredFile[]; onChange: (files: StoredFile[]) => void; onBusyChange: (busy: boolean) => void; disabled: boolean;
+export function SaleAttachments({ companyId, files, onChange, onBusyChange, disabled, confirmRemoval = false }: {
+  companyId: string; files: StoredFile[]; onChange: (files: StoredFile[]) => void; onBusyChange: (busy: boolean) => void; disabled: boolean; confirmRemoval?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const controller = useRef<AbortController | null>(null);
@@ -65,7 +65,10 @@ export function SaleAttachments({ companyId, files, onChange, onBusyChange, disa
       {file.mimeType === 'application/pdf' ? <FileText size={14} /> : <Image size={14} />}
       <span title={file.fileName}>{file.fileName}</span>
       <button type="button" onClick={() => void download(file)} disabled={!!downloading} aria-label={`Baixar ${file.fileName}`} title="Baixar arquivo">{downloading === file.id ? <LoaderCircle className="is-spinning" size={14} /> : <Download size={14} />}</button>
-      <button type="button" onClick={() => onChange(files.filter(entry => entry.id !== file.id))} disabled={disabled || !!uploading} aria-label={`Remover ${file.fileName}`} title="Remover anexo ao salvar a venda"><X size={13} /></button>
+      <button type="button" onClick={() => {
+        if (confirmRemoval && !window.confirm(`Remover o anexo ${file.fileName}? Ele será apagado deste rascunho.`)) return;
+        onChange(files.filter(entry => entry.id !== file.id));
+      }} disabled={disabled || !!uploading} aria-label={`Remover ${file.fileName}`} title={confirmRemoval ? 'Remover anexo' : 'Remover anexo ao salvar a venda'}><X size={13} /></button>
     </li>)}</ul>}
     {uploading && <p className="sale-attachments__progress" role="status"><LoaderCircle className="is-spinning" size={13} /><span>{progress < 100 ? `Enviando ${uploading}: ${progress}%` : `Validando ${uploading}…`}</span></p>}
     {capabilities.data && !capabilities.data.enabled && <p className="sale-attachments__hint">O envio de arquivos ainda não está disponível.</p>}

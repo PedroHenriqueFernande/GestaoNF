@@ -60,8 +60,8 @@ export const confirmSaleSchema = z.strictObject({
   expectedVersion: z.number().int().positive(),
   initialReceipts: z.array(initialReceiptSchema).max(100).default([]),
 });
-export const workOrderSchema = z.strictObject({ expectedVersion: z.number().int().positive(), workOrderNumber: z.string().trim().min(1).max(40).nullable() });
 export const cancelSaleSchema = z.strictObject({ expectedVersion: z.number().int().positive(), reason: z.string().trim().min(3).max(500) });
+export const discardSaleSchema = z.strictObject({ expectedVersion: z.number().int().positive() });
 export const receiptSchema = z.strictObject({ amount: positiveMoney, paymentMethod: method, receivedOn: date, reference: optionalText(100) });
 export const reverseReceiptSchema = z.strictObject({ reason: z.string().trim().min(3).max(100) });
 export const listSalesSchema = z.strictObject({

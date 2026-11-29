@@ -25,9 +25,9 @@ export class CrmPolicyService {
   opportunityScope(a: CrmAccess) { return eq(crmOpportunities.companyId, a.companyId); }
   meetingScope(a: CrmAccess) { return eq(crmMeetings.companyId, a.companyId); }
   entryScope(a: CrmAccess) { return eq(crmLeadEntries.companyId, a.companyId); }
-  async contact(a: CrmAccess, id: string, db: CrmDb = this.database.db, lock = false) {
+  async contact(a: CrmAccess, id: string, db: CrmDb = this.database.db, lock: boolean | 'share' = false) {
     const query = db.select().from(crmContacts).where(and(this.contactScope(a), eq(crmContacts.id, id))).limit(1);
-    const [row] = await (lock ? query.for('update') : query);
+    const [row] = await (lock ? query.for(lock === true ? 'update' : lock) : query);
     if (!row) throw new NotFoundException('Lead não encontrado');
     return row;
   }

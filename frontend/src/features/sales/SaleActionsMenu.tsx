@@ -5,8 +5,9 @@ import { useDropdown } from '../../components/useDropdown';
 import { saleFinancePath, type SaleActions } from './sale-permissions';
 
 /** Menu ⋯ da venda (D15, APG Menu Button). Não renderiza nada sem ações permitidas. */
-export function SaleActionsMenu({ orderCode, companyId, actions, onEdit, onDelete, className = '' }: {
-  orderCode: string; companyId: string; actions: SaleActions; onEdit: () => void; onDelete: (trigger: HTMLButtonElement | null) => void; className?: string;
+export function SaleActionsMenu({ orderCode, companyId, actions, onEdit, onDelete, onDiscard, className = '' }: {
+  orderCode: string; companyId: string; actions: SaleActions; onEdit: () => void;
+  onDelete: (trigger: HTMLButtonElement | null) => void; onDiscard: (trigger: HTMLButtonElement | null) => void; className?: string;
 }) {
   const navigate = useNavigate();
   const menu = useDropdown();
@@ -58,7 +59,7 @@ export function SaleActionsMenu({ orderCode, companyId, actions, onEdit, onDelet
     };
   }, [open, close, triggerRef, panelRef]);
 
-  if (!actions.edit && !actions.remove && !actions.finance) return null;
+  if (!actions.edit && !actions.remove && !actions.discard && !actions.finance) return null;
   const label = `Ações da venda #${orderCode}`;
   const choose = (action: () => void) => { close(); action(); };
   // A empresa ativa da aba passa a ser a da venda (inclusive na visão com várias empresas), como o Financeiro espera.
@@ -73,6 +74,7 @@ export function SaleActionsMenu({ orderCode, companyId, actions, onEdit, onDelet
       {actions.edit && <button type="button" role="menuitem" className="dropdown-item" onClick={() => choose(onEdit)}>Editar</button>}
       {actions.finance && <button type="button" role="menuitem" className="dropdown-item" onClick={() => choose(goToFinance)}>Ir para o financeiro</button>}
       {actions.remove && <button type="button" role="menuitem" className="dropdown-item" onClick={() => choose(() => onDelete(triggerRef.current))}>Excluir</button>}
+      {actions.discard && <button type="button" role="menuitem" className="dropdown-item" onClick={() => choose(() => onDiscard(triggerRef.current))}>Descartar rascunho</button>}
     </div>
   </div>;
 }

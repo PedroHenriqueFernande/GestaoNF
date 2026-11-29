@@ -4,7 +4,8 @@ import { ChevronDown } from 'lucide-react';
 
 export type SaleDropdownOption<Value extends string> = { value: Value; label: string; disabled?: boolean };
 
-export function SaleDropdown<Value extends string>({ label, value, options, onChange, disabled = false, describedBy }: {
+export function SaleDropdown<Value extends string>({ id, label, value, options, onChange, disabled = false, describedBy }: {
+  id?: string;
   label: string;
   value: Value;
   options: readonly SaleDropdownOption<Value>[];
@@ -63,7 +64,7 @@ export function SaleDropdown<Value extends string>({ label, value, options, onCh
   }
 
   return <div className={`sale-select${open ? ' is-open' : ''}`} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
-    <button ref={trigger} type="button" className="sale-select__trigger" role="combobox" aria-label={label} aria-describedby={describedBy} aria-haspopup="listbox" aria-expanded={open} aria-controls={listId} aria-activedescendant={open && options[currentIndex] ? `${listId}-${currentIndex}` : undefined} disabled={disabled} onClick={() => { setHighlight(null); setOpen(!open); }} onKeyDown={handleKeyDown}>
+    <button id={id} ref={trigger} type="button" className="sale-select__trigger" role="combobox" aria-label={label} aria-describedby={describedBy} aria-haspopup="listbox" aria-expanded={open} aria-controls={listId} aria-activedescendant={open && options[currentIndex] ? `${listId}-${currentIndex}` : undefined} disabled={disabled} onClick={() => { setHighlight(null); setOpen(!open); }} onKeyDown={handleKeyDown}>
       <span>{options[selectedIndex]?.label ?? 'Selecione'}</span><ChevronDown size={15} />
     </button>
     {open && <div id={listId} className="sale-lookup-options sale-select__options" role="listbox" aria-label={label} onPointerMove={() => { if (highlight !== null) setHighlight(null); }}>

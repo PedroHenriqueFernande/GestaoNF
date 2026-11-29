@@ -1,5 +1,5 @@
 import { applyDecorators, Body, Controller, Delete, Get, Headers, HttpCode, Inject, Param, Patch, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiHeader, ApiOperation, ApiProduces, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiConflictResponse, ApiHeader, ApiOperation, ApiProduces, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { AccessGuard, CompanyGuard, type RequestContext } from '../auth/access.guard.js';
@@ -49,7 +49,8 @@ export class ProposalsController {
   @Post('proposals/:id/decline') @RequirePermission('proposals.manage') @HttpCode(200) @ApiHeader({ name: 'Idempotency-Key', required: true }) @ApiBody(body(declineProposalSchema))
   decline(@Req() r: RequestContext, @Param('id') id: unknown, @Body() b: unknown, @Headers('idempotency-key') k: unknown) { return this.proposals.transition(ctx(r), parseInput(idSchema, id), 'decline', parseInput(declineProposalSchema, b), parseInput(keySchema, k)); }
   @Delete('proposals/:id') @RequirePermission('proposals.manage') @HttpCode(204)
-  @ApiOperation({ summary: 'Exclui a proposta (exclusão lógica). Bloqueado para proposta convertida em pedido' })
+  @ApiOperation({ summary: 'Exclui logicamente uma proposta sem pedido ativo' })
+  @ApiConflictResponse({ description: 'PROPOSAL_CONVERTED para proposta convertida ou PROPOSAL_HAS_ACTIVE_SALE para proposta com pedido vinculado.' })
   remove(@Req() r: RequestContext, @Param('id') id: unknown) { return this.proposals.remove(ctx(r), parseInput(idSchema, id)); }
   @Post('proposals/:id/duplicate') @RequirePermission('proposals.manage') @ApiHeader({ name: 'Idempotency-Key', required: true }) @ApiBody(body(proposalCommandSchema))
   duplicate(@Req() r: RequestContext, @Param('id') id: unknown, @Body() b: unknown, @Headers('idempotency-key') k: unknown) { return this.proposals.duplicate(ctx(r), parseInput(idSchema, id), parseInput(proposalCommandSchema, b), parseInput(keySchema, k)); }

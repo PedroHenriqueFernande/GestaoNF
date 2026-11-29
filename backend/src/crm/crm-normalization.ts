@@ -6,6 +6,13 @@ import type { DatabaseService } from '../database/database.module.js';
 
 export type CrmTx = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
 export type CrmDb = CrmTx | DatabaseService['db'];
+
+/** Ordena as mudanças de situação pelo INSERT executado após o lock da negociação. */
+export function statusChangeTimestamps({ occurredAt, recordedAt }: { occurredAt?: Date; recordedAt?: Date } = {}) {
+  const insertedAt = sql`statement_timestamp()`;
+  return { occurredAt: occurredAt ?? insertedAt, recordedAt: recordedAt ?? insertedAt };
+}
+
 export function phoneKey(phone: string | null | undefined) {
   if (!phone) return null;
   const digits = phone.replace(/\D/g, '');

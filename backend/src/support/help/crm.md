@@ -9,6 +9,8 @@ O **CRM** organiza seus contatos comerciais e as negociações com cada um, do p
 
 As situações comerciais são: **Novo lead**, **Em contato**, **Qualificado**, **Desqualificado**, **Perdido** e **Ganho**. Todo lead novo entra como **Novo lead**.
 
+Com a opção das propostas ligada, a negociação passa a **Ganho** quando o pedido da proposta é confirmado no **Portal de Serviços**. Ao excluir o pedido que marcou a negociação como **Ganho**, ela volta à situação anterior se ninguém tiver mudado a situação depois.
+
 ## Passo a passo
 1. No menu da esquerda, abra **CRM** e clique em **Leads e oportunidades**.
 2. Para cadastrar um contato, clique em **Novo lead**. Em "Adicionar lead", preencha o **Nome** (obrigatório), a **Empresa**, o **WhatsApp / telefone** e o **E-mail**. Informe a **Origem** (por exemplo, "Indicação").

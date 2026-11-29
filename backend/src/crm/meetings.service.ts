@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Inject, Injectable } from '@nes
 import { companyUsers, crmActivities, crmContacts, crmMeetingEvents, crmMeetingParticipants, crmMeetingReminders, crmMeetings, crmOpportunities, crmSettings, users } from '@gestaonf/database/schema';
 import { and, asc, count, desc, eq, gt, ilike, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.module.js';
-import { changedFields, commandHash, expectVersion, escapeLike, lockKeys, type CrmDb, type CrmTx } from './crm-normalization.js';
+import { changedFields, commandHash, expectVersion, escapeLike, lockKeys, statusChangeTimestamps, type CrmDb, type CrmTx } from './crm-normalization.js';
 import { CrmPolicyService, type CrmAccess } from './crm-policy.service.js';
 import { inCompanies } from './crm-query.js';
 import type { CrmContext } from './crm.schemas.js';
@@ -123,7 +123,8 @@ export class MeetingsService {
       if (qualified && card) {
         await tx.update(crmOpportunities).set({ commercialStatus: 'QUALIFIED' }).where(and(eq(crmOpportunities.companyId, a.companyId), eq(crmOpportunities.id, card.id)));
         await tx.insert(crmActivities).values({ companyId: a.companyId, contactId: meeting.contactId, opportunityId: card.id, meetingId: meeting.id,
-          kind: 'STATUS_CHANGED', actorType: 'SYSTEM', changes: { commercialStatus: { before: card.commercialStatus, after: 'QUALIFIED' } }, causeReference: `meeting:${meeting.id}` });
+          kind: 'STATUS_CHANGED', actorType: 'SYSTEM', ...statusChangeTimestamps(),
+          changes: { commercialStatus: { before: card.commercialStatus, after: 'QUALIFIED' } }, causeReference: `meeting:${meeting.id}` });
       }
       const result = JSON.parse(JSON.stringify({ meetingId: meeting.id, conflicts, opportunityQualified: qualified })) as Record<string, unknown>;
       await tx.update(crmMeetings).set({ creationResult: result }).where(eq(crmMeetings.id, meeting.id));

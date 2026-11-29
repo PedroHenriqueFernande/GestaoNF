@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, Inject, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Inject, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { AccessGuard, CompanyGuard, routeEntry, type RequestContext } from '../auth/access.guard.js';
@@ -6,7 +6,7 @@ import { RequirePermission } from '../permissions/permission.decorators.js';
 import { parseInput } from '../common/validate.js';
 import { SalesPaymentsService } from './sales-payments.service.js';
 import { presentSale, SalesService } from './sales.service.js';
-import { cancelSaleSchema, confirmSaleSchema, createSaleSchema, idempotencyKeySchema, listSalesSchema, receiptSchema, reverseReceiptSchema, saleIdSchema, updateConfirmedSaleSchema, updateSaleSchema, workOrderSchema } from './sales.schemas.js';
+import { cancelSaleSchema, confirmSaleSchema, createSaleSchema, discardSaleSchema, idempotencyKeySchema, listSalesSchema, receiptSchema, reverseReceiptSchema, saleIdSchema, updateConfirmedSaleSchema, updateSaleSchema } from './sales.schemas.js';
 
 @ApiTags('Portal de Serviços')
 @ApiBearerAuth()
@@ -56,14 +56,6 @@ export class SalesController {
     return presentSale(req.actor!, await this.service.confirm(req.actor!, parseInput(saleIdSchema, id), parseInput(confirmSaleSchema, body), routeEntry(req)));
   }
 
-  @Patch(':id/work-order-number')
-  @RequirePermission('sales.create')
-  @ApiBody({ schema: z.toJSONSchema(workOrderSchema, { io: 'input' }) as Record<string, unknown> })
-  async workOrder(@Req() req: RequestContext, @Param('id') id: string, @Body() body: unknown) {
-    const input = parseInput(workOrderSchema, body);
-    return presentSale(req.actor!, await this.service.updateWorkOrder(req.companyId!, parseInput(saleIdSchema, id), req.userId!, input.expectedVersion, input.workOrderNumber));
-  }
-
   @Post(':id/installments/:installmentId/receipts')
   @RequirePermission('finance.receive')
   @ApiHeader({ name: 'Idempotency-Key', required: true })
@@ -87,6 +79,16 @@ export class SalesController {
   async cancel(@Req() req: RequestContext, @Param('id') id: string, @Body() body: unknown) {
     const input = parseInput(cancelSaleSchema, body);
     return presentSale(req.actor!, await this.service.cancel(req.companyId!, parseInput(saleIdSchema, id), req.userId!, input.expectedVersion, input.reason));
+  }
+
+  @Post(':id/discard')
+  @HttpCode(204)
+  @RequirePermission('sales.access')
+  @ApiOperation({ summary: 'Apaga o rascunho e preserva a reserva do número do pedido. Exige Criar vendas para o próprio rascunho ou Excluir venda para o de outra pessoa.' })
+  @ApiBody({ schema: z.toJSONSchema(discardSaleSchema, { io: 'input' }) as Record<string, unknown> })
+  async discard(@Req() req: RequestContext, @Param('id') id: string, @Body() body: unknown) {
+    const { expectedVersion } = parseInput(discardSaleSchema, body);
+    await this.service.discardDraft(req.actor!, parseInput(saleIdSchema, id), expectedVersion, routeEntry(req));
   }
 
   @Get(':id/history')

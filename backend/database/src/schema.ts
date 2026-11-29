@@ -580,6 +580,30 @@ export const serviceMunicipalTaxCodes = pgTable(
   ],
 );
 
+/** Registro permanente dos números de pedido, inclusive após o descarte da venda. */
+export const saleOrderCodes = pgTable(
+  'sale_order_codes',
+  {
+    companyId: uuid('company_id').notNull().references(() => companies.id, { onDelete: 'restrict' }),
+    orderCode: char('order_code', { length: 5 }).notNull(),
+    saleId: uuid('sale_id').notNull(),
+    sourceProposalId: uuid('source_proposal_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    discardedAt: timestamp('discarded_at', { withTimezone: true }),
+    discardedByUserId: uuid('discarded_by_user_id'),
+  },
+  (table) => [
+    primaryKey({ name: 'sale_order_codes_pk', columns: [table.companyId, table.orderCode] }),
+    foreignKey({
+      name: 'sale_order_codes_discarded_by_fk',
+      columns: [table.companyId, table.discardedByUserId],
+      foreignColumns: [companyUsers.companyId, companyUsers.userId],
+    }).onDelete('restrict'),
+    check('sale_order_codes_code_chk', sql`${table.orderCode} ~ '^[0-9]{5}$'`),
+    check('sale_order_codes_discard_chk', sql`(${table.discardedAt} IS NULL) = (${table.discardedByUserId} IS NULL)`),
+  ],
+);
+
 export const sales = pgTable(
   'sales',
   {
@@ -610,8 +634,14 @@ export const sales = pgTable(
   (table) => [
     unique('sales_company_id_id_uq').on(table.companyId, table.id),
     unique('sales_company_order_code_uq').on(table.companyId, table.orderCode),
+    foreignKey({
+      name: 'sales_order_code_registry_fk',
+      columns: [table.companyId, table.orderCode],
+      foreignColumns: [saleOrderCodes.companyId, saleOrderCodes.orderCode],
+    }).onDelete('restrict'),
     unique('sales_company_idempotency_key_uq').on(table.companyId, table.idempotencyKey),
-    uniqueIndex('sales_source_proposal_uq').on(table.companyId, table.sourceProposalId).where(sql`${table.sourceProposalId} IS NOT NULL`),
+    uniqueIndex('sales_source_proposal_uq').on(table.companyId, table.sourceProposalId)
+      .where(sql`${table.sourceProposalId} IS NOT NULL AND ${table.status} <> 'CANCELED'`),
     foreignKey({ name: 'sales_source_proposal_fk', columns: [table.companyId, table.sourceProposalId], foreignColumns: [crmProposals.companyId, crmProposals.id] }).onDelete('restrict'),
     foreignKey({ name: 'sales_fiscal_series_fk', columns: [table.companyId, table.fiscalSeriesId], foreignColumns: [nfseSeries.companyId, nfseSeries.id] }).onDelete('restrict'),
     index('sales_company_status_date_id_idx').on(table.companyId, table.status, table.soldOn.desc(), table.id),
@@ -1996,7 +2026,7 @@ export const crmActivities = pgTable('crm_activities', {
   foreignKey({ name: 'crm_activities_proposal_fk', columns: [t.companyId, t.contactId, t.opportunityId, t.proposalId], foreignColumns: [crmProposals.companyId, crmProposals.contactId, crmProposals.opportunityId, crmProposals.id] }).onDelete('restrict'),
   foreignKey({ name: 'crm_activities_entry_fk', columns: [t.companyId, t.contactId, t.entryId], foreignColumns: [crmLeadEntries.companyId, crmLeadEntries.contactId, crmLeadEntries.id] }).onDelete('restrict'),
   foreignKey({ name: 'crm_activities_actor_fk', columns: [t.companyId, t.actorUserId], foreignColumns: [companyUsers.companyId, companyUsers.userId] }).onDelete('restrict'),
-  check('crm_activities_kind_chk', sql`${t.kind} IN ('CONTACT_CREATED','ENTRY_RECEIVED','OPPORTUNITY_CREATED','CONTACT_UPDATED','ASSIGNED','STAGE_CHANGED','STATUS_CHANGED','NOTE_ADDED','CUSTOMER_LINKED','ARCHIVED','RESTORED','MEETING_CREATED','MEETING_UPDATED','MEETING_RESCHEDULED','MEETING_STATUS_CHANGED','PROPOSAL_CREATED','PROPOSAL_UPDATED','PROPOSAL_SENT','PROPOSAL_ACCEPTED','PROPOSAL_DECLINED','PROPOSAL_CONVERTED','PROPOSAL_DELETED')`),
+  check('crm_activities_kind_chk', sql`${t.kind} IN ('CONTACT_CREATED','ENTRY_RECEIVED','OPPORTUNITY_CREATED','CONTACT_UPDATED','ASSIGNED','STAGE_CHANGED','STATUS_CHANGED','NOTE_ADDED','CUSTOMER_LINKED','ARCHIVED','RESTORED','MEETING_CREATED','MEETING_UPDATED','MEETING_RESCHEDULED','MEETING_STATUS_CHANGED','PROPOSAL_CREATED','PROPOSAL_UPDATED','PROPOSAL_SENT','PROPOSAL_ACCEPTED','PROPOSAL_DECLINED','PROPOSAL_CONVERTED','PROPOSAL_DELETED','PROPOSAL_SALE_DRAFT_CREATED','PROPOSAL_SALE_DRAFT_DISCARDED','PROPOSAL_SALE_CONFIRMED','PROPOSAL_CONVERSION_REVERTED')`),
   check('crm_activities_actor_chk', sql`${t.actorType} IN ('USER','NERO','SYSTEM','INTEGRATION') AND (${t.actorType} NOT IN ('USER','NERO') OR ${t.actorUserId} IS NOT NULL)`),
   check('crm_activities_note_chk', sql`${t.note} IS NULL OR length(${t.note}) <= 10000`),
   check('crm_activities_changes_chk', sql`jsonb_typeof(${t.changes}) = 'object'`),

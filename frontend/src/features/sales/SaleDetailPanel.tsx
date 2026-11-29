@@ -5,6 +5,7 @@ import { ArrowDownToLine, CalendarDays, CheckCircle2, CreditCard, FileText, Rota
 import { api, type PaymentMethod, type SaleDetail } from '../../api/client';
 import { SaleActionsMenu } from './SaleActionsMenu';
 import { SaleDeleteDialog } from './SaleDeleteDialog';
+import { SaleDiscardDialog } from './SaleDiscardDialog';
 import { noSaleActions, saleActions } from './sale-permissions';
 import { usePermissions } from '../permissions/usePermissions';
 import { SaleDropdown } from './SaleDropdown';
@@ -20,7 +21,10 @@ const methods: { value: PaymentMethod; label: string }[] = [
 const methodName = (value: PaymentMethod) => methods.find((item) => item.value === value)?.label ?? value;
 const paymentName = { DRAFT: 'A confirmar', PENDING: 'Pendente', PARTIALLY_PAID: 'Parcial', PAID: 'Recebida', OVERDUE: 'Vencida' };
 
-export function SaleDetailPanel({ companyId, saleId, onClose, onChanged, onEdit }: { companyId: string; saleId: string; onClose: () => void; onChanged: (message: string) => void; onEdit: (sale: SaleDetail) => void }) {
+export function SaleDetailPanel({ userId, companyId, saleId, onClose, onChanged, onRemoved, onEdit }: {
+  userId: string; companyId: string; saleId: string; onClose: () => void;
+  onChanged: (message: string) => void; onRemoved: (message: string) => void; onEdit: (sale: SaleDetail) => void;
+}) {
   const panelRef = useRef<HTMLElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef(onClose);
@@ -28,12 +32,13 @@ export function SaleDetailPanel({ companyId, saleId, onClose, onChanged, onEdit 
   const queryClient = useQueryClient();
   const sale = useQuery({ queryKey: ['sale', companyId, saleId], queryFn: () => api.sale(companyId, saleId) });
   const access = usePermissions(companyId);
-  const actions = sale.data ? saleActions(sale.data.status, access) : noSaleActions;
+  const actions = sale.data ? saleActions(sale.data, access, userId) : noSaleActions;
   const [activePayment, setActivePayment] = useState<string | null>(null);
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('PIX');
   const [receivedOn, setReceivedOn] = useState(today());
   const [deleteTrigger, setDeleteTrigger] = useState<HTMLButtonElement | null | undefined>(undefined);
+  const [discardTrigger, setDiscardTrigger] = useState<HTMLButtonElement | null | undefined>(undefined);
   const [reverseId, setReverseId] = useState<string | null>(null);
   const [reverseReason, setReverseReason] = useState('');
   const [error, setError] = useState('');
@@ -58,11 +63,11 @@ export function SaleDetailPanel({ companyId, saleId, onClose, onChanged, onEdit 
     return () => { document.body.style.overflow = oldOverflow; document.removeEventListener('keydown', close); previousFocus?.focus(); };
   }, []);
 
-  function updated(detail: SaleDetail, message: string) {
+  function updated(detail: SaleDetail, message: string, notify = onChanged) {
     queryClient.setQueryData(['sale', companyId, saleId], detail);
     queryClient.invalidateQueries({ queryKey: ['sales', companyId] });
     setActivePayment(null); setReverseId(null); setError('');
-    onChanged(message);
+    notify(message);
   }
   const paymentMutation = useMutation({ mutationFn: ({ installmentId, value }: { installmentId: string; value: string }) =>
     api.receiveSaleInstallment(companyId, saleId, installmentId, { amount: value, paymentMethod: method, receivedOn }, crypto.randomUUID()),
@@ -71,7 +76,7 @@ export function SaleDetailPanel({ companyId, saleId, onClose, onChanged, onEdit 
     onSuccess: (detail) => updated(detail, 'Recebimento estornado.'), onError: (cause) => setError(cause instanceof Error ? cause.message : 'Não foi possível estornar.') });
 
   return <div className="sale-detail-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><aside ref={panelRef} className="sale-detail" role="dialog" aria-modal="true" aria-labelledby="sale-detail-title">
-    <header className="sale-detail__header"><div><span>PEDIDO DE SERVIÇOS</span><h2 id="sale-detail-title">{sale.data ? `#${sale.data.orderCode}` : 'Carregando pedido'}</h2></div>{sale.data && <SaleActionsMenu orderCode={sale.data.orderCode} companyId={companyId} actions={actions} onEdit={() => onEdit(sale.data!)} onDelete={setDeleteTrigger} />}<button ref={closeButtonRef} type="button" onClick={onClose} aria-label="Fechar detalhes"><X size={20} /></button></header>
+    <header className="sale-detail__header"><div><span>PEDIDO DE SERVIÇOS</span><h2 id="sale-detail-title">{sale.data ? `#${sale.data.orderCode}` : 'Carregando pedido'}</h2></div>{sale.data && <SaleActionsMenu orderCode={sale.data.orderCode} companyId={companyId} actions={actions} onEdit={() => onEdit(sale.data!)} onDelete={setDeleteTrigger} onDiscard={setDiscardTrigger} />}<button ref={closeButtonRef} type="button" onClick={onClose} aria-label="Fechar detalhes"><X size={20} /></button></header>
     {sale.isPending ? <div className="sale-detail__loading">Carregando dados do pedido...</div> : sale.isError ? <div className="sale-detail__loading">Não foi possível carregar o pedido. <button onClick={() => sale.refetch()}>Tentar novamente</button></div> : <div className="sale-detail__scroll">
       <div className="sale-detail__intro"><div><span>{sale.data.customerNameSnapshot}</span><strong>{currency(sale.data.totalAmount)}</strong></div><span className={`sale-status sale-status--${sale.data.status.toLowerCase()}`}>{sale.data.status === 'CONFIRMED' ? 'Confirmado' : sale.data.status === 'DRAFT' ? 'Rascunho' : 'Excluída'}</span></div>
       {sale.data.status === 'DRAFT' && actions.edit && <button type="button" className="button button--primary sale-detail__resume" onClick={() => onEdit(sale.data!)}>Continuar lançamento</button>}
@@ -89,6 +94,9 @@ export function SaleDetailPanel({ companyId, saleId, onClose, onChanged, onEdit 
       {sale.data.notes && <section className="sale-detail__section"><h3>Observações</h3><p>{sale.data.notes}</p></section>}
       {error && <p className="sale-detail__error" role="alert">{error}</p>}
     </div>}
-  {deleteTrigger !== undefined && sale.data && <SaleDeleteDialog companyId={companyId} sale={sale.data} onClose={() => { deleteTrigger?.focus(); setDeleteTrigger(undefined); }} onDeleted={(detail) => { setDeleteTrigger(undefined); closeButtonRef.current?.focus(); updated(detail, 'Pedido excluído.'); }} />}
+  {deleteTrigger !== undefined && sale.data && <SaleDeleteDialog companyId={companyId} sale={sale.data} onClose={() => { deleteTrigger?.focus(); setDeleteTrigger(undefined); }} onDeleted={(detail) => { setDeleteTrigger(undefined); closeButtonRef.current?.focus(); updated(detail, 'Pedido excluído.', onRemoved); }} />}
+  {discardTrigger !== undefined && sale.data && <SaleDiscardDialog companyId={companyId} sale={sale.data}
+    onClose={() => { discardTrigger?.focus(); setDiscardTrigger(undefined); }}
+    onDiscarded={() => { onRemoved(`Rascunho #${sale.data?.orderCode} descartado.`); onClose(); }} />}
   </aside></div>;
 }

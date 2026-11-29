@@ -19,7 +19,7 @@ Para conferir tudo de uma vez, abra **Fiscal › Séries e numeração**. O quad
 
 ## Passo a passo
 1. Abra o **Portal de Serviços** e localize o pedido na lista **Lançamentos**.
-2. Se o pedido estiver como **Rascunho**, clique nele, depois em **Confirmar pedido**. Para uma venda nova, **Registrar venda de serviço** já registra e confirma o pedido.
+2. Se o pedido estiver como **Rascunho**, clique nele e depois em **Confirmar pedido**. A nota só é emitida de pedido confirmado.
 3. Clique no pedido confirmado para abrir a edição da venda (título "Editar venda"). Os botões da nota ficam no alto da tela.
 4. Se quiser conferir antes, clique em **Pré-visualizar NFS-e**. A prévia não envia nada ao governo e não consome numeração.
 5. Clique em **Emitir NFS-e**. Abre uma janela com a prévia da nota e as conferências antes da emissão.
