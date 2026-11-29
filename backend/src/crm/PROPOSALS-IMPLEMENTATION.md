@@ -39,7 +39,7 @@ Para lead já vinculado, omitir `newCustomer`. Para selecionar um cadastro exist
 | `POST /crm/proposals/:id/convert` | Pedido rascunho único com itens da oferta aceita |
 | `GET /crm/proposals/:id/history` | Auditoria paginada |
 | `GET /crm/proposals/:id/preview` e `/pdf` | JSON ou PDF autorizado da oferta; rascunho identificado |
-| `GET/PATCH /crm/proposal-settings` | Automação de ganho na conversão e etapa após envio; gestor altera com versão |
+| `GET/PATCH /crm/proposal-settings` | Automação de ganho na confirmação do pedido da proposta (coluna `win_opportunity_on_proposal_conversion`) e etapa após envio; gestor altera com versão |
 
 Os POSTs exigem chave de idempotência; comandos de estado, duplicação e conversão recebem `expectedVersion`. Replays revalidam a permissão atual. Valores usam strings decimais (dinheiro com 2 casas e quantidade com 4); o backend arredonda por item em centavos, preservando desconto em valor ou percentual. O código legível é `P-000001`, por empresa.
 

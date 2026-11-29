@@ -49,8 +49,8 @@ Falhas de concorrência e autorização acima resultam de inspeção do código.
 - Intervalos usam `[início, término)`: duas reuniões encostadas no mesmo horário não conflitam.
 - Conflito padrão exige confirmação: HTTP 409 com código MEETING_TIME_CONFLICT; confirmação reenvia `allowConflict: true` e reconsulta a agenda. A sobreposição confirmada fica auditada.
 - A checagem inicial será da agenda do responsável dentro da empresa selecionada. Conflitos de participantes e conflitos entre empresas são extensões; não serão prometidos como parte dessa checagem.
-- Estados próprios: Agendada, Realizada, Cancelada e Não compareceu. Reabertura é comando explícito; mudança de reunião nunca perde, ganha ou reabre negociação por consequência.
-- Agendar qualifica somente a oportunidade explicitamente vinculada em NEW/CONTACTING, quando a configuração da empresa permite. Não escolhe a oportunidade automaticamente com base no contato.
+- Estados próprios: Agendada, Realizada, Cancelada e Não compareceu. Reabertura é comando explícito; editar, reagendar, mudar a situação ou reabrir a reunião nunca altera a situação da negociação.
+- Agendar qualifica somente a oportunidade explicitamente vinculada, quando a configuração da empresa permite: NEW, CONTACTING, LOST e DISQUALIFIED passam a QUALIFIED, limpando `closed_at` e o motivo e gravando os valores anteriores na atividade `STATUS_CHANGED` (causa `meeting:<id>`). WON e QUALIFIED não mudam. Não escolhe a oportunidade automaticamente com base no contato.
 - Participantes reutilizam contato/usuário por referência; pessoas externas usam nome/e-mail/telefone. Participação não concede permissão de gestão comercial.
 - Lembrete inicial sugerido: 30 minutos, configurável e desativável. Canal inicial: notificação interna. WhatsApp e e-mail exigem integrações e preferências próprias.
 - Próximos passos são texto inicialmente. Criar uma tarefa a partir do resultado será uma ação explícita no módulo de tarefas.

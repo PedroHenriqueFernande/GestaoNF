@@ -1,8 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import { crmActivities, crmContacts, crmOpportunities, crmProposalEvents, crmProposals, crmSettings, sales } from '@gestaonf/database/schema';
 import { and, desc, eq, ne, sql, type SQLWrapper } from 'drizzle-orm';
-import { statusChangeTimestamps, terminal, type CrmTx } from './crm-normalization.js';
-import { statuses } from './crm.schemas.js';
+import { statusChangeTimestamps, type CrmTx } from './crm-normalization.js';
 import { proposalCode } from './proposal-money.js';
 
 type Proposal = typeof crmProposals.$inferSelect;
@@ -81,9 +80,33 @@ export async function markProposalSaleConfirmedInTx(tx: CrmTx, actor: LinkActor,
   await recordProposalEventInTx(tx, actor, updated, 'SALE_CONFIRMED', { status: 'ACCEPTED' }, { status: 'CONVERTED', ...sale });
 }
 
-const restorableStatuses = new Set<string>(statuses.filter(status => status !== 'WON'));
+/** Situação resultante e anterior de uma atividade STATUS_CHANGED, nos dois formatos gravados (aninhado e plano). */
+const statusAfter = sql`coalesce(${crmActivities.changes}->'commercialStatus'->>'after', ${crmActivities.changes}->>'after')`;
+const statusBefore = sql`coalesce(${crmActivities.changes}->'commercialStatus'->>'before', ${crmActivities.changes}->>'before')`;
+/** Causas gravadas pela automação de ganho. `proposal:` é o formato da conversão anterior ao e6f64bf; `sale-cancel:` não casa. */
+const automaticWinCause = /^(?:sale|proposal):/;
 
-/** Reabre a proposta e desfaz a vitória automática quando ela ainda é a última mudança de situação. */
+/** O WON atual veio da automação quando a última transição para WON tem causa de pedido ou de proposta. */
+async function currentWinIsAutomatic(tx: CrmTx, companyId: string, opportunityId: string) {
+  const [win] = await tx.select({ causeReference: crmActivities.causeReference }).from(crmActivities)
+    .where(and(
+      eq(crmActivities.companyId, companyId), eq(crmActivities.opportunityId, opportunityId), eq(crmActivities.kind, 'STATUS_CHANGED'),
+      sql`${statusAfter} = 'WON'`, sql`${statusBefore} IS DISTINCT FROM 'WON'`,
+    ))
+    .orderBy(desc(crmActivities.occurredAt), desc(crmActivities.recordedAt), desc(crmActivities.id)).limit(1);
+  return automaticWinCause.test(win?.causeReference ?? '');
+}
+
+/** Outro pedido confirmado de proposta da mesma negociação mantém o ganho. */
+async function hasOtherConfirmedProposalSale(tx: CrmTx, companyId: string, opportunityId: string, saleId: string) {
+  const [other] = await tx.select({ id: sales.id }).from(sales)
+    .innerJoin(crmProposals, and(eq(crmProposals.companyId, sales.companyId), eq(crmProposals.id, sales.sourceProposalId)))
+    .where(and(eq(sales.companyId, companyId), eq(crmProposals.opportunityId, opportunityId), eq(sales.status, 'CONFIRMED'), ne(sales.id, saleId)))
+    .limit(1);
+  return !!other;
+}
+
+/** Reabre a proposta e desfaz o ganho automático quando nenhum outro pedido de proposta da negociação continua confirmado. */
 export async function revertProposalConversionInTx(
   tx: CrmTx, actor: LinkActor, proposal: Proposal, sale: LinkedSale, reason: string,
 ) {
@@ -96,22 +119,18 @@ export async function revertProposalConversionInTx(
   await recordProposalEventInTx(tx, actor, updated, 'CONVERSION_REVERTED', { status: 'CONVERTED', ...sale }, { status: 'ACCEPTED' }, reason);
 
   if (opportunity.commercialStatus !== 'WON') return;
-  const [last] = await tx.select({ causeReference: crmActivities.causeReference, changes: crmActivities.changes })
-    .from(crmActivities)
-    .where(and(eq(crmActivities.companyId, actor.companyId), eq(crmActivities.opportunityId, opportunity.id), eq(crmActivities.kind, 'STATUS_CHANGED')))
-    .orderBy(desc(crmActivities.recordedAt), desc(crmActivities.id)).limit(1);
-  if (!last || (last.causeReference !== `sale:${sale.saleId}` && last.causeReference !== `proposal:${proposal.id}`)) return;
+  // As leituras abaixo rodam depois do lock da negociação: um cancelamento concorrente já commitado fica visível.
+  if (!(await currentWinIsAutomatic(tx, actor.companyId, opportunity.id))) return;
+  if (await hasOtherConfirmedProposalSale(tx, actor.companyId, opportunity.id, sale.saleId)) return;
 
-  const before = last.changes.before;
-  const status = typeof before === 'string' && restorableStatuses.has(before) ? before : 'QUALIFIED';
   await tx.update(crmOpportunities).set({
-    commercialStatus: status, closedAt: terminal(status) ? now : null,
+    commercialStatus: 'QUALIFIED', closedAt: null, reasonCode: null, reasonText: null,
     version: opportunity.version + 1, updatedAt: now, lastActivityAt: now,
   }).where(eq(crmOpportunities.id, opportunity.id));
   await tx.insert(crmActivities).values({
     companyId: actor.companyId, contactId: proposal.contactId, opportunityId: opportunity.id,
     kind: 'STATUS_CHANGED', actorType: 'USER', actorUserId: actor.userId, ...statusChangeTimestamps(),
-    changes: { before: 'WON', after: status }, causeReference: `sale-cancel:${sale.saleId}`,
+    changes: { before: 'WON', after: 'QUALIFIED' }, causeReference: `sale-cancel:${sale.saleId}`,
   });
 }
 

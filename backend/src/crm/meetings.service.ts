@@ -14,6 +14,8 @@ type Meeting = typeof crmMeetings.$inferSelect;
 type Participant = CreateMeeting['participants'][number];
 export type MeetingContext = CrmContext & { actorType?: 'USER' | 'NERO'; causeReference?: string };
 type Access = CrmAccess & { actorType: 'USER' | 'NERO'; causeReference?: string };
+/** Situações que a reunião leva a QUALIFIED. WON não é reaberto e QUALIFIED já está no destino. */
+const qualifiableOnMeeting = new Set(['NEW', 'CONTACTING', 'LOST', 'DISQUALIFIED']);
 const publicMeeting = ({ commandNamespace: _namespace, idempotencyKey: _key, requestHash: _hash, creationResult: _result, ...rest }: Meeting) => rest;
 
 @Injectable()
@@ -111,7 +113,7 @@ export class MeetingsService {
       const card = await this.links(a, input.contactId, input.opportunityId ?? null, tx);
       const conflicts = await this.availability(tx, a, responsible, input.startsAt, input.endsAt, undefined, input.allowConflict);
       const settings = await this.settings(a, tx);
-      const qualified = !!(card && settings.qualifyOpportunityOnMeeting && ['NEW', 'CONTACTING'].includes(card.commercialStatus));
+      const qualified = !!(card && settings.qualifyOpportunityOnMeeting && qualifiableOnMeeting.has(card.commercialStatus));
       const [meeting] = await tx.insert(crmMeetings).values({ companyId: a.companyId, contactId: input.contactId, opportunityId: input.opportunityId ?? null,
         assignedUserId: responsible, startsAt: input.startsAt, endsAt: input.endsAt, timezone: input.timezone ?? a.timezone,
         meetingUrl: input.meetingUrl ?? null,
@@ -121,10 +123,12 @@ export class MeetingsService {
       await this.reminders.setRules(tx, meeting, minutes);
       await this.record(tx, a, meeting, 'CREATED', 'MEETING_CREATED', { meeting: publicMeeting(meeting), participants: input.participants, reminderMinutes: minutes, confirmedConflicts: conflicts });
       if (qualified && card) {
-        await tx.update(crmOpportunities).set({ commercialStatus: 'QUALIFIED' }).where(and(eq(crmOpportunities.companyId, a.companyId), eq(crmOpportunities.id, card.id)));
+        // Reabrir perda ou desqualificação exige limpar encerramento e motivo (CHECKs da tabela); a atividade guarda os valores anteriores.
+        const patch = { commercialStatus: 'QUALIFIED', closedAt: null, reasonCode: null, reasonText: null };
+        await tx.update(crmOpportunities).set(patch).where(and(eq(crmOpportunities.companyId, a.companyId), eq(crmOpportunities.id, card.id)));
         await tx.insert(crmActivities).values({ companyId: a.companyId, contactId: meeting.contactId, opportunityId: card.id, meetingId: meeting.id,
           kind: 'STATUS_CHANGED', actorType: 'SYSTEM', ...statusChangeTimestamps(),
-          changes: { commercialStatus: { before: card.commercialStatus, after: 'QUALIFIED' } }, causeReference: `meeting:${meeting.id}` });
+          changes: changedFields(card, patch), causeReference: `meeting:${meeting.id}` });
       }
       const result = JSON.parse(JSON.stringify({ meetingId: meeting.id, conflicts, opportunityQualified: qualified })) as Record<string, unknown>;
       await tx.update(crmMeetings).set({ creationResult: result }).where(eq(crmMeetings.id, meeting.id));

@@ -17,7 +17,7 @@ A **Agenda** é o calendário semanal das suas reuniões comerciais. Cada reuni�
 
 Para acompanhar, use as setas de **Semana anterior** e **Próxima semana**. Em **Filtrar agenda**, busque pelo nome ou organização do lead, pela situação ou pelo responsável. Clique em uma reunião para abrir e use **Concluir** (com resultado e próximos passos), **Não compareceu** ou **Cancelar** (com motivo). Uma reunião encerrada pode ser reaberta com **Reabrir reunião**. O botão de sino, no alto, mostra os **Lembretes**.
 
-Em **Preferências** você define a **Antecedência padrão** dos lembretes, o **Conflito de horários** (**Pedir confirmação** ou **Permitir sobreposição**) e se a negociação é qualificada ao agendar.
+Em **Preferências** você define a **Antecedência padrão** dos lembretes, o **Conflito de horários** (**Pedir confirmação** ou **Permitir sobreposição**) e se a negociação é qualificada ao agendar. Com essa opção ligada, agendar uma reunião vinculada leva a negociação nova, em contato, perdida ou desqualificada para **Qualificado**. Negociações ganhas não mudam.
 
 ## Problemas comuns
 - "Informe o lead e o responsável.": selecione o lead e o responsável pela reunião.

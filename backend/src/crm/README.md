@@ -50,6 +50,8 @@ Filtros comerciais e de campanha correspondem à mesma negociação e entrada de
 - Status comerciais: NEW, CONTACTING, QUALIFIED, DISQUALIFIED, LOST e WON, independentes por card.
 - Coluna e status são independentes; mover card não deduz status pelo nome da coluna.
 - Mudar para WON não cria Cliente, venda, recebimento ou nota fiscal.
+- Automações de situação: lead novo nasce NEW; agendar reunião vinculada leva NEW, CONTACTING, LOST e DISQUALIFIED a QUALIFIED (`qualify_opportunity_on_meeting`); a confirmação do pedido de proposta marca WON (`win_opportunity_on_proposal_conversion`); o cancelamento desfaz só o WON automático sem outro pedido de proposta confirmado, voltando a QUALIFIED. Não há automação para CONTACTING.
+- Mudança manual de situação é sempre permitida, inclusive para WON.
 - Notas específicas e entradas respeitam a visibilidade da negociação.
 - Arquivar contato exige tratar ou arquivar todas as negociações abertas; os cards encerrados restantes são arquivados na mesma transação.
 - Restaurar contato não restaura os cards automaticamente.

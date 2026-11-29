@@ -9,7 +9,7 @@ O **CRM** organiza seus contatos comerciais e as negociações com cada um, do p
 
 As situações comerciais são: **Novo lead**, **Em contato**, **Qualificado**, **Desqualificado**, **Perdido** e **Ganho**. Todo lead novo entra como **Novo lead**.
 
-Com a opção das propostas ligada, a negociação passa a **Ganho** quando o pedido da proposta é confirmado no **Portal de Serviços**. Ao excluir o pedido que marcou a negociação como **Ganho**, ela volta à situação anterior se ninguém tiver mudado a situação depois.
+Com a opção das propostas ligada, a negociação passa a **Ganho** quando o pedido da proposta é confirmado no **Portal de Serviços**. Criar o pedido em rascunho não muda a situação. Se esse pedido for cancelado, a negociação volta para **Qualificado** quando o ganho veio da confirmação do pedido e nenhum outro pedido de proposta da mesma negociação continua confirmado. Um **Ganho** marcado manualmente não é desfeito.
 
 ## Passo a passo
 1. No menu da esquerda, abra **CRM** e clique em **Leads e oportunidades**.
@@ -24,6 +24,6 @@ Com a opção das propostas ligada, a negociação passa a **Ganho** quando o pe
 
 ## Problemas comuns
 - "Informe o nome do lead.": o nome é obrigatório para adicionar um lead.
-- Quando uma reunião é agendada para uma negociação, ela pode passar automaticamente para **Qualificado**, conforme as **Preferências** da Agenda.
+- Quando uma reunião é agendada para uma negociação **Novo lead**, **Em contato**, **Perdido** ou **Desqualificado**, ela passa automaticamente para **Qualificado**, conforme as **Preferências** da Agenda. Ao reabrir uma negociação perdida ou desqualificada, a data de encerramento e o motivo são limpos e ficam no histórico. Negociações **Ganho** não mudam. Editar, reagendar, concluir ou cancelar a reunião não muda a situação.
 - Não acho um lead: confira se a busca não está filtrada por uma etapa ou período. Clique em **Limpar filtros** ou em **Limpar**.
 - Quem tem a permissão **Acessar Leads e oportunidades** vê todos os registros da empresa. Cadastrar, alterar e trocar o responsável dependem de **Cadastrar leads**, **Alterar leads e negociações** e **Alterar responsável**.

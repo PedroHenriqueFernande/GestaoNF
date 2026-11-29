@@ -8,7 +8,7 @@ Entrega: migration `0017_crm_meetings.sql`, API CRM e worker de notificações i
 - Reutilizar referências de leads e usuários; participantes externos recebem dados próprios.
 - Agenda paginada por janela de tempo; filtros por responsável, contato, negociação, modalidade, situação e busca.
 - Editar conteúdo, responsável e regras; reagendar, concluir, cancelar, registrar ausência e reabrir explicitamente.
-- Qualificar somente a oportunidade escolhida em NEW/CONTACTING, quando a automação está ativa. Cancelar não encerra uma negociação.
+- Qualificar somente a oportunidade escolhida em NEW, CONTACTING, LOST ou DISQUALIFIED, quando a automação está ativa; WON não é reaberto. Cancelar a reunião não encerra a negociação nem desfaz a qualificação.
 - Guardar eventos completos com antes/depois, inclusive participantes e regras de lembrete.
 - Notificar o responsável por meio de uma caixa interna persistida; marcar mensagens como lidas.
 

@@ -44,6 +44,8 @@ export function MeetingDialog({ companyId, timezone, userId, meetingId, preset, 
   const [chosenContact, setChosenContact] = useState(preset?.name ?? '');
   const leads = useQuery({ queryKey: ['meeting-leads', companyId, debouncedSearch], queryFn: () => api.crmLeads(companyId, debouncedSearch), enabled: !!companyId && !meetingId && debouncedSearch.length >= 2 && !chosenContact });
   const opportunities = useQuery({ queryKey: ['meeting-opportunities', companyId, form.contactId], queryFn: () => api.crmOpportunities(companyId, { contactId: form.contactId }, 0, 100), enabled: !!companyId && !meetingId && !!form.contactId });
+  // Mesma chave da tela da Agenda: o cache é compartilhado. Quem agenda (agenda.manage) tem agenda.access.
+  const meetingSettings = useQuery({ queryKey: ['meeting-settings', companyId], queryFn: () => api.meetingSettings(companyId), enabled: !!companyId && !meetingId });
   const [error, setError] = useState('');
   const [conflicts, setConflicts] = useState<MeetingConflict[]>([]);
   const [confirmedConflict, setConfirmedConflict] = useState(false);
@@ -121,6 +123,9 @@ export function MeetingDialog({ companyId, timezone, userId, meetingId, preset, 
   } });
   const busy = save.isPending || changeStatus.isPending;
   const canEdit = manage && !!companyId && !!activeTimezone && (!meetingId || selected?.status === 'SCHEDULED');
+  const linkedStatus = opportunities.data?.items.find((item) => item.id === form.opportunityId)?.commercialStatus;
+  const reopensOpportunity = !meetingId && meetingSettings.data?.qualifyOpportunityOnMeeting === true
+    && (linkedStatus === 'LOST' || linkedStatus === 'DISQUALIFIED');
   const toggleReminder = (minutes: number) => set('reminderMinutes', form.reminderMinutes.includes(minutes) ? form.reminderMinutes.filter((item) => item !== minutes) : [...form.reminderMinutes, minutes].sort((a, b) => a - b));
   return <RegistrationDialog
     eyebrow={meetingId ? 'AGENDA COMERCIAL / COMPROMISSO' : 'AGENDA COMERCIAL'}
@@ -194,13 +199,14 @@ export function MeetingDialog({ companyId, timezone, userId, meetingId, preset, 
                     </div>
                     <label className="field">
                       <span>Negociação vinculada</span>
-                      <select value={form.opportunityId} onChange={(event) => set('opportunityId', event.target.value)} disabled={!form.contactId}>
+                      <select value={form.opportunityId} onChange={(event) => set('opportunityId', event.target.value)} disabled={!form.contactId} aria-describedby={reopensOpportunity ? 'agenda-opportunity-reopen-hint' : undefined}>
                         <option value="">Sem negociação</option>
                         {opportunities.data?.items.map((opportunity) => <option key={opportunity.id} value={opportunity.id}>{opportunity.title}</option>)}
                         {preset?.opportunityId && !opportunities.data?.items.some((item) => item.id === preset.opportunityId) && (
                           <option value={preset.opportunityId}>{preset.opportunityTitle}</option>
                         )}
                       </select>
+                      {reopensOpportunity && <small id="agenda-opportunity-reopen-hint" className="field-hint">Agendar vai reabrir esta negociação como Qualificado.</small>}
                     </label>
                   </>
                 )}

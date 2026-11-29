@@ -24,7 +24,7 @@ export class MeetingsController {
   constructor(@Inject(MeetingsService) private readonly meetings: MeetingsService, @Inject(MeetingReminderService) private readonly reminders: MeetingReminderService) {}
 
   @Post('meetings') @RequirePermission('agenda.manage') @ApiHeader({ name: 'Idempotency-Key', required: true }) @ApiBody(body(createMeetingSchema))
-  @ApiOperation({ summary: 'Agenda reunião e qualifica somente a oportunidade explícita autorizada' })
+  @ApiOperation({ summary: 'Agenda reunião; qualifica a negociação vinculada nova, em contato, perdida ou desqualificada (ganha não muda)' })
   create(@Req() r: RequestContext, @Body() input: unknown, @Headers('idempotency-key') key: unknown) { return this.meetings.create(ctx(r), parseInput(createMeetingSchema, input), parseInput(keySchema, key)); }
   @Get('meetings') @RequirePermission('agenda.access') @query(meetingListSchema)
   list(@Req() r: RequestContext, @Query() input: unknown) { return this.meetings.list(ctx(r), parseInput(meetingListSchema, input)); }

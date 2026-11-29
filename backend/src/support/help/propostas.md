@@ -19,7 +19,7 @@ Uma proposta nasce **Enviada** e passa a **Aceita** (ou **Recusada**). A confirm
 7. Com a proposta aceita, clique em **Criar pedido**. O pedido nasce como **rascunho** no **Portal de Serviços**, e a proposta mostra **Continuar pedido**.
 8. Clique em **Confirmar pedido** no Portal de Serviços. A proposta passa a **Convertida** e mostra **Abrir pedido**. Se a configuração comercial estiver ligada, a negociação passa a **Ganho**.
 
-Se o rascunho do pedido for descartado, a proposta continua **Aceita** e pode gerar outro pedido. Se o pedido confirmado for excluído, a proposta volta a **Aceita**. A negociação volta à situação anterior se tiver sido ganha por esse pedido e a situação não tiver mudado depois.
+Se o rascunho do pedido for descartado, a proposta continua **Aceita** e pode gerar outro pedido. Se o pedido confirmado for cancelado, a proposta volta a **Aceita**. A negociação volta para **Qualificado** se o ganho veio da confirmação de um pedido de proposta e nenhum outro pedido de proposta da mesma negociação continuar confirmado. Um **Ganho** marcado manualmente não muda.
 
 Depois de criada, a proposta não pode ser editada. Para mudar valores ou serviços, na lista **Ofertas** clique no menu **⋮** à direita da proposta e escolha **Duplicar proposta**. A cópia abre como rascunho para você ajustar e clicar em **Criar proposta**. No mesmo menu, **Excluir proposta** tira a proposta da lista e mantém o histórico da negociação. A opção fica desativada quando há um pedido vinculado ou quando a proposta está **Convertida**. A aba **Histórico** mostra todos os eventos. Na lista **Ofertas**, use **Filtrar propostas** por situação e período.
 

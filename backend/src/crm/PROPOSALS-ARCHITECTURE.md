@@ -91,7 +91,7 @@ RASCUNHO --enviar--> ENVIADA --aceitar--> ACEITA --converter--> CONVERTIDA
 - Rascunho pode ser editado. Enviar exige serviço ativo, pelo menos um item, preço/quantidade válidos, `total_amount > 0`, destinatário e condições coerentes. A ação de enviar congela o documento e registra `sent_at`; criar rascunho não move a oportunidade para “proposta enviada”.
 - Aceitar e recusar são comandos auditados apenas para `SENT` ainda válida. Uma proposta vencida precisa ser duplicada e reenviada; não volta a `SENT` por atualização de data. Recusa pode ter motivo e **não** marca automaticamente a oportunidade como perdida. Aceitação não marca a oportunidade como ganha.
 - Apenas `ACCEPTED` converte. Uma proposta `CONVERTED` aponta para um pedido único. Pedido cancelado continua no histórico e mantém o vínculo; nova negociação comercial pede nova proposta explícita.
-- Eventual automação de etapa “Proposta enviada” ocorre somente no comando enviar, se configurada. Automação de `WON` ocorre somente na conversão efetiva e se configurada. Ganho manual da oportunidade não cria pedido.
+- Eventual automação de etapa “Proposta enviada” ocorre somente no comando enviar, se configurada. Automação de `WON` ocorre somente na confirmação do pedido originado da proposta e se configurada. O cancelamento desse pedido volta a oportunidade para `QUALIFIED` só quando o ganho atual veio dessa automação e nenhum outro pedido de proposta da oportunidade continua `CONFIRMED`. Ganho manual da oportunidade não cria pedido e não é desfeito pelo cancelamento.
 
 ## 6. Backend e contratos HTTP
 
@@ -118,7 +118,7 @@ Para compartilhar externamente mais tarde, criar token aleatório com hash no ba
 
 1. Validar ator e oportunidade, cliente ativo já ligado à proposta, versão, `ACCEPTED` e chave de idempotência. Se o contato tiver sido associado a outro cliente após o envio, bloquear conversão para evitar pedido com destinatário diferente; corrigir o vínculo ou emitir nova proposta intencionalmente.
 2. Bloquear a proposta `FOR UPDATE` e consultar `sales.source_proposal_id`. Mesmo pedido já criado: revalidar acesso e devolver o mesmo resultado. Chave reaproveitada com payload distinto: `409`.
-3. Em **uma transação PostgreSQL**, criar pedido `DRAFT` usando o snapshot aceito, inserir `sale_items`, `sale_status_history`, preencher `sales.source_proposal_id`, marcar proposta `CONVERTED`, registrar `crm_proposal_events`/`crm_activities` e, se configurado, marcar a oportunidade `WON`.
+3. Em **uma transação PostgreSQL**, criar pedido `DRAFT` usando o snapshot aceito, inserir `sale_items` e `sale_status_history`, preencher `sales.source_proposal_id` e registrar `crm_proposal_events`/`crm_activities` (`SALE_DRAFT_CREATED`). A proposta continua `ACCEPTED` e a oportunidade não muda; a confirmação do pedido marca a proposta `CONVERTED` e, se configurado, a oportunidade `WON`.
 4. Gerar o código do pedido pela rotina atual, com retry de colisão da restrição `sales_company_order_code_uq`. Refatorar `SalesService.prepare` para aceitar o `tx` e extrair `createDraftInTx`; manter `SalesService.create` público usando esse mesmo núcleo. O retry precisa repetir **toda** a transação em colisão, nunca repetir só o `INSERT` do pedido.
 5. Retornar o pedido rascunho ao Portal. Usuário complementa data da venda, formas de pagamento, parcelas, vencimentos e OS. `confirm` atual continua responsável por validar total/parcelas e criar financeiro. Condições comerciais textuais da proposta entram como observação de referência; não geram parcelas automaticamente.
 
