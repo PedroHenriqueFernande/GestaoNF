@@ -1,5 +1,5 @@
 import type { PermissionKey, RoleLabel } from '@gestaonf/permissions';
-import type { NfseCancelInput, NfseCancellation, NfseConnectionResult, NfseEmission, NfseReadiness, NfsePreview, NfsePreviewInput, NfseSaleState, NfseSubstitutionInput } from './nfse.types';
+import type { NfseCancelInput, NfseCancellation, NfseEmission, NfsePreview, NfsePreviewInput, NfseSaleState, NfseSubstitutionInput } from './nfse.types';
 const API_URL = (import.meta.env.VITE_API_URL ?? `${window.location.protocol}//${window.location.hostname}:4030`).replace(/\/$/, '');
 
 export type User = { id: string; name: string; email: string; avatarId: string | null; profileVersion: number };
@@ -367,21 +367,20 @@ export const api = {
   nfseEmissions: (companyId: string, saleId: string) => request<NfseEmission[]>(`/sales/${saleId}/nfse/emissions`, {}, { companyId }),
   reconcileNfse: (companyId: string, id: string) => request<NfseEmission>(`/fiscal/nfse/dps/${id}/reconcile`, { method: 'POST' }, { companyId }),
   nfseXml: (companyId: string, id: string) => requestBlob(`/fiscal/nfse/documents/${id}/xml`, companyId),
-  nfseReadiness: (companyId: string) => request<NfseReadiness>('/fiscal/nfse/readiness', {}, { companyId }),
-  nfseConnectionTest: (companyId: string) => request<NfseConnectionResult>('/fiscal/nfse/readiness/connection', { method: 'POST' }, { companyId }),
   nfseState: (companyId: string, saleId: string) => request<NfseSaleState>(`/sales/${saleId}/nfse/state`, {}, { companyId }),
   cancelNfse: (companyId: string, documentId: string, key: string, input: NfseCancelInput) => request<NfseCancellation>(`/fiscal/nfse/documents/${documentId}/cancel`, { method: 'POST', headers: { 'Idempotency-Key': key }, body: json(input) }, { companyId }),
   reconcileNfseCancellation: (companyId: string, eventId: string) => request<NfseCancellation>(`/fiscal/nfse/document-events/${eventId}/reconcile`, { method: 'POST' }, { companyId }),
   openNfseSubstitution: (companyId: string, documentId: string, input: NfseSubstitutionInput) => request<{ documentId: string }>(`/fiscal/nfse/documents/${documentId}/substitution`, { method: 'POST', body: json(input) }, { companyId }),
   discardNfseSubstitution: (companyId: string, documentId: string) => request<void>(`/fiscal/nfse/documents/${documentId}/substitution`, { method: 'DELETE' }, { companyId }),
   fiscalSeries: (companyId: string, environment?: FiscalSeries['environment']) => request<FiscalSeries[]>(`/fiscal/series${environment ? `?environment=${environment}` : ''}`, {}, { companyId }),
-  fiscalSeriesAdjustments: (companyId: string, id: string) => request<FiscalSeriesAdjustment[]>(`/fiscal/series/${id}/adjustments`, {}, { companyId }),
+  fiscalSeriesDetail: (companyId: string, id: string) => request<FiscalSeries & { locked: boolean; adjustments: FiscalSeriesAdjustment[] }>(`/fiscal/series/${id}`, {}, { companyId }),
   createFiscalSeries: (companyId: string, input: { environment: FiscalSeries['environment']; seriesNumber: number; nextNumber: string; isDefault: boolean }) =>
     request<FiscalSeries>('/fiscal/series', { method: 'POST', body: json(input) }, { companyId }),
-  updateFiscalSeries: (companyId: string, id: string, input: { expectedVersion: number; status?: FiscalSeries['status']; isDefault?: boolean }) =>
+  selectFiscalSeries: (companyId: string, id: string, expectedVersion: number) =>
+    request<FiscalSeries>(`/fiscal/series/${id}`, { method: 'PATCH', body: json({ expectedVersion, isDefault: true }) }, { companyId }),
+  deleteFiscalSeries: (companyId: string, id: string) => request<void>(`/fiscal/series/${id}`, { method: 'DELETE' }, { companyId }),
+  editFiscalSeries: (companyId: string, id: string, input: { expectedVersion: number; seriesNumber?: number; nextNumber?: string }) =>
     request<FiscalSeries>(`/fiscal/series/${id}`, { method: 'PATCH', body: json(input) }, { companyId }),
-  advanceFiscalSeries: (companyId: string, id: string, input: { expectedVersion: number; nextNumber: string; reason: string }) =>
-    request<FiscalSeries>(`/fiscal/series/${id}/advance`, { method: 'POST', body: json(input) }, { companyId }),
   taxProfiles: (companyId: string) => request<TaxProfile[]>('/fiscal/tax-profiles', {}, { companyId }),
   createTaxProfile: (companyId: string, input: { name: string; scope: TaxProfile['scope']; serviceId: string | null; municipalityIbgeCode: string | null; isDefault: boolean; revision: TaxRevisionInput }) =>
     request<TaxProfile>('/fiscal/tax-profiles', { method: 'POST', body: json(input) }, { companyId }),
@@ -421,7 +420,7 @@ export const api = {
   userCapacity: (accountId: string) => request<UserCapacity[]>(`/accounts/${accountId}/users/capacity`),
   inviteUser: (accountId: string, input: { name: string; email: string } & AccessInput, key: string) => request<ManagedInvitation>(`/accounts/${accountId}/user-invitations`, { method: 'POST', headers: { 'Idempotency-Key': key }, body: json(input) }),
   resendInvitation: (accountId: string, invitationId: string, version: number, key: string) => request<ManagedInvitation>(`/accounts/${accountId}/user-invitations/${invitationId}/resend`, { method: 'POST', headers: { 'Idempotency-Key': key }, body: json({ version }) }),
-  updateInvitationAccess: (accountId: string, invitationId: string, input: AccessInput & { version: number }, key: string) =>
+  updateInvitationAccess: (accountId: string, invitationId: string, input: AccessInput & { version: number; name?: string }, key: string) =>
     request<ManagedInvitation>(`/accounts/${accountId}/user-invitations/${invitationId}/access`, { method: 'PATCH', headers: { 'Idempotency-Key': key }, body: json(input) }),
   revokeInvitation: (accountId: string, invitationId: string, version: number, key: string) => request<ManagedInvitation>(`/accounts/${accountId}/user-invitations/${invitationId}/revoke`, { method: 'POST', headers: { 'Idempotency-Key': key }, body: json({ version }) }),
   updateMemberAccess: (accountId: string, userId: string, input: AccessInput & { version: string }, key: string) =>

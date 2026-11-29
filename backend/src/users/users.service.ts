@@ -158,7 +158,7 @@ export class UsersService {
     return invite;
   }
   /** Novo link, nova validade e novo e-mail, respeitando cooldown, limite diário e vagas. */
-  private async reissueInTx(tx: AccountTx, accountId: string, accountName: string, invite: Invitation, selection: string[], replaceCompanies: boolean, access?: Access) {
+  private async reissueInTx(tx: AccountTx, accountId: string, accountName: string, invite: Invitation, selection: string[], replaceCompanies: boolean, changes?: Access & { invitedName: string }) {
     const today = new Date().toISOString().slice(0, 10), count = invite.resendDay === today ? invite.resendCount : 0;
     if ((invite.lastSentAt && Date.now() - invite.lastSentAt.getTime() < 60_000) || count >= 5) throw new HttpException('Aguarde antes de reenviar o convite', 429);
     const destinations = await this.selected(tx, accountId, selection);
@@ -171,7 +171,7 @@ export class UsersService {
     }
     const token = randomBytes(32).toString('base64url');
     const [updated] = await tx.update(userInvitations).set({ tokenHash: hash(token), version: invite.version + 1, expiresAt: new Date(Date.now() + 86400_000), lastSentAt: new Date(),
-      resendCount: count + 1, resendDay: today, ...(access ?? {}), updatedAt: new Date() }).where(eq(userInvitations.id, invite.id)).returning();
+      resendCount: count + 1, resendDay: today, ...changes, updatedAt: new Date() }).where(eq(userInvitations.id, invite.id)).returning();
     await this.send(tx, updated, accountName, destinations, token);
     return updated;
   }
@@ -193,11 +193,13 @@ export class UsersService {
       const access: Access = { roleLabel: input.roleLabel, permissions: requireValidPermissions(input.permissions) };
       const current = (await tx.select({ id: userInvitationCompanies.companyId }).from(userInvitationCompanies).where(eq(userInvitationCompanies.invitationId, id))).map(c => c.id).sort();
       const companiesChanged = current.join() !== input.companyIds.join();
+      const invitedName = input.name ?? invite.invitedName;
+      const changes = { ...access, invitedName };
       const updated = companiesChanged
-        ? await this.reissueInTx(tx, accountId, account.name, invite, input.companyIds, true, access)
-        : (await tx.update(userInvitations).set({ ...access, version: invite.version + 1, updatedAt: new Date() }).where(eq(userInvitations.id, id)).returning())[0];
+        ? await this.reissueInTx(tx, accountId, account.name, invite, input.companyIds, true, changes)
+        : (await tx.update(userInvitations).set({ ...changes, version: invite.version + 1, updatedAt: new Date() }).where(eq(userInvitations.id, id)).returning())[0];
       await this.event(tx, accountId, actor, 'INVITATION_ACCESS_CHANGED', { invitationId: id,
-        changes: { version: updated.version, companyIds: { before: current, after: input.companyIds }, ...accessChanges(accessOf(invite), access) } });
+        changes: { version: updated.version, ...(invitedName !== invite.invitedName && { nameChanged: true }), companyIds: { before: current, after: input.companyIds }, ...accessChanges(accessOf(invite), access) } });
       return this.inviteDetails(tx, updated);
     });
   }

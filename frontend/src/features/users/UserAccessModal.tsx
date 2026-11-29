@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ROLE_LABELS, selectionSummary, sortByCatalog, type RoleLabel, type Selection } from '@gestaonf/permissions';
-import { Check, ChevronDown, X } from 'lucide-react';
-import { api, ApiError, type ManagedInvitation, type ManagedMember, type UserCapacity } from '../../api/client';
+import { Check, ChevronDown, MailPlus, Save, X } from 'lucide-react';
+import { api, ApiError, type ManagedInvitation, type ManagedMember, type ManagedUser, type User, type UserCapacity } from '../../api/client';
 import { useDropdown } from '../../components/useDropdown';
 import { companyRoleLabel } from '../../utils/format';
 import { PermissionsDialog } from './PermissionsDialog';
@@ -10,7 +10,17 @@ import { PermissionsDialog } from './PermissionsDialog';
 export type AccessTarget =
   | { kind: 'invite'; defaultCompanyIds: string[] }
   | { kind: 'member'; item: ManagedMember }
-  | { kind: 'pending'; item: ManagedInvitation };
+  | { kind: 'invitation'; item: ManagedInvitation };
+
+export function canEditUserAccess(item: ManagedUser) {
+  return item.type === 'MEMBER' ? !item.accountOwner && item.status !== 'OWNER' : item.status === 'PENDING';
+}
+
+export function userCompanyNames(item: ManagedUser) {
+  return item.type === 'MEMBER'
+    ? item.companies.filter((company) => company.status === 'ACTIVE').map((company) => company.companyName)
+    : item.companies.map((company) => company.tradeName);
+}
 
 type Draft = { name: string; email: string; companyIds: string[]; roleLabel: RoleLabel; permissions: Selection };
 type SaveError = { message: string; code?: string; status?: number };
@@ -104,16 +114,26 @@ function CompanySelect({ rows, selected, onChange, existing = [] }: { rows: User
   </div>;
 }
 
-export function UserAccessModal({ target, accountId, rows, onClose, onSaved, onStale, onLocate }: {
+export function UserAccessModal({ target, accountId, viewer, rows, onClose, onSaved, onStale, onLocate }: {
   target: AccessTarget;
   accountId: string;
+  viewer: User;
   rows: UserCapacity[];
   onClose: () => void;
-  onSaved: (kind: 'invite' | 'access') => void;
+  onSaved: (kind: 'invite' | 'access' | 'profile') => void;
   onStale: () => void;
   onLocate: (email: string) => void;
 }) {
-  const [initial] = useState(() => initialDraft(target, rows));
+  const client = useQueryClient();
+  const inviting = target.kind === 'invite';
+  const accessEditable = inviting || canEditUserAccess(target.item);
+  const editingOwnProfile = target.kind === 'member' && !accessEditable && target.item.id === viewer.id;
+  const nameEditable = inviting || editingOwnProfile || (target.kind === 'invitation' && accessEditable);
+  const [initialProfile] = useState(viewer);
+  const [initial] = useState(() => {
+    const initialAccess = initialDraft(target, rows);
+    return editingOwnProfile ? { ...initialAccess, name: initialProfile.name, email: initialProfile.email } : initialAccess;
+  });
   const [draft, setDraft] = useState(initial);
   const [key, setKey] = useState(() => crypto.randomUUID());
   const [error, setError] = useState<SaveError | null>(null);
@@ -122,6 +142,8 @@ export function UserAccessModal({ target, accountId, rows, onClose, onSaved, onS
   const errorRef = useRef<HTMLDivElement>(null);
   const permissionsButton = useRef<HTMLButtonElement>(null);
   const submitting = useRef(false);
+  const name = draft.name.trim();
+  const canSave = editingOwnProfile ? name !== initial.name : accessEditable && rows.length > 0;
 
   function update(patch: Partial<Draft>) {
     setDraft(current => ({ ...current, ...patch }));
@@ -132,12 +154,17 @@ export function UserAccessModal({ target, accountId, rows, onClose, onSaved, onS
   const email = draft.email.trim().toLowerCase();
   const save = useMutation({
     mutationFn: async () => {
+      if (editingOwnProfile) {
+        const saved = await api.updateProfile({ name, expectedVersion: initialProfile.profileVersion });
+        client.setQueryData(['me'], saved);
+        return;
+      }
       const access = { companyIds: draft.companyIds, roleLabel: draft.roleLabel, permissions: sortByCatalog(draft.permissions) };
-      if (target.kind === 'invite') return api.inviteUser(accountId, { name: draft.name.trim(), email, ...access }, key);
-      if (target.kind === 'pending') return api.updateInvitationAccess(accountId, target.item.id, { version: target.item.version, ...access }, key);
-      return api.updateMemberAccess(accountId, target.item.id, { version: target.item.version, ...access }, key);
+      if (target.kind === 'invite') await api.inviteUser(accountId, { name, email, ...access }, key);
+      else if (target.kind === 'invitation') await api.updateInvitationAccess(accountId, target.item.id, { version: target.item.version, ...access, ...(name !== initial.name && { name }) }, key);
+      else await api.updateMemberAccess(accountId, target.item.id, { version: target.item.version, ...access }, key);
     },
-    onSuccess: () => onSaved(target.kind === 'invite' ? 'invite' : 'access'),
+    onSuccess: () => onSaved(inviting ? 'invite' : editingOwnProfile ? 'profile' : 'access'),
     onError: cause => setError(saveError(cause)),
     onSettled: () => { submitting.current = false; },
   });
@@ -167,7 +194,7 @@ export function UserAccessModal({ target, accountId, rows, onClose, onSaved, onS
       }
       if (event.key !== 'Tab') return;
       const controls = [...(modalRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled)') ?? [])]
-        .filter(element => element.getClientRects().length > 0);
+        .filter(element => !element.closest('[inert]') && element.getClientRects().length > 0);
       if (!controls.length) { event.preventDefault(); modalRef.current?.focus(); return; }
       const first = controls[0];
       const last = controls[controls.length - 1];
@@ -186,13 +213,17 @@ export function UserAccessModal({ target, accountId, rows, onClose, onSaved, onS
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (submitting.current || !rows.length) return;
+    if (!canSave || submitting.current) return;
     setError(null);
-    if (target.kind === 'invite' && (!draft.name.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
-      setError({ message: 'Informe nome e e-mail válidos.' });
+    if (nameEditable && !name) {
+      setError({ message: 'Informe um nome válido.' });
       return;
     }
-    if (target.kind !== 'member' && draft.companyIds.length === 0) {
+    if (inviting && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setError({ message: 'Informe um e-mail válido.' });
+      return;
+    }
+    if (accessEditable && target.kind !== 'member' && draft.companyIds.length === 0) {
       setError({ message: 'Selecione ao menos uma empresa.' });
       return;
     }
@@ -208,30 +239,38 @@ export function UserAccessModal({ target, accountId, rows, onClose, onSaved, onS
 
   const locateMember = target.kind === 'invite' && error?.code === 'USER_ALREADY_LINKED';
   const reloadData = error?.status === 409 && !locateMember && error.code !== 'OWNER_PROTECTED';
+  const title = inviting ? 'Convidar usuário' : target.kind === 'invitation'
+    ? accessEditable ? 'Editar convite' : 'Detalhes do convite'
+    : 'Editar usuário';
+  const description = target.kind === 'invite' ? 'A pessoa receberá um e-mail para criar ou acessar sua conta.'
+    : target.kind === 'invitation' ? (target.item.status === 'REVOKED' ? 'Este convite foi cancelado.'
+      : target.item.status === 'EXPIRED' ? 'Este convite expirou.' : 'Alterar as empresas gera um novo link de convite válido por 24 horas.')
+    : accessEditable ? 'Marque as empresas que esta pessoa poderá usar.' : 'O titular da conta tem acesso a todas as empresas da contratação.';
 
-  return <div className="modal-backdrop users-modal-backdrop" onMouseDown={event => {
+  return <div className="drawer-backdrop users-modal-backdrop" onMouseDown={event => {
     if (event.target === event.currentTarget && !permissionsOpen) requestClose();
   }}>
-    <section ref={modalRef} className="users-modal" role="dialog" aria-modal="true" aria-labelledby="users-modal-title" tabIndex={-1}>
-      <header>
+    <section ref={modalRef} className="drawer users-modal" role="dialog" aria-modal="true" aria-labelledby="users-modal-title" aria-describedby="users-modal-description" tabIndex={-1}>
+      <header className="drawer__header">
         <div>
-          <h2 id="users-modal-title">{target.kind === 'invite' ? 'Convidar usuário' : target.kind === 'pending' ? `Acesso do convite de ${draft.name}` : `Acesso de ${draft.name}`}</h2>
-          <p>{target.kind === 'invite' ? 'A pessoa receberá um e-mail para criar ou acessar sua conta.' : target.kind === 'pending' ? 'Alterar as empresas gera um novo link de convite válido por 24 horas.' : 'Marque as empresas que esta pessoa poderá usar.'}</p>
+          <p className="eyebrow">CADASTRO DE USUÁRIOS</p>
+          <h2 id="users-modal-title">{title}</h2>
+          <p id="users-modal-description">{description}</p>
         </div>
-        <button type="button" onClick={requestClose} disabled={save.isPending} aria-label="Fechar"><X size={19} /></button>
+        <button type="button" className="icon-button" onClick={requestClose} disabled={save.isPending} aria-label="Fechar"><X size={20} /></button>
       </header>
       <form onSubmit={submit} noValidate>
-        <div className="users-modal__body">
+        <div className="drawer__body users-modal__body">
           <fieldset className="users-modal__fields" disabled={save.isPending}>
-            {target.kind === 'invite' ? <div className="users-fields">
-              <label className="field"><span>Nome <b>*</b></span>
-                <input data-initial-focus maxLength={200} value={draft.name} onChange={event => update({ name: event.target.value })} placeholder="Nome completo" />
+            <div className="form-grid form-grid--two">
+              <label className="field"><span>Nome {nameEditable && <b>*</b>}</span>
+                <input data-initial-focus={nameEditable ? '' : undefined} maxLength={200} value={draft.name} readOnly={!nameEditable} onChange={event => update({ name: event.target.value })} placeholder="Nome completo" />
               </label>
-              <label className="field"><span>E-mail <b>*</b></span>
-                <input type="email" maxLength={254} value={draft.email} onChange={event => update({ email: event.target.value })} placeholder="pessoa@exemplo.com" autoComplete="email" />
+              <label className="field"><span>E-mail {inviting && <b>*</b>}</span>
+                <input type="email" maxLength={254} value={draft.email} readOnly={!inviting} onChange={event => update({ email: event.target.value })} placeholder="pessoa@exemplo.com" autoComplete="email" />
               </label>
-            </div> : <p className="users-modal__email">{draft.email}</p>}
-            <div className="users-fields users-access-fields">
+            </div>
+            {accessEditable ? <div className="form-grid form-grid--two users-access-fields">
               <CompanySelect rows={rows} selected={draft.companyIds} existing={target.kind === 'invite' ? [] : initial.companyIds} onChange={companyIds => update({ companyIds })} />
               <label className="field">
                 <span id="role-label">Classificação</span>
@@ -243,8 +282,11 @@ export function UserAccessModal({ target, accountId, rows, onClose, onSaved, onS
                 </select>
                 <small id="role-hint" className="field-hint">Só identificação. Não concede acesso.</small>
               </label>
-            </div>
-            {target.kind === 'member' && draft.companyIds.length === 0 && <p className="users-modal__hint">Salvar sem empresas desativa o acesso nesta contratação.</p>}
+            </div> : <div className="form-grid form-grid--two">
+              <label className="field"><span>Empresas com acesso</span><input readOnly value={userCompanyNames(target.item).join(', ') || 'Nenhuma empresa'} /></label>
+              <label className="field"><span>Classificação</span><input readOnly value={companyRoleLabel(draft.roleLabel)} /></label>
+            </div>}
+            {accessEditable && target.kind === 'member' && draft.companyIds.length === 0 && <p className="users-modal__hint">Salvar sem empresas desativa o acesso nesta contratação.</p>}
           </fieldset>
           {error && <div ref={errorRef} tabIndex={-1} className="inline-error users-modal__error" role="alert">
             <span id="user-access-error">{error.message}</span>
@@ -253,15 +295,16 @@ export function UserAccessModal({ target, accountId, rows, onClose, onSaved, onS
             {reloadData && <button type="button" className="button button--secondary" onClick={onStale}>Recarregar dados</button>}
           </div>}
         </div>
-        <footer className="users-modal__footer">
-          <button className="button button--secondary" type="button" disabled={save.isPending} onClick={requestClose}>Cancelar</button>
+        <footer className="drawer__footer users-modal__footer">
+          <button className="button button--secondary" type="button" disabled={save.isPending} onClick={requestClose}>{editingOwnProfile || accessEditable ? 'Cancelar' : 'Fechar'}</button>
           <div className="users-modal__permission-action">
-            <button ref={permissionsButton} className="button button--secondary" type="button" aria-describedby="permissions-summary" disabled={save.isPending} onClick={() => setPermissionsOpen(true)}>Permissões de usuário</button>
+            <button ref={permissionsButton} className="button button--secondary" type="button" aria-describedby="permissions-summary" disabled={!accessEditable || save.isPending} onClick={() => setPermissionsOpen(true)}>Permissões de usuário</button>
             <span id="permissions-summary">{selectionSummary(draft.permissions)}</span>
           </div>
-          <button className="button button--primary" type="submit" disabled={save.isPending || !rows.length} aria-describedby={error ? 'user-access-error' : undefined}>
-            {save.isPending ? 'Salvando...' : target.kind === 'invite' ? 'Enviar convite' : 'Salvar acesso'}
-          </button>
+          {(editingOwnProfile || accessEditable) && <button className="button button--primary" type="submit" disabled={save.isPending || !canSave} aria-describedby={error ? 'user-access-error' : undefined}>
+            {target.kind === 'invite' ? <MailPlus size={16} /> : <Save size={16} />}
+            {save.isPending ? 'Salvando...' : inviting ? 'Enviar convite' : 'Salvar alterações'}
+          </button>}
         </footer>
       </form>
       {permissionsOpen && <PermissionsDialog subject={draft.name.trim() || email} initial={draft.permissions}
