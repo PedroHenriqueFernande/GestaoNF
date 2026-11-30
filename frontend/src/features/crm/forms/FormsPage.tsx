@@ -151,7 +151,7 @@ export function FormsPage({ user }: { user: User }) {
 
   return <WorkspaceLayout user={user} companies={companies.data} companyId={companyId} onCompanyChange={changeCompany}
     onLogout={() => { if (confirmLeave()) logout.mutate(); }} loggingOut={logout.isPending} className="forms-workspace">
-    <main id="workspace-main" className="client-workspace__main forms-main" tabIndex={-1}>
+    <main id="workspace-main" className="client-workspace__main" tabIndex={-1}>
       {canList && (creating || editId) ? (
         creating && !canCreate ? <div className="empty-panel" role="alert"><p>{PERMISSION_DENIED_MESSAGE}</p><button type="button" className="button button--secondary" onClick={closeBuilder}>Voltar</button></div>
           : editId && detail.isPending ? <div className="empty-panel" role="status">Carregando formulário…</div>

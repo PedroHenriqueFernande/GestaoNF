@@ -1,20 +1,23 @@
 import { memo } from 'react';
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
-import type { FormFieldDef } from '../../../api/client';
+import type { FormFieldDef, SystemFormField } from '../../../api/client';
 import { FIELD_KINDS, FIXED_FIELD_COUNT, isFieldKind, KIND_LABELS, MAX_OPTIONS, type DraftAction } from './form-builder-state';
 
 type Props = {
   field: FormFieldDef; index: number; total: number; dispatch: (action: DraftAction) => void; readOnly: boolean;
 };
 
+const FIXED_NAMES: Record<SystemFormField['id'], string> = { name: 'Nome', phone: 'Telefone', email: 'E-mail' };
+
 export const FormFieldEditor = memo(function FormFieldEditor({ field, index, total, dispatch, readOnly }: Props) {
   const fixed = 'system' in field;
-  const label = field.label.trim() || `campo ${index + 1}`;
-  return <fieldset className="form-builder__field-editor" disabled={readOnly}>
-    <legend>{fixed ? 'Campo fixo' : `Campo ${index + 1} · ${KIND_LABELS[field.kind]}`}</legend>
+  const position = index - FIXED_FIELD_COUNT + 1;
+  const label = field.label.trim() || (fixed ? FIXED_NAMES[field.id] : `campo ${position}`);
+  return <fieldset className={fixed ? 'form-builder__field-editor form-builder__field-editor--fixed' : 'form-builder__field-editor'} disabled={readOnly}>
+    <legend>{fixed ? FIXED_NAMES[field.id] : `Campo ${position} · ${KIND_LABELS[field.kind]}`}</legend>
     <label className="field"><span>Título do campo</span><input value={field.label} maxLength={200} required
       onChange={(event) => dispatch({ type: 'fieldText', id: field.id, key: 'label', value: event.target.value })} /></label>
-    {fixed ? <small className="form-builder__hint">Obrigatório</small> : <>
+    {fixed ? null : <>
       <div className="form-builder__field-meta">
         <label className="field"><span>Tipo</span><select value={field.kind} onChange={(event) => {
           const kind = event.target.value;

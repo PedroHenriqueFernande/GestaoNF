@@ -1,7 +1,7 @@
-import { useEffect, useId, useReducer, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useReducer, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useBlocker } from 'react-router';
-import { ArrowLeft, Copy, Plus, Save } from 'lucide-react';
+import { ArrowLeft, Copy, Eye, Lock, PenLine, Plus, Save } from 'lucide-react';
 import { api, ApiError, type CrmForm, type FormFieldKind } from '../../../api/client';
 import { confirmLeave, setLeaveGuard } from '../../../components/leave-guard';
 import { FormFieldEditor } from './FormFieldEditor';
@@ -42,6 +42,20 @@ function useNarrowBuilder() {
   return narrow;
 }
 
+/** Etapa do construtor: cartão numerado, no mesmo padrão das seções do editor de vendas. */
+function BuilderStep({ number, title, hint, className, children }: {
+  number: string; title: string; hint?: string; className?: string; children: ReactNode;
+}) {
+  const id = useId();
+  return <section className={className ? `form-builder__step ${className}` : 'form-builder__step'} aria-labelledby={id}>
+    <header className="form-builder__step-heading">
+      <span className="form-builder__step-number" aria-hidden="true">{number}</span>
+      <div><h2 id={id}>{title}</h2>{hint && <p>{hint}</p>}</div>
+    </header>
+    {children}
+  </section>;
+}
+
 export function FormBuilder({ companyId, form, canSave, onSaved, onClose, onCopy }: {
   companyId: string; form?: CrmForm; canSave: boolean;
   onSaved: (saved: CrmForm, created: boolean) => void; onClose: () => void; onCopy: (slug: string) => void;
@@ -59,7 +73,6 @@ export function FormBuilder({ companyId, form, canSave, onSaved, onClose, onCopy
   const saveKey = useRef<string | null>(null);
   const saving = useRef(false);
   const typeMenu = useId();
-  const heading = useId();
   const context = useQuery({ queryKey: ['crm-form-preview', companyId], queryFn: () => api.crmFormPreviewContext(companyId) });
 
   const source = form ? '' : (draft.slugTouched ? draft.slug : draft.name).trim();
@@ -124,6 +137,9 @@ export function FormBuilder({ companyId, form, canSave, onSaved, onClose, onCopy
   const notice = conflict ?? live;
   const alternate = notice?.suggestion ?? null;
   const atFieldLimit = draft.fields.length >= FIXED_FIELD_COUNT + MAX_CUSTOM_FIELDS;
+  const fixedFields = draft.fields.slice(0, FIXED_FIELD_COUNT);
+  const customFields = draft.fields.slice(FIXED_FIELD_COUNT);
+  const locked = !canSave || save.isPending;
   const origin = `${window.location.origin}/f/`;
   const previewData = context.data;
 
@@ -153,9 +169,15 @@ export function FormBuilder({ companyId, form, canSave, onSaved, onClose, onCopy
 
   return <div className="form-builder">
     <header className="form-builder__header">
-      <button type="button" className="button button--secondary" onClick={onClose} disabled={save.isPending}><ArrowLeft size={16} /> Voltar</button>
-      <h1>{form ? 'Editar formulário' : 'Novo formulário'}</h1>
-      {form && <button type="button" className="button button--secondary" onClick={() => onCopy(form.slug)}><Copy size={16} /> Copiar link</button>}
+      <h1 className="sr-only">{form ? 'Editar formulário' : 'Novo formulário'}</h1>
+      <div className="form-builder__header-side">
+        <button type="button" className="button button--secondary form-builder__header-start" onClick={onClose} disabled={save.isPending}><ArrowLeft size={16} /> Voltar</button>
+        {!narrow && <span className="form-builder__panel-label" aria-hidden="true"><PenLine size={16} /> Edição</span>}
+      </div>
+      <div className="form-builder__header-side">
+        {!narrow && <span className="form-builder__panel-label" aria-hidden="true"><Eye size={16} /> Pré-visualização</span>}
+        {form && <button type="button" className="button button--secondary form-builder__header-end" onClick={() => onCopy(form.slug)}><Copy size={16} /> Copiar link</button>}
+      </div>
     </header>
     {narrow && <div className="client-status-tabs form-builder__tabs" role="group" aria-label="Painel do formulário">
       <button type="button" className={tab === 'edit' ? 'is-selected' : ''} aria-pressed={tab === 'edit'} onClick={() => setTab('edit')}>Editar</button>
@@ -163,48 +185,57 @@ export function FormBuilder({ companyId, form, canSave, onSaved, onClose, onCopy
     </div>}
     <div className="form-builder__panels">
       <section className="form-builder__editor" aria-label="Construtor" hidden={narrow && tab !== 'edit'}>
-        <form aria-labelledby={heading} onSubmit={requestSave} noValidate>
-          <h2 id={heading}>Configurações</h2>
-          <fieldset className="form-builder__settings" disabled={!canSave || save.isPending}>
-            <label className="field"><span>Nome do formulário</span><input value={draft.name} maxLength={200} required
-              onChange={(event) => dispatch({ type: 'text', key: 'name', value: event.target.value })} /></label>
-            <label className="field"><span>URL do formulário</span><span className="form-builder__url"><span>{origin}</span><input value={displayedSlug} maxLength={60}
-              readOnly={Boolean(form)} aria-invalid={slugIsInvalid || undefined} onBlur={() => dispatch({ type: 'slugBlur' })} onChange={(event) => {
-                save.reset(); dispatch({ type: 'slug', value: event.target.value });
-              }} /></span></label>
-            {form ? <small className="form-builder__hint">O link não pode ser alterado.</small> : <>
-              {slugIsInvalid && <small className="public-form__error">{slugMessage}</small>}
-              {alternate && <div className="form-builder__slug-suggestion" role="status"><span>{notice?.reason === 'RESERVED' ? 'Este link não está disponível.' : 'Este link já está em uso.'} Sugestão: <strong>/f/{alternate}</strong></span>
-                <button type="button" className="button button--secondary" onClick={() => useSuggestion(alternate)}>Usar sugestão</button></div>}
-              {source && source === debounced && suggestion.isError && <div className="form-builder__slug-suggestion" role="alert">
-                <span>Não foi possível consultar o link.</span><button type="button" className="button button--secondary" onClick={() => suggestion.refetch()}>Tentar novamente</button>
-              </div>}
-            </>}
-            <label className="field"><span>Título público</span><input value={draft.publicTitle} maxLength={200}
-              onChange={(event) => dispatch({ type: 'text', key: 'publicTitle', value: event.target.value })} /></label>
-            <label className="field"><span>Descrição</span><textarea value={draft.description} maxLength={1000} rows={3}
-              onChange={(event) => dispatch({ type: 'text', key: 'description', value: event.target.value })} /></label>
-            <label className="field"><span>Mensagem de agradecimento</span><textarea value={draft.thankYouMessage} maxLength={500} rows={2} placeholder={previewData?.defaultThankYouMessage}
-              onChange={(event) => dispatch({ type: 'text', key: 'thankYouMessage', value: event.target.value })} /></label>
-            <label className="field"><span>Link da política de privacidade</span><input type="url" value={draft.privacyPolicyUrl} maxLength={500} placeholder="https://"
-              onChange={(event) => dispatch({ type: 'text', key: 'privacyPolicyUrl', value: event.target.value })} /></label>
-          </fieldset>
+        <form className="form-builder__form" aria-label="Construtor do formulário" onSubmit={requestSave} noValidate>
+          <BuilderStep number="01" title="Configurações" hint="Nome interno, link público e textos exibidos para quem preenche.">
+            <fieldset className="form-builder__settings" disabled={locked}>
+              <label className="field"><span>Nome do formulário</span><input value={draft.name} maxLength={200} required
+                onChange={(event) => dispatch({ type: 'text', key: 'name', value: event.target.value })} /></label>
+              <label className="field"><span>URL do formulário</span><span className={form ? 'form-builder__url form-builder__url--locked' : 'form-builder__url'}><span>{origin}</span>
+                <span className="form-builder__url-input"><input value={displayedSlug} maxLength={60}
+                  readOnly={Boolean(form)} aria-invalid={slugIsInvalid || undefined} onBlur={() => dispatch({ type: 'slugBlur' })} onChange={(event) => {
+                    save.reset(); dispatch({ type: 'slug', value: event.target.value });
+                  }} />{form && <Lock size={14} aria-hidden="true" />}</span></span></label>
+              {form ? <small className="form-builder__hint">O link não pode ser alterado.</small> : <>
+                {slugIsInvalid && <small className="public-form__error">{slugMessage}</small>}
+                {alternate && <div className="form-builder__slug-suggestion" role="status"><span>{notice?.reason === 'RESERVED' ? 'Este link não está disponível.' : 'Este link já está em uso.'} Sugestão: <strong>/f/{alternate}</strong></span>
+                  <button type="button" className="button button--secondary" onClick={() => useSuggestion(alternate)}>Usar sugestão</button></div>}
+                {source && source === debounced && suggestion.isError && <div className="form-builder__slug-suggestion" role="alert">
+                  <span>Não foi possível consultar o link.</span><button type="button" className="button button--secondary" onClick={() => suggestion.refetch()}>Tentar novamente</button>
+                </div>}
+              </>}
+              <label className="field"><span>Título público</span><input value={draft.publicTitle} maxLength={200}
+                onChange={(event) => dispatch({ type: 'text', key: 'publicTitle', value: event.target.value })} /></label>
+              <label className="field"><span>Descrição</span><textarea value={draft.description} maxLength={1000} rows={3}
+                onChange={(event) => dispatch({ type: 'text', key: 'description', value: event.target.value })} /></label>
+              <label className="field"><span>Mensagem de agradecimento</span><textarea value={draft.thankYouMessage} maxLength={500} rows={2} placeholder={previewData?.defaultThankYouMessage}
+                onChange={(event) => dispatch({ type: 'text', key: 'thankYouMessage', value: event.target.value })} /></label>
+              <label className="field"><span>Link da política de privacidade</span><input type="url" value={draft.privacyPolicyUrl} maxLength={500} placeholder="https://"
+                onChange={(event) => dispatch({ type: 'text', key: 'privacyPolicyUrl', value: event.target.value })} /></label>
+            </fieldset>
+          </BuilderStep>
 
-          <h2>Campos</h2>
-          <div className="form-builder__fields">
-            {draft.fields.map((field, index) => <FormFieldEditor key={field.id} field={field} index={index} total={draft.fields.length}
-              dispatch={dispatch} readOnly={!canSave || save.isPending} />)}
-          </div>
-          {canSave && <div className="form-builder__add">
-            <button type="button" className="button button--secondary" aria-expanded={choosingKind} aria-controls={typeMenu}
-              disabled={atFieldLimit || save.isPending} onClick={() => setChoosingKind((current) => !current)}><Plus size={16} /> Adicionar campo</button>
-            {atFieldLimit && <small>Limite de 30 campos adicionais.</small>}
-            <div id={typeMenu} className="form-builder__kinds" role="group" aria-label="Tipo do novo campo" hidden={!choosingKind}>
-              {FIELD_KINDS.map((kind) => <button key={kind} type="button" className="button button--secondary" onClick={() => addField(kind)}>{KIND_LABELS[kind]}</button>)}
+          <BuilderStep number="02" title="Campos fixos" hint="Sempre presentes e obrigatórios: identificam o lead no CRM. Você pode ajustar apenas o título.">
+            <div className="form-builder__fields form-builder__fields--fixed">
+              {fixedFields.map((field, index) => <FormFieldEditor key={field.id} field={field} index={index} total={draft.fields.length}
+                dispatch={dispatch} readOnly={locked} />)}
             </div>
-          </div>}
+          </BuilderStep>
 
-          {previewData && <section className="form-builder__consent"><h2>Consentimento</h2><p>{previewData.consentText}</p></section>}
+          <BuilderStep number="03" title="Campos adicionais" hint={`Perguntas extras do seu formulário, até ${MAX_CUSTOM_FIELDS}.`}>
+            {customFields.length > 0 ? <div className="form-builder__fields">
+              {customFields.map((field, position) => <FormFieldEditor key={field.id} field={field} index={FIXED_FIELD_COUNT + position} total={draft.fields.length}
+                dispatch={dispatch} readOnly={locked} />)}
+            </div> : <p className="form-builder__empty">Nenhum campo adicional ainda. {canSave && 'Use “Adicionar campo” para perguntar o que precisar.'}</p>}
+            {canSave && <div className="form-builder__add">
+              <button type="button" className="button button--secondary" aria-expanded={choosingKind} aria-controls={typeMenu}
+                disabled={atFieldLimit || save.isPending} onClick={() => setChoosingKind((current) => !current)}><Plus size={16} /> Adicionar campo</button>
+              {atFieldLimit && <small>Limite de {MAX_CUSTOM_FIELDS} campos adicionais.</small>}
+              <div id={typeMenu} className="form-builder__kinds" role="group" aria-label="Tipo do novo campo" hidden={!choosingKind}>
+                {FIELD_KINDS.map((kind) => <button key={kind} type="button" className="button button--secondary" onClick={() => addField(kind)}>{KIND_LABELS[kind]}</button>)}
+              </div>
+            </div>}
+          </BuilderStep>
+
           {canSave && <div className="form-builder__footer">
             <div aria-live="polite">{(dirty || form) && problems.length > 0 && <ul>{problems.map((problem, index) => <li key={`${index}-${problem}`}>{problem}</li>)}</ul>}</div>
             {save.error && !conflict && <div className="form-builder__save-error" role="alert"><strong>{save.error.message}</strong>
@@ -216,7 +247,6 @@ export function FormBuilder({ companyId, form, canSave, onSaved, onClose, onCopy
       </section>
 
       <section className="form-builder__preview" aria-label="Pré-visualização" hidden={narrow && tab !== 'preview'}>
-        <h2>Pré-visualização</h2>
         {previewData ? <>
           <PublicFormView mode="preview" title={draft.publicTitle.trim() || previewData.company.tradeName} description={draft.description.trim() || null}
             fields={draft.fields} consentText={previewData.consentText} privacyPolicyUrl={privacyLink(draft.privacyPolicyUrl)}

@@ -9,6 +9,7 @@ import { canOpenScreen, type ScreenId } from '@gestaonf/permissions';
 import { api, ApiError } from './api/client';
 import { Brand } from './components/Brand';
 import { storedCrmOverviewCompany } from './components/company-scope';
+import { installLockedFieldGuard } from './components/locked-fields';
 import { landingPath } from './features/permissions/screens';
 import { crmFormTarget, permissionView, salesReviewTarget, storedCompanyId } from './features/permissions/usePermissions';
 import './styles.css';
@@ -106,6 +107,8 @@ const router = createBrowserRouter(createRoutesFromElements(
     <Route path="*" element={<SessionGate page="home" />} />
   </>,
 ));
+
+installLockedFieldGuard();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
