@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module.js';
+import { RequestThrottleService } from '../common/request-throttle.service.js';
+import { CompaniesModule } from '../companies/companies.module.js';
 import { CrmController } from './crm.controller.js';
 import { CrmOverviewController } from './crm-overview.controller.js';
 import { CrmPolicyService } from './crm-policy.service.js';
@@ -16,10 +18,14 @@ import { ProposalsController } from './proposals.controller.js';
 import { ProposalsService } from './proposals.service.js';
 import { ProposalReadService } from './proposal-read.service.js';
 import { ProposalDocumentService } from './proposal-document.service.js';
+import { FormsService } from './forms.service.js';
+import { FormsController } from './forms.controller.js';
+import { FormSubmissionService } from './form-submission.service.js';
+import { PublicFormsController } from './public-forms.controller.js';
 
 @Module({
-  imports: [AuthModule, SalesModule, CustomersModule], controllers: [CrmController, CrmOverviewController, MeetingsController, ProposalsController],
-  providers: [CrmPolicyService, CrmHistoryService, LeadCaptureService, LeadsService, OpportunitiesService, MeetingsService, MeetingReminderService, ProposalsService, ProposalReadService, ProposalDocumentService],
+  imports: [AuthModule, SalesModule, CustomersModule, CompaniesModule], controllers: [CrmController, CrmOverviewController, MeetingsController, ProposalsController, FormsController, PublicFormsController],
+  providers: [CrmPolicyService, CrmHistoryService, LeadCaptureService, LeadsService, OpportunitiesService, MeetingsService, MeetingReminderService, ProposalsService, ProposalReadService, ProposalDocumentService, FormsService, FormSubmissionService, RequestThrottleService],
   exports: [CrmPolicyService, LeadCaptureService, LeadsService, OpportunitiesService, MeetingsService, MeetingReminderService, ProposalsService],
 })
 export class CrmModule {}

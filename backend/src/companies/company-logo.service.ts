@@ -14,6 +14,9 @@ type LogoFile = typeof companyLogoFiles.$inferSelect;
 const UPLOAD_TTL_MS = 600_000;
 const READY_TTL_MS = 86_400_000;
 const ACCESS_TTL_SECONDS = 120;
+const PREVIEW_LOGO_TTL_SECONDS = 3600;
+const PUBLIC_THUMBNAIL_LIMIT = 128 * 1024;
+const PUBLIC_THUMBNAIL_TIMEOUT_MS = 2_000;
 const MAX_PENDING = 3;
 const MAX_PER_MINUTE = 5;
 const EXPIRED_READY = 'Foto pronta expirada. Selecione a imagem novamente.';
@@ -21,6 +24,12 @@ const EXPIRED_UPLOAD = 'Upload expirado ou encerrado. Selecione a imagem novamen
 
 const publicFile = (f: LogoFile) => ({ id: f.id, status: f.status, mimeType: f.mimeType, width: f.width, height: f.height, sizeBytes: f.sizeBytes,
   thumbnail: f.thumbWidth ? { width: f.thumbWidth, height: f.thumbHeight, sizeBytes: f.thumbSizeBytes } : null });
+
+export const publicLogoJoin = and(
+  eq(companyLogoFiles.id, companies.logoId), eq(companyLogoFiles.companyId, companies.id),
+  eq(companyLogoFiles.status, 'ACTIVE'), isNull(companyLogoFiles.objectDeletedAt),
+  eq(companyLogoFiles.mimeType, 'image/webp'), sql`${companyLogoFiles.thumbSizeBytes} between 1 and ${PUBLIC_THUMBNAIL_LIMIT}`,
+);
 
 @Injectable()
 export class CompanyLogoService {
@@ -152,6 +161,34 @@ export class CompanyLogoService {
         url: await this.storage.signDownload(row.bucket, row.key, 'logo-128.webp', 'image/webp', false, ACCESS_TTL_SECONDS) })));
       return { items };
     } catch (error) { this.unavailable('company_logo_access', { userId }, error); }
+  }
+
+  /** Assina a miniatura ativa para a pré-visualização autenticada do formulário. */
+  async previewLogoUrl(companyId: string): Promise<string | null> {
+    const [row] = await this.database.db.select({ bucket: companyLogoFiles.bucket, key: companyLogoFiles.thumbObjectKey })
+      .from(companies)
+      .innerJoin(companyLogoFiles, and(eq(companyLogoFiles.id, companies.logoId), eq(companyLogoFiles.companyId, companies.id)))
+      .where(and(eq(companies.id, companyId), eq(companyLogoFiles.status, 'ACTIVE'), isNull(companyLogoFiles.objectDeletedAt)))
+      .limit(1);
+    if (!row) return null;
+    try {
+      return await this.storage.signDownload(row.bucket, row.key, 'logo-128.webp', 'image/webp', false, PREVIEW_LOGO_TTL_SECONDS);
+    } catch (error) {
+      this.logger.warn({ event: 'company_logo_preview_url_failed', companyId, errorType: error instanceof Error ? error.name : 'Unknown' });
+      return null;
+    }
+  }
+
+  /** A página pública recebe bytes, sem URL de armazenamento nem identificadores da chave. */
+  async readPublicThumbnail(bucket: string, key: string, sizeBytes: number): Promise<Buffer | null> {
+    if (!Number.isInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > PUBLIC_THUMBNAIL_LIMIT) return null;
+    try {
+      const body = await this.storage.readFinalObject(bucket, key, sizeBytes, 'image/webp', PUBLIC_THUMBNAIL_TIMEOUT_MS);
+      return body;
+    } catch {
+      this.logger.warn({ event: 'company_logo_public_read_failed' });
+      return null;
+    }
   }
 
   async cleanup(limit = 30) {

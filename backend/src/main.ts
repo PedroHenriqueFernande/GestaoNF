@@ -10,6 +10,9 @@ import rawBody from 'fastify-raw-body';
 import { AppModule } from './app.module.js';
 import { allowedWebOrigins } from './common/origins.js';
 import { localHttpsOptions } from './common/local-https.js';
+import { PublicRequestExceptionFilter } from './common/public-request-exception.filter.js';
+import { createPublicLogController, publicRouterOptions, registerPublicRequestHandling, registerPublicRouteLimits } from './common/public-routes.js';
+import { trustProxySetting } from './common/trust-proxy.js';
 
 config({ path: fileURLToPath(new URL('../../.env', import.meta.url)) });
 
@@ -17,7 +20,14 @@ async function bootstrap() {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL não configurada');
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('JWT_SECRET deve ter pelo menos 32 caracteres');
   const https = localHttpsOptions();
-  const app = await NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter({ logger: true, ...(https ? { https } : {}) }));
+  const adapter = new FastifyAdapter({
+    logger: true, logController: createPublicLogController(), requestIdHeader: false, routerOptions: publicRouterOptions,
+    trustProxy: trustProxySetting(), ...(https ? { https } : {}),
+  });
+  const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter);
+  registerPublicRouteLimits(adapter.getInstance());
+  registerPublicRequestHandling(adapter.getInstance());
+  app.useGlobalFilters(new PublicRequestExceptionFilter(adapter));
   await app.register(cookie);
   await app.register(multipart, { limits: { fileSize: 2 * 1024 * 1024, fieldSize: 1024, files: 1, fields: 1, parts: 2 } });
   await app.register(rawBody, { field: 'rawBody', global: false, encoding: 'utf8', runFirst: true });

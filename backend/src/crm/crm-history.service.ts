@@ -7,12 +7,24 @@ import type { CrmAccess } from './crm-policy.service.js';
 import { statusChangeTimestamps, type CrmTx } from './crm-normalization.js';
 import type { CrmContext, PageInput } from './crm.schemas.js';
 
+export type HistoryActor =
+  | { type: 'USER'; userId: string; causeReference?: string }
+  | { type: 'INTEGRATION'; userId: null; causeReference: string };
+
+type HistoryEntry = Omit<typeof crmActivities.$inferInsert, 'companyId' | 'actorType' | 'actorUserId'>;
+
 @Injectable()
 export class CrmHistoryService {
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(CrmPolicyService) private readonly policy: CrmPolicyService) {}
-  record(tx: CrmTx, a: CrmAccess, data: Omit<typeof crmActivities.$inferInsert, 'companyId' | 'actorType' | 'actorUserId'>) {
+  record(tx: CrmTx, a: CrmAccess, data: HistoryEntry) {
+    return this.recordAs(tx, a.companyId, { type: 'USER', userId: a.userId }, data);
+  }
+  recordAs(tx: CrmTx, companyId: string, actor: HistoryActor, data: HistoryEntry) {
     const timestamps = data.kind === 'STATUS_CHANGED' ? statusChangeTimestamps(data) : {};
-    return tx.insert(crmActivities).values({ ...data, ...timestamps, companyId: a.companyId, actorType: 'USER', actorUserId: a.userId }).returning();
+    return tx.insert(crmActivities).values({
+      ...data, ...timestamps, companyId, actorType: actor.type, actorUserId: actor.userId,
+      causeReference: data.causeReference ?? actor.causeReference ?? null,
+    }).returning();
   }
   async list(ctx: CrmContext, contactId: string, input: PageInput) {
     const db = this.database.db, a = await this.policy.access(ctx);

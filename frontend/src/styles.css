@@ -151,3 +151,5 @@
 /* Nome do serviço largo e código municipal (3 dígitos) estreito, lado a lado. */
 .service-form__name-row{grid-template-columns:minmax(0,1fr) 240px}
 @media(max-width:480px){.service-form__name-row{grid-template-columns:minmax(0,1fr)}}
+/* Texto só para leitores de tela (ex.: h1 das páginas sem título visível). */
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}

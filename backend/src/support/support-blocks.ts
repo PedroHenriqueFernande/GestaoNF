@@ -8,7 +8,7 @@ export { reportFilename };
 export const destinations = {
   clientes: 'customers', servicos: 'services', portal_servicos: 'sales', financeiro: 'finance', relatorios: 'reports',
   fiscal_series: 'fiscal-series', fiscal_tributacao: 'fiscal-tax', empresa: 'company', crm: 'crm', agenda: 'agenda',
-  propostas: 'proposals', nero: 'nero', usuarios: 'users', meu_perfil: 'profile',
+  propostas: 'proposals', forms: 'forms', nero: 'nero', usuarios: 'users', meu_perfil: 'profile',
 } as const satisfies Record<string, ScreenId>;
 export type Destination = keyof typeof destinations;
 export const destinationIds = Object.keys(destinations) as [Destination, ...Destination[]];

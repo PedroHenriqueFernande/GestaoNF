@@ -6,7 +6,7 @@ import { DatabaseService } from '../database/database.module.js';
 import { CrmPolicyService } from './crm-policy.service.js';
 import { CrmHistoryService } from './crm-history.service.js';
 import { changedFields, commandHash, expectVersion, lockKeys, phoneKey, terminal, validateDocument } from './crm-normalization.js';
-import { contactFilters, negotiationFilters, needsNegotiation, entryJoin, inCompanies, publicEntry, servicePriceJoin, servicePriceSummary } from './crm-query.js';
+import { contactFilters, negotiationFilters, needsNegotiation, entryJoin, inCompanies, publicEntry, publicEntryColumns, servicePriceJoin, servicePriceSummary } from './crm-query.js';
 import { candidatesSchema, captureOptionsSchema, customerLinkSchema, keySchema, noteSchema, updateLeadSchema, type CrmContext, type ListInput, type PageInput } from './crm.schemas.js';
 import { escapeLike } from './crm-normalization.js';
 import { parseInput } from '../common/validate.js';
@@ -46,7 +46,7 @@ export class LeadsService {
       db.select({ opportunities: count(), ...servicePriceSummary }).from(crmOpportunities)
         .leftJoin(services, servicePriceJoin(can(a.actor, 'services.access') ? [a.companyId] : []))
         .where(and(this.policy.opportunityScope(a), eq(crmOpportunities.contactId, id), isNull(crmOpportunities.archivedAt))),
-      db.select().from(crmLeadEntries).where(and(this.policy.entryScope(a), eq(crmLeadEntries.contactId, id))).orderBy(asc(crmLeadEntries.receivedAt), asc(crmLeadEntries.id)).limit(1),
+      db.select(publicEntryColumns).from(crmLeadEntries).where(and(this.policy.entryScope(a), eq(crmLeadEntries.contactId, id))).orderBy(asc(crmLeadEntries.receivedAt), asc(crmLeadEntries.id)).limit(1),
     ]);
     return { ...contact, summary, firstVisibleEntry: firstEntry ? publicEntry(firstEntry) : null, visibility: 'COMPANY' as const };
   }
@@ -55,10 +55,10 @@ export class LeadsService {
     await this.policy.contact(a, id);
     const filter = and(this.policy.entryScope(a), eq(crmLeadEntries.contactId, id));
     const [items, [total]] = await Promise.all([
-      db.select().from(crmLeadEntries).where(filter).orderBy(desc(crmLeadEntries.receivedAt), desc(crmLeadEntries.id)).limit(input.limit).offset(input.offset),
+      db.select(publicEntryColumns).from(crmLeadEntries).where(filter).orderBy(desc(crmLeadEntries.receivedAt), desc(crmLeadEntries.id)).limit(input.limit).offset(input.offset),
       db.select({ value: count() }).from(crmLeadEntries).where(filter),
     ]);
-    return { items: items.map(publicEntry), total: total.value, ...input };
+    return { items: items.map((entry) => publicEntry(entry)), total: total.value, ...input };
   }
   async update(ctx: CrmContext, id: string, input: z.output<typeof updateLeadSchema>) {
     return this.database.db.transaction(async (tx) => {

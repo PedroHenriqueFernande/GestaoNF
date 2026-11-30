@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
-import { AlertCircle, Calculator, Hash, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
 import { canOpenScreen, PERMISSION_DENIED_MESSAGE } from '@gestaonf/permissions';
 import { api, type FiscalSeries, type TaxProfile, type TaxRevisionInput, type User } from '../../api/client';
 import { WorkspaceLayout } from '../../components/WorkspaceLayout';
@@ -119,9 +119,7 @@ export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' 
   return <WorkspaceLayout user={user} companies={companies.data} companyId={companyId} onCompanyChange={setCompanyId}
     onLogout={() => logout.mutate()} loggingOut={logout.isPending} className="fiscal-workspace">
     <main id="workspace-main" className="fiscal-page" tabIndex={-1}>
-      <header className="fiscal-heading"><div><span>FISCAL / CONFIGURAÇÕES</span><h1>{mode === 'series' ? 'Séries e numeração' : 'Controle de tributação'}</h1>
-        <p>{mode === 'series' ? 'Organize a série e o próximo número da declaração de serviços.' : 'Salve sugestões de impostos para usar nas vendas de serviços.'}</p></div>
-        <span className="fiscal-heading__icon">{mode === 'series' ? <Hash size={29} /> : <Calculator size={29} />}</span></header>
+      <h1 className="sr-only">{mode === 'series' ? 'Séries e numeração' : 'Controle de tributação'}</h1>
       <nav className="fiscal-tabs" aria-label="Seções fiscais">{canOpenScreen(access.viewer, 'fiscal-series') && <Link to="/fiscal/series" aria-current={mode === 'series' ? 'page' : undefined}>Séries e numeração</Link>}{canOpenScreen(access.viewer, 'fiscal-tax') && <Link to="/fiscal/tributacao" aria-current={mode === 'tax' ? 'page' : undefined}>Controle de tributação</Link>}</nav>
       {error && <p className="fiscal-alert fiscal-alert--error" role="alert"><AlertCircle size={17} />{error}</p>}
       {message && <p className="fiscal-alert fiscal-alert--success" role="status"><ShieldCheck size={17} />{message}</p>}

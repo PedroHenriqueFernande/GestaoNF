@@ -54,6 +54,7 @@ export function WorkspaceLayout({ user, companies, companyId, onCompanyChange, a
   function changeCompany(id: string) {
     const target = permissionView(companies, id).viewer;
     if (!onboarding && section && !canOpenScreen(target, section)) {
+      if (!confirmLeave()) return;
       sessionStorage.setItem('gestaonf.companyId', id);
       scope?.clear();
       navigate(landingPath(target), { replace: true });

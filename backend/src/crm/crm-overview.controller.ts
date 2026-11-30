@@ -8,6 +8,7 @@ import { parseInput } from '../common/validate.js';
 import { can } from '../permissions/actor.js';
 import { RequireAnyPermission, RequirePermission } from '../permissions/permission.decorators.js';
 import { listOverviewSchema } from './crm.schemas.js';
+import { FormsService } from './forms.service.js';
 import { LeadsService } from './leads.service.js';
 import { meetingListOverviewSchema } from './meeting.schemas.js';
 import { MeetingsService } from './meetings.service.js';
@@ -36,7 +37,16 @@ export class CrmOverviewController {
     @Inject(OpportunitiesService) private readonly opportunities: OpportunitiesService,
     @Inject(MeetingsService) private readonly meetings: MeetingsService,
     @Inject(ProposalReadService) private readonly proposals: ProposalReadService,
+    @Inject(FormsService) private readonly forms: FormsService,
   ) {}
+
+  @Get('forms') @RequirePermission('crm.access') @scopeDoc()
+  @ApiOperation({ summary: 'Formulários de várias empresas para o filtro do CRM, incluindo excluídos' })
+  listForms(@Req() request: RequestContext, @Query() query: unknown, @Res({ passthrough: true }) reply: FastifyReply) {
+    parseInput(scopeOnlySchema, query ?? {});
+    const companyIds = request.companyIds!;
+    return consolidated(reply, companyIds, this.forms.options(companyIds));
+  }
 
   @Get('leads') @RequirePermission('crm.access') @scopeDoc()
   @ApiOperation({ summary: 'Leads de várias empresas (somente leitura)' })

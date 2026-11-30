@@ -192,6 +192,7 @@ export type CrmLead = {
 export type CrmEntry = CrmCapture & {
   id: string; contactId: string; captureKind: 'MANUAL' | 'FORM' | 'META_ADS' | 'GOOGLE_ADS' | 'IMPORT' | 'NERO' | 'API';
   sourceFormReference: string | null; primaryServiceId: string | null;
+  formId: string | null; formName: string | null; formDeleted: boolean;
   occurredAt: string; receivedAt: string;
 };
 export type CrmOpportunity = {
@@ -202,7 +203,9 @@ export type CrmOpportunity = {
   lead: Pick<CrmLead, 'id' | 'name' | 'organizationName'>; origin: CrmEntry;
 };
 export type CrmOpportunityRecord = Omit<CrmOpportunity, 'lead' | 'origin' | 'servicePrice'>;
-export type CrmOpportunityDetail = Omit<CrmOpportunity, 'lead'> & { lead: CrmLead; stageName: string | null; serviceName: string | null };
+export type CrmOpportunityDetail = Omit<CrmOpportunity, 'lead' | 'origin'> & {
+  lead: CrmLead; origin: CrmEntry & { formResponse: FormResponse | null }; stageName: string | null; serviceName: string | null;
+};
 export type CrmOpportunityList = {
   items: CrmOpportunity[]; total: number; limit: number; offset: number;
   summary: { total: number; knownAmounts: number; servicePriceTotal: string };
@@ -213,6 +216,7 @@ export type CrmLeadDetail = CrmLead & {
 };
 export type CrmActivity = {
   id: string; contactId: string; opportunityId: string | null; entryId: string | null; kind: string; actorType: string;
+  causeReference: string | null;
   note: string | null; changes: Record<string, unknown>; occurredAt: string; recordedAt: string;
 };
 export type CrmPipeline = {
@@ -221,7 +225,7 @@ export type CrmPipeline = {
 };
 export type CrmFilters = {
   search?: string; status?: CrmStatus; contactId?: string; pipelineId?: string; stageId?: string; primaryServiceId?: string;
-  sourceLabel?: string; utmSource?: string; utmMedium?: string; utmCampaign?: string;
+  sourceLabel?: string; utmSource?: string; utmMedium?: string; utmCampaign?: string; formId?: string;
   from?: string; to?: string; periodBy?: 'ENTRY_RECEIVED' | 'CONTACT_CREATED'; includeArchived?: boolean;
 };
 export type CrmLeadInput = {
@@ -231,6 +235,38 @@ export type CrmLeadInput = {
   pipelineId?: string; title?: string;
 };
 export type CrmCreateResult = { leadId: string; entryId: string; opportunityId: string };
+export type FormFieldKind = 'SHORT_TEXT' | 'LONG_TEXT' | 'EMAIL' | 'PHONE' | 'NUMBER' | 'DATE' | 'SELECT' | 'MULTI_SELECT';
+export type FormOption = { id: string; label: string };
+export type FormSlugReason = 'TAKEN' | 'RESERVED';
+export type FormSlugSuggestion = { slug: string; available: true; suggestion: null } | { slug: string; available: false; suggestion: string; reason: FormSlugReason };
+export type SystemFormField = { id: 'name' | 'phone' | 'email'; system: true; label: string; required?: true };
+export type CustomFormField = { id: string; kind: FormFieldKind; label: string; required: boolean; options?: FormOption[] };
+export type FormFieldDef = SystemFormField | CustomFormField;
+export type CrmFormStatus = 'ACTIVE' | 'INACTIVE';
+export type CrmForm = {
+  id: string; companyId: string; name: string; slug: string; publicTitle: string | null; description: string | null;
+  fields: FormFieldDef[]; thankYouMessage: string | null; privacyPolicyUrl: string | null; status: CrmFormStatus;
+  version: number; createdAt: string; updatedAt: string; deletedAt: string | null;
+};
+export type CrmFormListItem = Pick<CrmForm, 'id' | 'name' | 'slug' | 'status' | 'updatedAt' | 'version'> & {
+  entryCount: number; lastEntryAt: string | null;
+};
+export type CrmFormInput = Pick<CrmForm, 'name' | 'publicTitle' | 'description' | 'fields' | 'thankYouMessage' | 'privacyPolicyUrl'> & { slug?: string };
+export type FormPreviewContext = { company: { tradeName: string; logoUrl: string | null }; consentText: string; defaultThankYouMessage: string };
+export type FormFilterOption = { id: string; companyId: string; name: string; slug: string; deleted: boolean };
+export type PublicFormDefinition =
+  | { status: 'ACTIVE'; version: number; title: string; description: string | null; fields: FormFieldDef[]; consentText: string; consentVersion: string; privacyPolicyUrl: string | null; thankYouMessage: string; company: FormPreviewContext['company'] }
+  | { status: 'INACTIVE'; title: string; company: FormPreviewContext['company'] };
+export type FormAnswerInput = string | string[] | null;
+export type PublicFormSubmission = {
+  formVersion: number; answers: Record<string, FormAnswerInput>; consent: true; consentVersion: string; utm: Record<string, string>; website?: string;
+};
+type FormSnapshotOption = { optionId: string; label: string };
+export type FormSnapshotValue = string | FormSnapshotOption | FormSnapshotOption[] | null;
+export type FormResponse = {
+  formVersion: number; answers: { fieldId: string; label: string; kind: string; value: FormSnapshotValue }[];
+  consent: { text: string; acceptedAt: string; privacyPolicyUrl: string | null };
+};
 export type MeetingStatus = 'SCHEDULED' | 'COMPLETED' | 'CANCELED' | 'NO_SHOW';
 export type MeetingParticipant = { kind: 'CONTACT'; contactId: string } | { kind: 'USER'; userId: string } | { kind: 'EXTERNAL'; name: string | null; email: string | null; phone: string | null };
 export type Meeting = {
@@ -265,7 +301,7 @@ export type ProposalSettings = { companyId: string; winOpportunityOnProposalConv
 export type ApiIssue = { path: string; message: string; code?: string };
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string, public issues: ApiIssue[] = [], public code?: string) {
+  constructor(public status: number, message: string, public issues: ApiIssue[] = [], public code?: string, public details?: Record<string, unknown>) {
     super(message);
     this.name = 'ApiError';
   }
@@ -274,10 +310,13 @@ export class ApiError extends Error {
 let refreshPromise: Promise<void> | null = null;
 
 async function readError(response: Response): Promise<ApiError> {
-  const data = await response.json().catch(() => null) as { message?: string | { message?: string; code?: string; errors?: ApiIssue[] }; code?: string; errors?: ApiIssue[] } | null;
+  type ErrorFields = Record<string, unknown> & { code?: string; errors?: ApiIssue[] };
+  const data = await response.json().catch(() => null) as (ErrorFields & { message?: string | (ErrorFields & { message?: string }) }) | null;
   const nested = typeof data?.message === 'object' ? data.message : null;
   const message = typeof data?.message === 'string' ? data.message : nested?.message ?? 'Não foi possível concluir a operação.';
-  return new ApiError(response.status, message, data?.errors ?? nested?.errors ?? [], typeof data?.code === 'string' ? data.code : typeof nested?.code === 'string' ? nested.code : undefined);
+  return new ApiError(response.status, message, data?.errors ?? nested?.errors ?? [],
+    typeof data?.code === 'string' ? data.code : typeof nested?.code === 'string' ? nested.code : undefined,
+    nested ? { ...data, ...nested } : data ?? undefined);
 }
 
 async function refreshSession(): Promise<void> {
@@ -306,13 +345,45 @@ async function request<T>(path: string, init: RequestInit = {}, options: { retry
       } catch { throw await readError(response); }
     }
   } catch (error) {
-    if (error instanceof ApiError) throw error;
+    if (error instanceof ApiError || init.signal?.aborted) throw error;
     throw new ApiError(0, 'Não foi possível conectar ao sistema. Tente novamente em instantes.');
   }
   if (!response.ok) throw await readError(response);
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
+
+async function publicFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  if (init.body) headers.set('Content-Type', 'application/json');
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, { ...init, headers, credentials: 'omit', redirect: 'error' });
+  } catch (error) {
+    if (init.signal?.aborted) throw error;
+    throw new ApiError(0, 'Não foi possível conectar. Tente novamente.');
+  }
+  if (!response.ok) throw await readError(response);
+  return response;
+}
+
+async function publicJson<T>(path: string, init: RequestInit): Promise<T> {
+  return (await publicFetch(path, init)).json() as Promise<T>;
+}
+
+const publicFormPath = (slug: string) => `/public/forms/${encodeURIComponent(slug)}`;
+export const publicApi = {
+  form: (slug: string, signal?: AbortSignal) => publicJson<PublicFormDefinition>(publicFormPath(slug), { signal }),
+  async formLogo(slug: string, signal: AbortSignal) {
+    const response = await publicFetch(`${publicFormPath(slug)}/logo`, { signal });
+    if (response.headers.get('Content-Type') !== 'image/webp') throw new ApiError(0, 'Logo indisponível.');
+    return response.blob();
+  },
+  submit: (slug: string, body: PublicFormSubmission, key: string) =>
+    publicJson<{ status: 'RECEIVED' }>(`${publicFormPath(slug)}/submissions`, {
+      method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(body),
+    }),
+};
 
 async function requestBlob(path: string, companyId: string): Promise<Blob> {
   const execute = () => fetch(`${API_URL}${path}`, { credentials: 'include', headers: { 'X-Company-Id': companyId } });
@@ -505,6 +576,23 @@ export const api = {
   financeDetail: (companyId: string, saleId: string) => request<FinanceDetail>(`/finance/receivables/${saleId}`, {}, { companyId }),
   updateFinanceDates: (companyId: string, saleId: string, installmentId: string, input: { expectedVersion: number; soldOn: string; dueOn: string | null }) =>
     request<FinanceDetail>(`/finance/receivables/${saleId}/payments/${installmentId}/dates`, { method: 'PATCH', body: json(input) }, { companyId }),
+  crmForms: (companyId: string, params: { search?: string; status: CrmFormStatus | 'ALL'; page: number; limit: number }) => {
+    const query = new URLSearchParams({ status: params.status, offset: String(params.page * params.limit), limit: String(params.limit) });
+    if (params.search) query.set('search', params.search);
+    return request<{ items: CrmFormListItem[]; total: number; limit: number; offset: number }>(`/crm/forms?${query}`, {}, { companyId });
+  },
+  crmForm: (companyId: string, id: string) => request<CrmForm>(`/crm/forms/${encodeURIComponent(id)}`, {}, { companyId }),
+  crmFormSlugSuggestion: (companyId: string, source: string, signal?: AbortSignal) =>
+    request<FormSlugSuggestion>(`/crm/forms/slug-suggestion?source=${encodeURIComponent(source)}`, { signal }, { companyId }),
+  crmFormPreviewContext: (companyId: string) => request<FormPreviewContext>('/crm/forms/preview-context', {}, { companyId }),
+  createCrmForm: (companyId: string, input: CrmFormInput, key: string) =>
+    request<CrmForm>('/crm/forms', { method: 'POST', headers: { 'Idempotency-Key': key }, body: json(input) }, { companyId }),
+  updateCrmForm: (companyId: string, id: string, input: Partial<Omit<CrmFormInput, 'slug'>> & { expectedVersion: number; status?: CrmFormStatus }) =>
+    request<CrmForm>(`/crm/forms/${id}`, { method: 'PATCH', body: json(input) }, { companyId }),
+  deleteCrmForm: (companyId: string, id: string, expectedVersion: number) =>
+    request<void>(`/crm/forms/${id}`, { method: 'DELETE', body: json({ expectedVersion }) }, { companyId }),
+  crmFormOptions: (companyId: string) => request<{ items: FormFilterOption[] }>('/crm/forms/options', {}, { companyId }),
+  crmOverviewFormOptions: (scope: CompanyScopeParam) => request<{ items: FormFilterOption[] }>(`/crm/overview/forms?${new URLSearchParams(scope)}`),
   crmOpportunities: (companyId: string, filters: CrmFilters = {}, page = 0, limit = 20) => {
     const query = new URLSearchParams({ offset: String(page * limit), limit: String(limit) });
     for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '' && value !== false) query.set(key, String(value));

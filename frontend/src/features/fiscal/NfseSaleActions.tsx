@@ -15,10 +15,31 @@ export type NfsePermissions = Readonly<{ issue: boolean; cancel: boolean; correc
 export const nfsePermissions = (access: Pick<PermissionView, 'can'>): NfsePermissions =>
   ({ issue: access.can('sales.nfse_issue'), cancel: access.can('sales.nfse_cancel'), correct: access.can('sales.nfse_edit') });
 
+/**
+ * Prévia da NFS-e em PDF numa nova guia, no visualizador do navegador (imprimir ou baixar, sem salvar no computador).
+ * A guia abre já no clique: aberta depois das chamadas, o navegador a bloquearia como pop-up. Em erro, ela é fechada.
+ */
+export async function openNfsePreviewPdf(companyId: string, saleId: string, saleVersion: number) {
+  const tab = window.open('', '_blank');
+  if (tab) {
+    tab.document.title = 'Prévia da NFS-e';
+    tab.document.body.style.cssText = 'margin:0;display:grid;place-items:center;height:100vh;font:14px system-ui,sans-serif;color:#5b6b75;background:#f5f7f9';
+    tab.document.body.textContent = 'Preparando a prévia da NFS-e…';
+  }
+  try {
+    const preview = await api.previewNfse(companyId, saleId, { expectedSaleVersion: saleVersion }, crypto.randomUUID());
+    const pdf = await api.nfsePreviewPdf(companyId, preview.id);
+    // A URL fica válida enquanto o sistema estiver aberto: o visualizador a usa de novo para imprimir e baixar.
+    const url = URL.createObjectURL(pdf.type === 'application/pdf' ? pdf : new Blob([pdf], { type: 'application/pdf' }));
+    if (tab && !tab.closed) tab.location.href = url; else window.open(url, '_blank');
+  } catch (cause) { tab?.close(); throw cause; }
+}
+
 function download(blob: Blob, name: string) { const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = name; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000); }
 
 export function NfseSaleActions({ companyId, saleId, saleVersion, disabled = false }: { companyId: string; saleId: string; saleVersion: number; disabled?: boolean }) {
-  const [mode, setMode] = useState<'preview' | 'emit' | 'history' | null>(null);
+  const [mode, setMode] = useState<'emit' | 'history' | null>(null);
+  const [opening, setOpening] = useState(false);
   const [error, setError] = useState('');
   const queryClient = useQueryClient();
   const state = useQuery({ queryKey: ['nfse-state', companyId, saleId], queryFn: () => api.nfseState(companyId, saleId), refetchInterval: query => query.state.data?.inProgress ? 4000 : false });
@@ -26,6 +47,12 @@ export function NfseSaleActions({ companyId, saleId, saleVersion, disabled = fal
   const discard = useMutation({ mutationFn: () => api.discardNfseSubstitution(companyId, state.data!.substitution!.documentId),
     onSuccess: () => { setError(''); void queryClient.invalidateQueries({ queryKey: ['nfse-state', companyId, saleId] }); void queryClient.invalidateQueries({ queryKey: ['nfse-emissions', companyId, saleId] }); },
     onError: cause => setError(cause instanceof Error ? cause.message : 'Não foi possível desistir da substituição.') });
+  async function openPreview() {
+    setOpening(true); setError('');
+    try { await openNfsePreviewPdf(companyId, saleId, saleVersion); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Não foi possível gerar a prévia.'); }
+    finally { setOpening(false); }
+  }
   const substitution = state.data?.substitution;
   const emitMode = state.data?.emitMode ?? null;
   const canPreview = nfse.issue || nfse.correct;
@@ -37,15 +64,15 @@ export function NfseSaleActions({ companyId, saleId, saleVersion, disabled = fal
     {substitution && <div className="nfse-banner" role="status"><Replace size={17} /><p><strong>Substituição da NFS-e nº {substitution.number} em andamento.</strong><span>Corrija a venda e clique em “Emitir substituta”. A nota atual só é substituída quando a nova for autorizada.</span></p>
       {nfse.correct && <button type="button" className="button button--secondary" disabled={discard.isPending} onClick={() => discard.mutate()}>{discard.isPending ? <LoaderCircle size={14} className="is-spinning" /> : <Undo2 size={14} />} Desistir</button>}</div>}
     {error && <p role="alert" className="nfse-alert">{error}</p>}
-    <div className="nfse-sale-actions__buttons">{canPreview && <button type="button" className="button button--secondary" onClick={() => setMode('preview')} disabled={disabled}><Eye size={15} /> Pré-visualizar NFS-e</button>}
+    <div className="nfse-sale-actions__buttons">{canPreview && <button type="button" className="button button--secondary" onClick={() => void openPreview()} disabled={disabled || opening}>{opening ? <LoaderCircle size={15} className="is-spinning" /> : <Eye size={15} />} Pré-visualizar NFS-e</button>}
       {(canEmit || hasHistory) && <button type="button" className={`button button--primary${canEmit ? '' : ' nfse-sale-actions__history'}`} onClick={() => setMode(canPreview ? 'emit' : 'history')} disabled={disabled}><Send size={15} /> {emitLabel}</button>}</div>
     {disabled && <small>Salve as alterações para usar os dados atualizados na nota.</small>}
     {mode && createPortal(<NfseDialog key={`${companyId}:${saleId}`} companyId={companyId} saleId={saleId} saleVersion={saleVersion} mode={mode} nfse={nfse} onClose={() => setMode(null)} />, document.body)}
   </div>;
 }
 
-/** `history` abre só o histórico, sem gerar prévia (sem chave de emissão ela exigiria a permissão; na lista, só se quer ver a nota). */
-export function NfseDialog({ companyId, saleId, saleVersion, mode, nfse, onClose }: { companyId: string; saleId: string; saleVersion: number; mode: 'preview' | 'emit' | 'history'; nfse: NfsePermissions; onClose: () => void }) {
+/** Emitir (com a prévia e as conferências) ou só o histórico. A prévia avulsa abre em PDF numa guia (openNfsePreviewPdf). `history` abre só o histórico, sem gerar prévia (sem chave de emissão ela exigiria a permissão; na lista, só se quer ver a nota). */
+export function NfseDialog({ companyId, saleId, saleVersion, mode, nfse, onClose }: { companyId: string; saleId: string; saleVersion: number; mode: 'emit' | 'history'; nfse: NfsePermissions; onClose: () => void }) {
   const panel = useRef<HTMLDivElement>(null);
   const [request, setRequest] = useState(() => ({ key: crypto.randomUUID(), input: { expectedSaleVersion: saleVersion } as NfsePreviewInput }));
   const [competence, setCompetence] = useState('');
@@ -109,10 +136,10 @@ export function NfseDialog({ companyId, saleId, saleVersion, mode, nfse, onClose
   const retrying = !substituting && !!emissions.data?.length;
   return <div className="nfse-backdrop" data-nfse-dialog onMouseDown={event => { if (event.target === event.currentTarget && !emit.isPending) onClose(); }}>
     <div className="nfse-dialog" ref={panel} role="dialog" aria-modal="true" aria-labelledby="nfse-title" tabIndex={-1}>
-      <header><div><span>FISCAL / NOTA DE SERVIÇO</span><h2 id="nfse-title">{mode === 'emit' ? (substituting ? 'Emitir NFS-e substituta' : retrying ? 'Emitir NFS-e novamente' : 'Emitir NFS-e') : mode === 'history' ? 'NFS-e da venda' : 'Pré-visualizar NFS-e'}{data ? ` · #${data.orderCode}` : ''}</h2></div><button type="button" onClick={onClose} aria-label="Fechar nota" disabled={emit.isPending}><X size={21} /></button></header>
+      <header><div><span>FISCAL / NOTA DE SERVIÇO</span><h2 id="nfse-title">{mode === 'emit' ? (substituting ? 'Emitir NFS-e substituta' : retrying ? 'Emitir NFS-e novamente' : 'Emitir NFS-e') : 'NFS-e da venda'}{data ? ` · #${data.orderCode}` : ''}</h2></div><button type="button" onClick={onClose} aria-label="Fechar nota" disabled={emit.isPending}><X size={21} /></button></header>
       <div className="nfse-dialog__body">
         {!canPreview || mode === 'history' ? null : preview.isPending ? <div className="nfse-loading" role="status"><LoaderCircle size={24} className="is-spinning" />Preparando a prévia da nota...</div> : preview.isError ? <div className="nfse-alert" role="alert"><AlertCircle size={18} /><div>{preview.error instanceof Error ? preview.error.message : 'Não foi possível gerar a prévia.'}<button type="button" onClick={() => void preview.refetch()}>Tentar novamente</button></div></div> : data && <>
-          <div className="nfse-info"><ShieldCheck size={19} /><p><strong>{mode === 'emit' ? 'Confira os dados antes de confirmar.' : 'Esta é uma prévia, sem validade fiscal.'}</strong><span>A pré-visualização não envia dados ao governo nem reserva numeração. {data.environment === 'HOMOLOGATION' ? 'A série está configurada para homologação.' : data.environment === 'PRODUCTION' ? 'A série está em produção; o envio neste ambiente ainda não está disponível.' : 'Configure uma série padrão para emitir.'}</span></p></div>
+          <div className="nfse-info"><ShieldCheck size={19} /><p><strong>Confira os dados antes de confirmar.</strong><span>A pré-visualização não envia dados ao governo nem reserva numeração. {data.environment === 'HOMOLOGATION' ? 'A série está configurada para homologação.' : data.environment === 'PRODUCTION' ? 'A série está em produção; o envio neste ambiente ainda não está disponível.' : 'Configure uma série padrão para emitir.'}</span></p></div>
           <form className="nfse-options" onSubmit={refresh}>
             <label>Competência da prestação<input type="date" value={competence} onChange={event => setCompetence(event.target.value)} disabled={emit.isPending} /><small>Vazia: utiliza a data de cada serviço ou da venda.</small></label>
             {data.simplesOption === '3' && <label>Total aproximado dos tributos do Simples (%)<input value={totalTax} onChange={event => setTotalTax(event.target.value)} inputMode="decimal" placeholder="Ex.: 6,00" pattern="[0-9]{1,2}([.,][0-9]{1,2})?" disabled={emit.isPending} /><small>Informe o percentual aplicável, conforme orientação contábil.</small></label>}

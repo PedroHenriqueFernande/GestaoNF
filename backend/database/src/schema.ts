@@ -110,6 +110,12 @@ export const accountMembers = pgTable('account_members', {
 
 export const invitationRequestLimits = pgTable('invitation_request_limits', { key: char('key', { length: 64 }).primaryKey(), startedAt: timestamp('started_at', { withTimezone: true }).notNull(), count: integer('count').notNull() }, t => [index('invitation_request_limits_started_idx').on(t.startedAt)]);
 
+export const publicRequestLimits = pgTable('public_request_limits', {
+  key: char('key', { length: 64 }).primaryKey(),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+  count: integer('count').notNull(),
+}, t => [index('public_request_limits_started_idx').on(t.startedAt)]);
+
 export const accountSubscriptions = pgTable('account_subscriptions', {
   accountId: uuid('account_id').primaryKey().references(() => accounts.id, { onDelete: 'restrict' }),
   planCode: varchar('plan_code', { length: 40 }).default('BASE').notNull(),
@@ -1670,6 +1676,44 @@ export const crmPipelineStages = pgTable('crm_pipeline_stages', {
   uniqueIndex('crm_stages_entry_uq').on(t.companyId, t.pipelineId).where(sql`${t.isEntry} AND ${t.archivedAt} IS NULL`),
 ]);
 
+export const crmForms = pgTable('crm_forms', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  companyId: uuid('company_id').notNull().references(() => companies.id, { onDelete: 'restrict' }),
+  name: varchar('name', { length: 200 }).notNull(),
+  slug: varchar('slug', { length: 60 }).notNull(),
+  publicTitle: varchar('public_title', { length: 200 }),
+  description: varchar('description', { length: 1000 }),
+  fields: jsonb('fields').$type<Record<string, unknown>[]>().notNull(),
+  thankYouMessage: varchar('thank_you_message', { length: 500 }),
+  privacyPolicyUrl: varchar('privacy_policy_url', { length: 500 }),
+  status: varchar('status', { length: 10 }).default('ACTIVE').notNull(),
+  createdByUserId: uuid('created_by_user_id'),
+  updatedByUserId: uuid('updated_by_user_id'),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  deletedByUserId: uuid('deleted_by_user_id'),
+  commandNamespace: varchar('command_namespace', { length: 160 }).notNull(),
+  idempotencyKey: varchar('idempotency_key', { length: 128 }).notNull(),
+  requestHash: char('request_hash', { length: 64 }).notNull(),
+  ...timestamps,
+  version: integer('version').default(1).notNull(),
+}, (t) => [
+  unique('crm_forms_company_id_uq').on(t.companyId, t.id),
+  unique('crm_forms_slug_uq').on(t.slug),
+  unique('crm_forms_command_uq').on(t.companyId, t.commandNamespace, t.idempotencyKey),
+  foreignKey({ name: 'crm_forms_creator_fk', columns: [t.companyId, t.createdByUserId], foreignColumns: [companyUsers.companyId, companyUsers.userId] }).onDelete('restrict'),
+  foreignKey({ name: 'crm_forms_updater_fk', columns: [t.companyId, t.updatedByUserId], foreignColumns: [companyUsers.companyId, companyUsers.userId] }).onDelete('restrict'),
+  foreignKey({ name: 'crm_forms_deleter_fk', columns: [t.companyId, t.deletedByUserId], foreignColumns: [companyUsers.companyId, companyUsers.userId] }).onDelete('restrict'),
+  check('crm_forms_name_chk', sql`length(btrim(${t.name})) > 0`),
+  check('crm_forms_slug_chk', sql`${t.slug} ~ '^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$'`),
+  check('crm_forms_fields_chk', sql`jsonb_typeof(${t.fields}) = 'array'`),
+  check('crm_forms_status_chk', sql`${t.status} IN ('ACTIVE','INACTIVE')`),
+  check('crm_forms_privacy_url_chk', sql`${t.privacyPolicyUrl} IS NULL OR ${t.privacyPolicyUrl} LIKE 'https://%'`),
+  check('crm_forms_deleted_chk', sql`(${t.deletedAt} IS NULL) = (${t.deletedByUserId} IS NULL)`),
+  check('crm_forms_version_chk', sql`${t.version} >= 1`),
+  check('crm_forms_key_chk', sql`length(btrim(${t.idempotencyKey})) > 0 AND ${t.requestHash} ~ '^[a-f0-9]{64}$'`),
+  index('crm_forms_list_idx').on(t.companyId, t.updatedAt.desc(), t.id.desc()).where(sql`${t.deletedAt} IS NULL`),
+]);
+
 export const crmLeadEntries = pgTable('crm_lead_entries', {
   id: uuid('id').defaultRandom().primaryKey(),
   companyId: uuid('company_id').notNull().references(() => companies.id, { onDelete: 'restrict' }),
@@ -1694,6 +1738,8 @@ export const crmLeadEntries = pgTable('crm_lead_entries', {
   commandNamespace: varchar('command_namespace', { length: 160 }).notNull(),
   idempotencyKey: varchar('idempotency_key', { length: 128 }).notNull(),
   requestHash: char('request_hash', { length: 64 }).notNull(),
+  formId: uuid('form_id'),
+  formResponse: jsonb('form_response').$type<Record<string, unknown>>(),
 }, (t) => [
   unique('crm_entries_company_id_uq').on(t.companyId, t.id),
   unique('crm_entries_contact_id_uq').on(t.companyId, t.contactId, t.id),
@@ -1702,11 +1748,15 @@ export const crmLeadEntries = pgTable('crm_lead_entries', {
   foreignKey({ name: 'crm_entries_contact_fk', columns: [t.companyId, t.contactId], foreignColumns: [crmContacts.companyId, crmContacts.id] }).onDelete('restrict'),
   foreignKey({ name: 'crm_entries_service_fk', columns: [t.companyId, t.primaryServiceId], foreignColumns: [services.companyId, services.id] }).onDelete('restrict'),
   foreignKey({ name: 'crm_entries_actor_fk', columns: [t.companyId, t.actorUserId], foreignColumns: [companyUsers.companyId, companyUsers.userId] }).onDelete('restrict'),
+  foreignKey({ name: 'crm_entries_form_fk', columns: [t.companyId, t.formId], foreignColumns: [crmForms.companyId, crmForms.id] }).onDelete('restrict'),
   check('crm_entries_capture_chk', sql`${t.captureKind} IN ('MANUAL','FORM','META_ADS','GOOGLE_ADS','IMPORT','NERO','API')`),
   check('crm_entries_event_chk', sql`(${t.sourceNamespace} IS NULL) = (${t.sourceEventId} IS NULL)`),
   check('crm_entries_key_chk', sql`length(btrim(${t.idempotencyKey})) > 0 AND length(btrim(${t.commandNamespace})) > 0 AND ${t.requestHash} ~ '^[a-f0-9]{64}$'`),
   check('crm_entries_snapshot_chk', sql`jsonb_typeof(${t.submittedContact}) = 'object'`),
+  check('crm_entries_form_kind_chk', sql`${t.formId} IS NULL OR ${t.captureKind} = 'FORM'`),
+  check('crm_entries_form_response_chk', sql`(${t.formId} IS NULL) = (${t.formResponse} IS NULL) AND (${t.formResponse} IS NULL OR jsonb_typeof(${t.formResponse}) = 'object')`),
   index('crm_entries_contact_idx').on(t.companyId, t.contactId, t.receivedAt.desc(), t.id.desc()),
+  index('crm_entries_form_idx').on(t.companyId, t.formId, t.receivedAt.desc(), t.id.desc()).where(sql`${t.formId} IS NOT NULL`),
   index('crm_entries_date_idx').on(t.companyId, t.receivedAt.desc(), t.id.desc()),
   index('crm_entries_source_idx').on(t.companyId, sql`lower(btrim(${t.utmSource}))`).where(sql`${t.utmSource} IS NOT NULL`),
   index('crm_entries_medium_idx').on(t.companyId, sql`lower(btrim(${t.utmMedium}))`).where(sql`${t.utmMedium} IS NOT NULL`),

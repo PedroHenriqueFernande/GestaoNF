@@ -58,6 +58,7 @@ const listFields = {
   status: z.enum(statuses).optional(), primaryServiceId: idSchema.optional(),
   captureKind: z.enum(['MANUAL', 'FORM', 'META_ADS', 'GOOGLE_ADS', 'IMPORT', 'NERO', 'API']).optional(),
   sourceLabel: z.string().trim().min(1).max(120).optional(), sourceFormReference: z.string().trim().min(1).max(200).optional(),
+  formId: idSchema.optional(),
   utmSource: z.string().trim().min(1).max(200).optional(), utmMedium: z.string().trim().min(1).max(200).optional(),
   utmCampaign: z.string().trim().min(1).max(200).optional(), utmContent: z.string().trim().min(1).max(200).optional(), utmTerm: z.string().trim().min(1).max(200).optional(),
   missingField: z.enum(['sourceLabel', 'utmSource', 'utmMedium', 'utmCampaign', 'utmContent', 'utmTerm', 'sourceFormReference']).optional(),

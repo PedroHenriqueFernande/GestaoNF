@@ -29,20 +29,29 @@ function parse(raw: string | null): StoredView | null {
   return null;
 }
 
+const eligibleCompanies = (companies: Company[] | undefined, permission: PermissionKey) =>
+  (companies ?? []).filter(company => permissionView(companies, company.id).can(permission)).map(company => company.id).sort();
+
+function multipleView(raw: string | null, userId: string, eligibleIds: string[]): MultipleView | null {
+  const stored = parse(raw);
+  // Visão de outro usuário na mesma aba (logout/login) é ignorada.
+  if (!stored || stored.userId !== userId) return null;
+  const ids = stored.mode === 'all' ? eligibleIds : eligibleIds.filter(id => stored.ids.includes(id));
+  if (ids.length < 2) return null;
+  return stored.mode === 'all'
+    ? { mode: 'all', ids, param: { companies: 'all' }, scopeKey: `all:${ids.join(',')}` }
+    : { mode: 'selected', ids, param: { companyIds: ids.join(',') }, scopeKey: ids.join(',') };
+}
+
+export function storedCrmOverviewCompany(userId: string, companies: Company[]) {
+  return multipleView(sessionStorage.getItem(VIEW_KEYS.crm), userId, eligibleCompanies(companies, 'crm.access'))?.ids[0];
+}
+
 export function useCompanyScope(user: User, companies: Company[] | undefined, area: ScopeArea, permission: PermissionKey): CompanyScope {
   const key = VIEW_KEYS[area];
   const raw = useSyncExternalStore(subscribe, () => sessionStorage.getItem(key), () => null);
-  const eligibleIds = useMemo(() => (companies ?? []).filter(company => permissionView(companies, company.id).can(permission)).map(company => company.id).sort(), [companies, permission]);
-  const multiple = useMemo<MultipleView | null>(() => {
-    const stored = parse(raw);
-    // Visão de outro usuário na mesma aba (logout/login) é ignorada.
-    if (!stored || stored.userId !== user.id) return null;
-    const ids = stored.mode === 'all' ? eligibleIds : eligibleIds.filter(id => stored.ids.includes(id));
-    if (ids.length < 2) return null;
-    return stored.mode === 'all'
-      ? { mode: 'all', ids, param: { companies: 'all' }, scopeKey: `all:${ids.join(',')}` }
-      : { mode: 'selected', ids, param: { companyIds: ids.join(',') }, scopeKey: ids.join(',') };
-  }, [raw, user.id, eligibleIds]);
+  const eligibleIds = useMemo(() => eligibleCompanies(companies, permission), [companies, permission]);
+  const multiple = useMemo(() => multipleView(raw, user.id, eligibleIds), [raw, user.id, eligibleIds]);
   const selectAll = useCallback(() => { if (eligibleIds.length >= 2) write(key, { userId: user.id, mode: 'all' }); }, [key, user.id, eligibleIds]);
   const selectMany = useCallback((ids: string[]) => {
     const eligible = eligibleIds.filter(id => ids.includes(id));

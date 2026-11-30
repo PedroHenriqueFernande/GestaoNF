@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { AlertCircle, ArrowRight, BriefcaseBusiness, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Filter, Plus, RefreshCw, RotateCcw, Search, UsersRound } from 'lucide-react';
 import { api, type CrmCreateResult, type CrmFilters, type CrmOpportunity, type CrmStatus, type User } from '../../api/client';
 import { isOverviewForbidden, useCompanyScope, useOverviewFallback } from '../../components/company-scope';
@@ -9,48 +9,69 @@ import { WorkspaceLayout } from '../../components/WorkspaceLayout';
 import { creationOptions } from './CompanyField';
 import { CrmLeadModal } from './CrmLeadModal';
 import { CrmOpportunityModal } from './CrmOpportunityModal';
-import { permissionView, usePermissions } from '../permissions/usePermissions';
-import { CRM_STATUSES, money, shortDateTime, statusLabel } from './crm-utils';
+import { crmFormTarget, permissionView } from '../permissions/usePermissions';
+import { CRM_STATUSES, money, originLabel, shortDateTime, statusLabel } from './crm-utils';
 import './crm.css';
 
 const PAGE_SIZE = 20;
 const emptyFilters = (): CrmFilters => ({ periodBy: 'ENTRY_RECEIVED' });
 
-function originLabel(opportunity: CrmOpportunity) {
-  return opportunity.origin.utmCampaign || opportunity.origin.sourceLabel || opportunity.origin.utmSource || 'Origem não informada';
-}
-
 export function CrmPage({ user }: { user: User }) {
   const queryClient = useQueryClient();
-  const [companyId, setCompanyId] = useState(() => sessionStorage.getItem('gestaonf.companyId') ?? '');
-  const [draft, setDraft] = useState<CrmFilters>(emptyFilters);
-  const [applied, setApplied] = useState<CrmFilters>(emptyFilters);
+  const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const [dismissedLink, setDismissedLink] = useState<string | null>(null);
+  const companies = useQuery({ queryKey: ['companies'], queryFn: api.companies });
+  const formLink = dismissedLink === location.key ? null : crmFormTarget(params, companies.data);
+  const linkKey = formLink ? `${formLink.formId}:${formLink.companyId ?? ''}` : null;
+  const [currentLink, setCurrentLink] = useState(linkKey);
+  const [storedCompany, setStoredCompany] = useState(() => sessionStorage.getItem('gestaonf.companyId') ?? '');
+  const [draft, setDraft] = useState<CrmFilters>(() => ({ ...emptyFilters(), formId: formLink?.formId }));
+  const [applied, setApplied] = useState<CrmFilters>(() => ({ ...emptyFilters(), formId: formLink?.formId }));
   const [page, setPage] = useState(0);
   const [creating, setCreating] = useState(false);
   const [createCompanyId, setCreateCompanyId] = useState('');
-  const access = usePermissions(companyId);
   const [selected, setSelected] = useState<CrmOpportunity | null>(null);
   const [toast, setToast] = useState('');
   const [filterError, setFilterError] = useState('');
-  const companies = useQuery({ queryKey: ['companies'], queryFn: api.companies });
   const scope = useCompanyScope(user, companies.data, 'crm', 'crm.access');
-  const multiple = scope.multiple;
+  const multiple = formLink?.companyId ? null : scope.multiple;
+  const baseCompanyId = companies.data?.some(({ id }) => id === storedCompany) ? storedCompany : companies.data?.[0]?.id ?? '';
+  const companyId = formLink?.companyId ?? (
+    multiple && !permissionView(companies.data, baseCompanyId).can('crm.access') ? multiple.ids[0] : baseCompanyId
+  );
+  const access = permissionView(companies.data, companyId);
   const companyById = useMemo(() => new Map((companies.data ?? []).map(company => [company.id, company])), [companies.data]);
   const leadOptions = multiple ? creationOptions(companies.data, multiple.ids, id => permissionView(companies.data, id).can('crm.create')) : null;
   const leadCompanyId = leadOptions ? leadOptions.find(company => company.id === createCompanyId)?.id ?? (leadOptions.length === 1 ? leadOptions[0].id : '') : companyId;
   const canCreate = leadOptions ? leadOptions.length > 0 : access.can('crm.create');
   const canList = !!multiple || (!!companyId && access.can('crm.access'));
 
-  useEffect(() => {
-    if (companies.data && !companies.data.some((company) => company.id === companyId)) setCompanyId(companies.data[0]?.id ?? '');
-  }, [companies.data, companyId]);
-  useEffect(() => { if (companyId) sessionStorage.setItem('gestaonf.companyId', companyId); }, [companyId]);
+  // Sincroniza a URL antes que as consultas renderizem com um filtro da empresa anterior.
+  if (linkKey !== currentLink) {
+    setCurrentLink(linkKey);
+    if (formLink || applied.formId) {
+      const next = { ...emptyFilters(), formId: formLink?.formId };
+      setDraft(next);
+      setApplied(next);
+    }
+    setPage(0);
+    setSelected(null);
+    setCreating(false);
+    setFilterError('');
+  }
+
   useEffect(() => setPage(0), [multiple?.scopeKey]);
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(''), 4500); return () => window.clearTimeout(timer); }, [toast]);
 
   const list = useQuery({
     queryKey: multiple ? ['crm', 'overview', 'opportunities', multiple.scopeKey, applied, page] : ['crm-opportunities', companyId, applied, page],
     queryFn: () => multiple ? api.crmOverviewOpportunities(multiple.param, applied, page, PAGE_SIZE) : api.crmOpportunities(companyId, applied, page, PAGE_SIZE),
+    enabled: canList,
+  });
+  const formOptions = useQuery({
+    queryKey: multiple ? ['crm', 'overview', 'form-options', multiple.scopeKey] : ['crm-form-options', companyId],
+    queryFn: () => multiple ? api.crmOverviewFormOptions(multiple.param) : api.crmFormOptions(companyId),
     enabled: canList,
   });
   const countFilters = useMemo(() => {
@@ -65,13 +86,17 @@ export function CrmPage({ user }: { user: User }) {
       staleTime: 15_000,
     })),
   });
-  useOverviewFallback(multiple, scope.clear, [list.error, ...statusCounts.map(query => query.error)].find(isOverviewForbidden), setToast);
+  useOverviewFallback(multiple, scope.clear, [list.error, formOptions.error, ...statusCounts.map(query => query.error)].find(isOverviewForbidden), setToast);
   const logout = useMutation({ mutationFn: api.logout, onSuccess: () => { sessionStorage.removeItem('gestaonf.companyId'); queryClient.clear(); window.location.assign('/crm'); } });
   const pageCount = list.data ? Math.max(1, Math.ceil(list.data.total / PAGE_SIZE)) : 1;
   const filtered = Object.entries(applied).some(([key, value]) => key !== 'periodBy' && value !== undefined && value !== '');
 
   function changeCompany(next: string) {
-    scope.clear(); setCompanyId(next); setDraft(emptyFilters()); setApplied(emptyFilters()); setPage(0); setSelected(null); setCreating(false); setToast('');
+    clearFormLink();
+    scope.clear();
+    sessionStorage.setItem('gestaonf.companyId', next);
+    setStoredCompany(next);
+    setDraft(emptyFilters()); setApplied(emptyFilters()); setPage(0); setSelected(null); setCreating(false); setToast('');
   }
   function openCreate() {
     setCreateCompanyId(leadOptions ? (leadOptions.length === 1 ? leadOptions[0].id : '') : companyId);
@@ -84,17 +109,32 @@ export function CrmPage({ user }: { user: User }) {
   function applyFilters(event: FormEvent) {
     event.preventDefault();
     if (draft.from && draft.to && draft.from > draft.to) { setFilterError('A data inicial deve ser anterior à data final.'); return; }
+    if (!draft.formId) clearFormLink();
     setApplied({
       periodBy: draft.periodBy ?? 'ENTRY_RECEIVED',
       ...(draft.search?.trim() ? { search: draft.search.trim() } : {}),
       ...(draft.status ? { status: draft.status } : {}),
       ...(draft.utmCampaign?.trim() ? { utmCampaign: draft.utmCampaign.trim() } : {}),
+      ...(draft.formId ? { formId: draft.formId } : {}),
       ...(draft.from ? { from: draft.from } : {}),
       ...(draft.to ? { to: draft.to } : {}),
     });
     setPage(0); setFilterError('');
   }
-  function clearFilters() { setDraft(emptyFilters()); setApplied(emptyFilters()); setPage(0); setFilterError(''); }
+  function clearFormLink() {
+    if (!params.has('formulario')) return;
+    setDismissedLink(location.key);
+    const next = new URLSearchParams(params);
+    next.delete('formulario');
+    next.delete('empresa');
+    setParams(next, { replace: true });
+  }
+  function clearFilters() { clearFormLink(); setDraft(emptyFilters()); setApplied(emptyFilters()); setPage(0); setFilterError(''); }
+  const pickerScope = {
+    ...scope, multiple,
+    selectAll: () => { if (formLink) clearFilters(); scope.selectAll(); },
+    selectMany: (ids: string[]) => { if (formLink) clearFilters(); scope.selectMany(ids); },
+  };
   function chooseStatus(status: CrmStatus) {
     const next = applied.status === status ? undefined : status;
     setDraft((current) => ({ ...current, status: next }));
@@ -119,12 +159,9 @@ export function CrmPage({ user }: { user: User }) {
     if (selected) void refreshLists(selected.companyId);
   }
 
-  return <WorkspaceLayout user={user} companies={companies.data} companyId={companyId} onCompanyChange={changeCompany} allowMultiple scope={scope} onLogout={() => logout.mutate()} loggingOut={logout.isPending} className="crm-workspace">
+  return <WorkspaceLayout user={user} companies={companies.data} companyId={companyId} onCompanyChange={changeCompany} allowMultiple scope={pickerScope} onLogout={() => logout.mutate()} loggingOut={logout.isPending} className="crm-workspace">
     <main id="workspace-main" className="crm-main" tabIndex={-1}>
-      <header className="crm-page-header">
-        <div><span className="crm-eyebrow">RELACIONAMENTO / BANCO DE LEADS</span><h1>CRM</h1><p>Organize cada contato, acompanhe negociações e preserve a origem de cada oportunidade.</p></div>
-        <div className="crm-page-header__actions"><Link to="/agenda" className="crm-refresh"><CalendarDays size={16} /> Agenda</Link><button type="button" className="crm-refresh" onClick={() => { list.refetch(); statusCounts.forEach((query) => query.refetch()); }} disabled={list.isFetching || !canList}><RefreshCw size={16} className={list.isFetching ? 'is-spinning' : ''} /> Atualizar</button>{canCreate && <button type="button" className="button button--primary" onClick={openCreate}><Plus size={16} /> Novo lead</button>}</div>
-      </header>
+      <h1 className="sr-only">Leads</h1>
 
       <section className="crm-cadence" aria-labelledby="crm-cadence-title">
         <div className="crm-cadence__intro"><span>VISÃO DO FUNIL</span><h2 id="crm-cadence-title">Ritmo comercial</h2><p>Selecione uma etapa para examinar os cards.</p><div><strong>{list.data?.summary.total ?? '-'}</strong><span>negociações no filtro atual</span></div></div>
@@ -137,6 +174,14 @@ export function CrmPage({ user }: { user: User }) {
           <label className="crm-filter-field crm-filter-field--search"><span>Lead, empresa, telefone ou e-mail</span><span className="crm-input-icon"><Search size={15} /><input value={draft.search ?? ''} onChange={(event) => changeDraft('search', event.target.value)} placeholder="Buscar no banco de leads" maxLength={100} /></span></label>
           <label className="crm-filter-field"><span>Situação comercial</span><span className="crm-native-select"><select value={draft.status ?? ''} onChange={(event) => changeDraft('status', (event.target.value || undefined) as CrmStatus | undefined)}><option value="">Todas</option>{CRM_STATUSES.map((status) => <option key={status.value} value={status.value}>{status.label}</option>)}</select><ChevronDown size={15} /></span></label>
           <label className="crm-filter-field"><span>Campanha</span><input value={draft.utmCampaign ?? ''} onChange={(event) => changeDraft('utmCampaign', event.target.value)} placeholder="Ex.: campanha_outubro" maxLength={200} /></label>
+          <label className="crm-filter-field"><span>Formulário</span><span className="crm-native-select">
+            <select value={draft.formId ?? ''} onChange={(event) => changeDraft('formId', event.target.value || undefined)}>
+              <option value="">Todos</option>
+              {formOptions.data?.items.map((item) => {
+                const companyName = multiple ? companyById.get(item.companyId)?.tradeName : undefined;
+                return <option key={item.id} value={item.id}>{item.name}{item.deleted ? ' (excluído)' : ''}{companyName ? ` · ${companyName}` : ''}</option>;
+              })}
+            </select><ChevronDown size={15} /></span></label>
           <label className="crm-filter-field"><span>Período por</span><span className="crm-native-select"><select value={draft.periodBy ?? 'ENTRY_RECEIVED'} onChange={(event) => changeDraft('periodBy', event.target.value as CrmFilters['periodBy'])}><option value="ENTRY_RECEIVED">Entrada do lead</option><option value="CONTACT_CREATED">Criação do contato</option></select><ChevronDown size={15} /></span></label>
           <label className="crm-filter-field"><span>Data inicial</span><input type="date" value={draft.from ?? ''} onChange={(event) => changeDraft('from', event.target.value)} /></label>
           <label className="crm-filter-field"><span>Data final</span><input type="date" value={draft.to ?? ''} onChange={(event) => changeDraft('to', event.target.value)} /></label>
@@ -146,16 +191,17 @@ export function CrmPage({ user }: { user: User }) {
       </section>
 
       <section className="crm-ledger" aria-labelledby="crm-list-title">
-        <header className="crm-ledger__heading"><div><span className="crm-ledger__accent" /><div><h2 id="crm-list-title">Negociações</h2><p>{list.isPending ? 'Carregando banco de leads...' : `${list.data?.total ?? 0} ${(list.data?.total ?? 0) === 1 ? 'card encontrado' : 'cards encontrados'}`}</p></div></div><div><span>Total dos preços sugeridos</span><strong>{list.data ? money(list.data.summary.servicePriceTotal) : '-'}</strong></div></header>
+        <header className="crm-ledger__heading"><div><span className="crm-ledger__accent" /><div><h2 id="crm-list-title">Negociações</h2><p>{list.isPending ? 'Carregando banco de leads...' : `${list.data?.total ?? 0} ${(list.data?.total ?? 0) === 1 ? 'card encontrado' : 'cards encontrados'}`}</p></div></div><div className="crm-ledger__side"><div className="crm-ledger__total"><span>Total dos preços sugeridos</span><strong>{list.data ? money(list.data.summary.servicePriceTotal) : '-'}</strong></div><div className="crm-toolbar"><Link to="/agenda" className="crm-refresh"><CalendarDays size={16} /> Agenda</Link><button type="button" className="crm-refresh" onClick={() => { list.refetch(); statusCounts.forEach((query) => query.refetch()); }} disabled={list.isFetching || !canList}><RefreshCw size={16} className={list.isFetching ? 'is-spinning' : ''} /> Atualizar</button>{canCreate && <button type="button" className="button button--primary" onClick={openCreate}><Plus size={16} /> Novo lead</button>}</div></div></header>
         {list.isPending ? <div className="crm-loading" aria-label="Carregando negociações"><div /><div /><div /><div /></div> : list.isError ? <div className="crm-empty" role="alert"><AlertCircle size={28} /><h3>Não foi possível carregar o CRM</h3><p>Confira sua conexão e tente novamente.</p><button type="button" className="button button--secondary" onClick={() => list.refetch()}>Tentar novamente</button></div> : list.data.items.length === 0 ? <div className="crm-empty"><span><UsersRound size={27} /></span><h3>{filtered ? 'Nenhum card encontrado' : 'Seu banco de leads começa aqui'}</h3><p>{filtered ? 'Altere os filtros para ampliar a busca.' : 'Adicione o primeiro contato para criar automaticamente uma negociação.'}</p>{(filtered || canCreate) && <button type="button" className="button button--primary" onClick={filtered ? clearFilters : openCreate}>{filtered ? 'Limpar filtros' : <><Plus size={15} /> Adicionar lead</>}</button>}</div> : <>
-          <div className="crm-table-scroll"><table className="crm-table"><thead><tr><th>Lead</th><th>Negociação</th><th>Situação</th><th>Preço do serviço</th><th>Origem</th><th>Última atividade</th><th aria-label="Abrir" /></tr></thead><tbody>{list.data.items.map((opportunity) => <tr key={opportunity.id} onClick={() => setSelected(opportunity)}><td><button type="button" className="crm-lead-link" onClick={() => setSelected(opportunity)}>{opportunity.lead.name}</button><small>{opportunity.lead.organizationName || 'Contato individual'}</small></td><td>{multiple && <small className="crm-card__company">{companyById.get(opportunity.companyId)?.tradeName}</small>}<strong>{opportunity.title}</strong><small>Entrada {shortDateTime(opportunity.origin.receivedAt)}</small></td><td><span className={`crm-status crm-status--${opportunity.commercialStatus.toLowerCase()}`}>{statusLabel(opportunity.commercialStatus)}</span></td><td className="crm-table__money">{money(opportunity.servicePrice)}</td><td><span className="crm-origin-label">{originLabel(opportunity)}</span></td><td><span className="crm-last-activity"><CalendarDays size={14} /> {shortDateTime(opportunity.lastActivityAt)}</span></td><td><button type="button" className="crm-row-open" aria-label={`Abrir negociação de ${opportunity.lead.name}`} onClick={(event) => { event.stopPropagation(); setSelected(opportunity); }}><ArrowRight size={17} /></button></td></tr>)}</tbody></table></div>
-          <div className="crm-mobile-list">{list.data.items.map((opportunity) => <button type="button" key={opportunity.id} className="crm-mobile-card" onClick={() => setSelected(opportunity)}><span className="crm-mobile-card__head"><span>{multiple && <small className="crm-card__company">{companyById.get(opportunity.companyId)?.tradeName}</small>}<strong>{opportunity.lead.name}</strong><small>{opportunity.lead.organizationName || opportunity.title}</small></span><span className={`crm-status crm-status--${opportunity.commercialStatus.toLowerCase()}`}>{statusLabel(opportunity.commercialStatus)}</span></span><span className="crm-mobile-card__meta"><span><BriefcaseBusiness size={14} /> {opportunity.title}</span><strong>{money(opportunity.servicePrice)}</strong></span><span className="crm-mobile-card__foot"><span>{originLabel(opportunity)}</span><span>{shortDateTime(opportunity.lastActivityAt)} <ArrowRight size={14} /></span></span></button>)}</div>
+          <div className="crm-table-scroll"><table className="crm-table"><thead><tr><th>Lead</th><th>Negociação</th><th>Situação</th><th>Preço do serviço</th><th>Origem</th><th>Última atividade</th><th aria-label="Abrir" /></tr></thead><tbody>{list.data.items.map((opportunity) => <tr key={opportunity.id} onClick={() => setSelected(opportunity)}><td><button type="button" className="crm-lead-link" onClick={() => setSelected(opportunity)}>{opportunity.lead.name}</button><small>{opportunity.lead.organizationName || 'Contato individual'}</small></td><td>{multiple && <small className="crm-card__company">{companyById.get(opportunity.companyId)?.tradeName}</small>}<strong>{opportunity.title}</strong><small>Entrada {shortDateTime(opportunity.origin.receivedAt)}</small></td><td><span className={`crm-status crm-status--${opportunity.commercialStatus.toLowerCase()}`}>{statusLabel(opportunity.commercialStatus)}</span></td><td className="crm-table__money">{money(opportunity.servicePrice)}</td><td><span className="crm-origin-label">{originLabel(opportunity.origin)}</span></td><td><span className="crm-last-activity"><CalendarDays size={14} /> {shortDateTime(opportunity.lastActivityAt)}</span></td><td><button type="button" className="crm-row-open" aria-label={`Abrir negociação de ${opportunity.lead.name}`} onClick={(event) => { event.stopPropagation(); setSelected(opportunity); }}><ArrowRight size={17} /></button></td></tr>)}</tbody></table></div>
+          <div className="crm-mobile-list">{list.data.items.map((opportunity) => <button type="button" key={opportunity.id} className="crm-mobile-card" onClick={() => setSelected(opportunity)}><span className="crm-mobile-card__head"><span>{multiple && <small className="crm-card__company">{companyById.get(opportunity.companyId)?.tradeName}</small>}<strong>{opportunity.lead.name}</strong><small>{opportunity.lead.organizationName || opportunity.title}</small></span><span className={`crm-status crm-status--${opportunity.commercialStatus.toLowerCase()}`}>{statusLabel(opportunity.commercialStatus)}</span></span><span className="crm-mobile-card__meta"><span><BriefcaseBusiness size={14} /> {opportunity.title}</span><strong>{money(opportunity.servicePrice)}</strong></span><span className="crm-mobile-card__foot"><span>{originLabel(opportunity.origin)}</span><span>{shortDateTime(opportunity.lastActivityAt)} <ArrowRight size={14} /></span></span></button>)}</div>
           <footer className="crm-ledger__footer"><span>Exibindo {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, list.data.total)} de {list.data.total}</span><div><button type="button" aria-label="Página anterior" disabled={page === 0} onClick={() => setPage((value) => value - 1)}><ChevronLeft size={16} /></button><span>{page + 1} de {pageCount}</span><button type="button" aria-label="Próxima página" disabled={page + 1 >= pageCount} onClick={() => setPage((value) => value + 1)}><ChevronRight size={16} /></button></div></footer>
         </>}
       </section>
     </main>
     {creating && canCreate && <CrmLeadModal key={leadCompanyId} companyId={leadCompanyId} companyChoice={leadOptions ? { options: leadOptions, onChange: setCreateCompanyId } : undefined} onClose={() => setCreating(false)} onCreated={created} />}
-    {selected && permissionView(companies.data, selected.companyId).can('crm.access') && <CrmOpportunityModal companyId={selected.companyId} opportunity={selected} onClose={() => setSelected(null)} onChanged={changed} />}
+    {selected && (multiple ? multiple.ids.includes(selected.companyId) : selected.companyId === companyId)
+      && permissionView(companies.data, selected.companyId).can('crm.access') && <CrmOpportunityModal companyId={selected.companyId} opportunity={selected} onClose={() => setSelected(null)} onChanged={changed} />}
     {toast && <div className="action-toast" role="status"><div className="action-toast__body"><strong>CRM</strong><span>{toast}</span></div></div>}
   </WorkspaceLayout>;
 }

@@ -365,6 +365,34 @@
       "when": 1795808574524,
       "tag": "0051_sale_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1796008131977,
+      "tag": "0052_crm_forms",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796008148488,
+      "tag": "0053_crm_forms_guards",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1796008930646,
+      "tag": "0054_crm_forms_permissions_fix",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1796014648280,
+      "tag": "0055_crm_forms_drop_field_help",
+      "breakpoints": true
     }
   ]
 }

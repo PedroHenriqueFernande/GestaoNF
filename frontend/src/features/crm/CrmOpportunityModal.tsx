@@ -3,10 +3,10 @@ import type { FormEvent, ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { AlertCircle, BriefcaseBusiness, CalendarDays, Check, CircleDollarSign, Clock3, FileText, Mail, MessageSquarePlus, Phone, Tag, UserRound, X } from 'lucide-react';
-import { api, ApiError, type CrmOpportunity, type CrmStatus } from '../../api/client';
+import { api, ApiError, type CrmOpportunity, type CrmOpportunityDetail, type CrmStatus, type FormSnapshotValue } from '../../api/client';
 import { usePermissions } from '../permissions/usePermissions';
 import { SaleDropdown } from '../sales/SaleDropdown';
-import { CRM_STATUSES, money, shortDateTime, statusLabel } from './crm-utils';
+import { actorLabel, CRM_STATUSES, dateOnly, money, originLabel, shortDateTime, statusLabel } from './crm-utils';
 
 const activityNames: Record<string, string> = {
   CONTACT_CREATED: 'Contato adicionado', ENTRY_RECEIVED: 'Nova entrada recebida', OPPORTUNITY_CREATED: 'Negociação criada',
@@ -29,11 +29,42 @@ function DetailField({ icon, label, value }: { icon: ReactNode; label: string; v
   return <div className="crm-detail-field">{icon}<span><small>{label}</small><strong>{value}</strong></span></div>;
 }
 
+function answerText(value: FormSnapshotValue, kind: string) {
+  if (value === null) return 'Não respondido';
+  if (typeof value === 'string') return kind === 'DATE' ? dateOnly(value) : value;
+  return Array.isArray(value) ? value.map((option) => option.label).join(', ') : value.label;
+}
+
+function FormResponses({ origin }: { origin: CrmOpportunityDetail['origin'] }) {
+  const snapshot = origin.formResponse;
+  const tracking = [
+    ['Origem', origin.utmSource], ['Meio', origin.utmMedium], ['Campanha', origin.utmCampaign],
+    ['Conteúdo', origin.utmContent], ['Termo', origin.utmTerm],
+  ].filter(([, value]) => Boolean(value));
+
+  return <section className="crm-form-responses" id="crm-form-responses" role="tabpanel" aria-labelledby="crm-form-responses-tab">
+    <header><h3>{origin.formName ?? 'Formulário'}{origin.formDeleted ? ' (excluído)' : ''}</h3>
+      <time dateTime={origin.receivedAt}>{shortDateTime(origin.receivedAt)}</time></header>
+    {snapshot ? <>
+      <dl>{snapshot.answers.map((answer) => <div key={answer.fieldId}>
+        <dt>{answer.label}</dt><dd>{answerText(answer.value, answer.kind)}</dd>
+      </div>)}</dl>
+      {tracking.length > 0 && <section><h4>UTMs</h4><dl>{tracking.map(([label, value]) => <div key={label}>
+        <dt>{label}</dt><dd>{value}</dd>
+      </div>)}</dl></section>}
+      <section><h4>Consentimento</h4><p>{snapshot.consent.text}</p>
+        <time dateTime={snapshot.consent.acceptedAt}>{shortDateTime(snapshot.consent.acceptedAt)}</time>
+        {snapshot.consent.privacyPolicyUrl && <p><a href={snapshot.consent.privacyPolicyUrl} target="_blank" rel="noopener noreferrer">Política de privacidade</a></p>}
+      </section>
+    </> : <p>Respostas indisponíveis.</p>}
+  </section>;
+}
+
 export function CrmOpportunityModal({ companyId, opportunity, onClose, onChanged }: { companyId: string; opportunity: CrmOpportunity; onClose: () => void; onChanged: (message: string) => void }) {
   const navigate = useNavigate();
   const access = usePermissions(companyId);
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<'DETAIL' | 'HISTORY'>('DETAIL');
+  const [tab, setTab] = useState<'DETAIL' | 'HISTORY' | 'FORM'>('DETAIL');
   const [edit, setEdit] = useState(false);
   const [form, setForm] = useState<EditState | null>(null);
   const [note, setNote] = useState('');
@@ -43,6 +74,7 @@ export function CrmOpportunityModal({ companyId, opportunity, onClose, onChanged
   const history = useQuery({ queryKey: ['crm-history', companyId, opportunity.contactId], queryFn: () => api.crmHistory(companyId, opportunity.contactId), enabled: tab === 'HISTORY' });
   const services = useQuery({ queryKey: ['crm-services', companyId], queryFn: () => api.services(companyId, { search: '', status: 'ACTIVE', page: 0, limit: 100 }), enabled: edit && access.can('services.access') });
   const current = detail.data;
+  const visibleTab = tab === 'FORM' && !current?.origin.formId ? 'DETAIL' : tab;
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -79,16 +111,21 @@ export function CrmOpportunityModal({ companyId, opportunity, onClose, onChanged
   const addNote = useMutation({ mutationFn: () => api.addCrmNote(companyId, opportunity.contactId, opportunity.id, note.trim(), crypto.randomUUID()), onSuccess: async () => { setNote(''); await history.refetch(); await detail.refetch(); onChanged('Nota adicionada ao histórico.'); }, onError: (reason) => setError(reason instanceof Error ? reason.message : 'Não foi possível adicionar a nota.') });
   const busy = save.isPending || addNote.isPending;
   const requestClose = () => { if (!busy) onClose(); };
-  const campaign = current?.origin.utmCampaign || current?.origin.sourceLabel || current?.origin.utmSource || 'Origem não informada';
+  const campaign = originLabel(current?.origin ?? opportunity.origin);
   const serviceName = current?.primaryServiceId ? current.serviceName ?? 'Indisponível' : 'Não definido';
   return <dialog ref={dialogRef} className="drawer-backdrop crm-opportunity-backdrop" aria-labelledby="crm-detail-title"
     onCancel={(event) => { event.preventDefault(); requestClose(); }}
     onMouseDown={(event) => { if (event.target === event.currentTarget) requestClose(); }}>
     <section className="drawer crm-opportunity-modal">
       <header className="drawer__header"><div><p className="eyebrow">NEGOCIAÇÃO COMERCIAL</p><h2 id="crm-detail-title">{current?.lead.name ?? opportunity.lead.name}</h2><p>{current?.title ?? opportunity.title}</p></div><button type="button" className="icon-button" onClick={requestClose} disabled={busy} aria-label="Fechar"><X size={20} /></button></header>
-      <div className="crm-detail-tabs" role="tablist"><button type="button" role="tab" aria-selected={tab === 'DETAIL'} className={tab === 'DETAIL' ? 'is-active' : ''} onClick={() => setTab('DETAIL')}>Dados da negociação</button><button type="button" role="tab" aria-selected={tab === 'HISTORY'} className={tab === 'HISTORY' ? 'is-active' : ''} onClick={() => setTab('HISTORY')}>Histórico</button></div>
-      <div className={`drawer__body crm-detail-body${tab === 'HISTORY' ? ' crm-detail-body--history' : ''}`}>
-        {detail.isPending ? <div className="crm-detail-loading"><div /><div /><div /></div> : detail.isError || !current || !form ? <div className="crm-detail-empty" role="alert"><AlertCircle size={23} /><strong>Não foi possível carregar a negociação.</strong><button type="button" onClick={() => detail.refetch()}>Tentar novamente</button></div> : tab === 'DETAIL' ? <>
+      <div className="crm-detail-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected={visibleTab === 'DETAIL'} className={visibleTab === 'DETAIL' ? 'is-active' : ''} onClick={() => setTab('DETAIL')}>Dados da negociação</button>
+        <button type="button" role="tab" aria-selected={visibleTab === 'HISTORY'} className={visibleTab === 'HISTORY' ? 'is-active' : ''} onClick={() => setTab('HISTORY')}>Histórico</button>
+        {current?.origin.formId && <button id="crm-form-responses-tab" type="button" role="tab" aria-selected={visibleTab === 'FORM'} aria-controls={visibleTab === 'FORM' ? 'crm-form-responses' : undefined}
+          className={visibleTab === 'FORM' ? 'is-active' : ''} onClick={() => setTab('FORM')}>Respostas do formulário</button>}
+      </div>
+      <div className={`drawer__body crm-detail-body${visibleTab === 'HISTORY' ? ' crm-detail-body--history' : ''}`}>
+        {detail.isPending ? <div className="crm-detail-loading"><div /><div /><div /></div> : detail.isError || !current || !form ? <div className="crm-detail-empty" role="alert"><AlertCircle size={23} /><strong>Não foi possível carregar a negociação.</strong><button type="button" onClick={() => detail.refetch()}>Tentar novamente</button></div> : visibleTab === 'DETAIL' ? <>
           <div className={`crm-detail-hero crm-detail-hero--${current.commercialStatus.toLowerCase()}`}>
             <div className="crm-detail-hero__content">
               <UserRound size={24} aria-hidden="true" />
@@ -131,7 +168,7 @@ export function CrmOpportunityModal({ companyId, opportunity, onClose, onChanged
               <label className="field crm-field--wide"><span>Observações, interesses ou necessidades.</span><textarea rows={4} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
             </div>
           </form>}
-        </> : <section className="crm-history" aria-label="Histórico da negociação">
+        </> : visibleTab === 'FORM' ? <FormResponses origin={current.origin} /> : <section className="crm-history" aria-label="Histórico da negociação">
           {access.can('crm.edit') && <form className="crm-note-composer" onSubmit={(event: FormEvent) => { event.preventDefault(); if (note.trim()) addNote.mutate(); }}>
             <label className="field" htmlFor="crm-history-note"><span><MessageSquarePlus size={16} /> Nova nota</span></label>
             <textarea id="crm-history-note" value={note} onChange={(e) => setNote(e.target.value)} rows={3} maxLength={10000} placeholder="Registre o que aconteceu ou o próximo passo..." />
@@ -139,7 +176,7 @@ export function CrmOpportunityModal({ companyId, opportunity, onClose, onChanged
           </form>}
           {history.isPending ? <div className="crm-detail-loading"><div /><div /><div /></div> : history.isError ? <div className="crm-detail-empty" role="alert"><AlertCircle size={20} /><strong>Não foi possível carregar o histórico.</strong><button type="button" onClick={() => history.refetch()}>Tentar novamente</button></div> : history.data?.items.length ? <ol className="crm-timeline">{history.data.items.map((item) => <li key={item.id}>
             <span className="crm-timeline__dot"><Check size={11} /></span>
-            <div className="crm-timeline__content"><strong>{activityNames[item.kind] ?? item.kind}</strong><small>{shortDateTime(item.recordedAt)} · {item.actorType === 'USER' ? 'Usuário' : item.actorType}</small>{item.note && <p>{item.note}</p>}</div>
+            <div className="crm-timeline__content"><strong>{activityNames[item.kind] ?? item.kind}</strong><small>{shortDateTime(item.recordedAt)} · {actorLabel(item)}</small>{item.note && <p>{item.note}</p>}</div>
           </li>)}</ol> : <div className="crm-history__empty">Nenhuma atividade registrada.</div>}
         </section>}
         {error && <div className="crm-modal__error" role="alert"><AlertCircle size={16} />{error}</div>}
@@ -147,12 +184,12 @@ export function CrmOpportunityModal({ companyId, opportunity, onClose, onChanged
       <footer className="drawer__footer crm-opportunity-modal__footer">
         <span className="crm-opportunity-modal__updated">{current ? `Atualizado ${shortDateTime(current.updatedAt)}` : ''}</span>
         <div className="crm-opportunity-modal__actions">
-          {tab === 'DETAIL' && !edit && <>
+          {visibleTab === 'DETAIL' && !edit && <>
             {access.can('proposals.manage') && <button type="button" className="button button--primary" onClick={() => navigate(`/propostas?${new URLSearchParams({ negociacao: opportunity.id, empresa: companyId })}`)}><FileText size={15} /> Criar proposta</button>}
             {access.can('agenda.manage') && <button type="button" className="button button--secondary" onClick={() => navigate(`/agenda?${new URLSearchParams({ contactId: opportunity.contactId, opportunityId: opportunity.id, name: opportunity.lead.name, title: opportunity.title, companyId })}`)}><CalendarDays size={15} /> Agendar reunião</button>}
             {access.can('crm.edit') && <button type="button" className="button button--secondary" onClick={() => { setEdit(true); setError(''); }}>Editar</button>}
           </>}
-          {tab === 'DETAIL' && edit && <>
+          {visibleTab === 'DETAIL' && edit && <>
             <button type="button" className="button button--secondary" onClick={() => { setEdit(false); setForm(null); setError(''); }} disabled={save.isPending}>Cancelar</button>
             <button form="crm-edit-form" type="submit" className="button button--primary" disabled={save.isPending}>{save.isPending ? 'Salvando...' : 'Salvar alterações'}</button>
           </>}

@@ -27,7 +27,7 @@ export function ReportsPage({ user }: { user: User }) {
   return <WorkspaceLayout user={user} companies={companies.data} companyId={companyId} onCompanyChange={setCompanyId} onLogout={()=>logout.mutate()} loggingOut={logout.isPending}>
     <main id="workspace-main" className="reports-main" tabIndex={-1}>
       {!slug ? <>
-        <header className="reports-header"><div><span className="eyebrow">GESTÃO / RELATÓRIOS</span><h1>Relatórios</h1><p>Consulte os resultados da sua empresa e exporte seus cadastros.</p></div><span className="reports-header__icon"><BarChart3 size={28}/></span></header>
+        <h1 className="sr-only">Relatórios</h1>
         <section className="reports-grid" aria-label="Relatórios disponíveis">{!visible.length ? <p className="reports-state">Nenhum relatório disponível para o seu usuário.</p> : visible.map(({slug,title,description,icon:Icon,catalog})=><Link className="report-card" key={slug} to={`/relatorios/${slug}`}><span className="report-card__icon"><Icon size={23}/></span><div><h2>{title}</h2><p>{description}</p></div><span className="report-card__footer">{catalog ? 'Consultar e exportar CSV' : 'Ver relatório'}<ArrowRight size={16}/></span></Link>)}</section>
       </> : resolving ? <div className="reports-state" role="status"><RefreshCw className="is-spinning" size={22}/>Carregando relatório...</div> : !definition ? <div className="reports-state"><AlertCircle size={25}/><h1>Relatório não encontrado</h1><Link to="/relatorios">Voltar aos relatórios</Link></div>
         : profile.isError ? <div className="reports-state" role="alert"><p>Não foi possível carregar a empresa.</p><button className="button button--secondary" onClick={()=>profile.refetch()}>Tentar novamente</button></div>

@@ -1,6 +1,7 @@
 import { Injectable, ServiceUnavailableException, type OnModuleDestroy } from '@nestjs/common';
 import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { Readable } from 'node:stream';
 import { contentDisposition, readFilesConfig } from './files.config.js';
 
 export class InvalidStoredContent extends Error {}
@@ -28,31 +29,55 @@ export class R2StorageService implements OnModuleDestroy {
     } catch (error) { if (isMissingObject(error)) throw new ObjectNotUploaded(); throw error; }
   }
   async read(bucket: string, key: string, etag: string, limit: number) {
-    const abort = AbortSignal.timeout(30_000);
+    return this.readBounded(bucket, key, limit, AbortSignal.timeout(30_000), etag);
+  }
+
+  async readFinalObject(bucket: string, key: string, bytes: number, mimeType: string, timeoutMs: number) {
+    const abort = AbortSignal.timeout(timeoutMs);
+    let onAbort: () => void = () => undefined;
+    const deadline = new Promise<never>((_resolve, reject) => {
+      onAbort = () => reject(abort.reason);
+      abort.addEventListener('abort', onAbort, { once: true });
+    });
+    try {
+      const { body } = await Promise.race([this.readBounded(bucket, key, bytes, abort, undefined, mimeType), deadline]);
+      return body;
+    } finally {
+      abort.removeEventListener('abort', onAbort);
+    }
+  }
+
+  private async readBounded(bucket: string, key: string, limit: number, abort: AbortSignal, etag?: string, exactMime?: string) {
     let object;
     try {
       object = await this.requireClient().send(new GetObjectCommand({ Bucket: bucket, Key: key, IfMatch: etag }), { abortSignal: abort });
     } catch (error) {
       // O temporário foi regravado entre o HEAD e o GET: o conteúdo já não é o que foi conferido.
-      if (isPreconditionFailed(error)) throw new InvalidStoredContent('O arquivo foi alterado durante o envio. Selecione o arquivo novamente.');
+      if (etag !== undefined && isPreconditionFailed(error)) throw new InvalidStoredContent('O arquivo foi alterado durante o envio. Selecione o arquivo novamente.');
       throw error;
     }
-    if (!object.Body || !object.ContentLength || object.ContentLength > limit || object.ContentEncoding) {
-      (object.Body as { destroy?: () => void } | undefined)?.destroy?.();
+    const body = object.Body;
+    if (!(body instanceof Readable)) throw new InvalidStoredContent('Conteúdo inválido');
+    if (!object.ContentLength || object.ContentLength > limit || object.ContentEncoding
+        || (exactMime && (object.ContentType !== exactMime || object.ContentLength !== limit))) {
+      body.destroy();
       throw new InvalidStoredContent('Conteúdo ou tamanho inválido');
     }
-    const body = object.Body as AsyncIterable<Uint8Array> & { destroy?: (error?: Error) => void };
-    const abortRead = () => body.destroy?.(new Error('R2 read timeout'));
+    const abortRead = () => body.destroy(new Error('R2 read timeout'));
     abort.addEventListener('abort', abortRead, { once: true });
     const chunks: Buffer[] = []; let length = 0;
     try {
       abort.throwIfAborted();
       for await (const chunk of body) {
-        abort.throwIfAborted(); length += chunk.length;
+        abort.throwIfAborted();
+        if (!(chunk instanceof Uint8Array)) throw new InvalidStoredContent('Conteúdo inválido');
+        length += chunk.length;
         if (length > limit) throw new InvalidStoredContent('Arquivo acima do limite');
         chunks.push(Buffer.from(chunk));
       }
-    } finally { abort.removeEventListener('abort', abortRead); body.destroy?.(); }
+      abort.throwIfAborted();
+      if (exactMime && length !== limit) throw new InvalidStoredContent('Tamanho inválido');
+    } finally { abort.removeEventListener('abort', abortRead); body.destroy(); }
     return { body: Buffer.concat(chunks), mimeType: object.ContentType };
   }
   async put(bucket: string, key: string, body: Buffer, mimeType: string, fileName: string) {

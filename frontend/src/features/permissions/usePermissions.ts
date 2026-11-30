@@ -34,6 +34,16 @@ export function storedCompanyId(companies: readonly Company[]): string {
 
 const UUID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 
+/** Um formulário sozinho filtra a visão atual. Com empresa, o link exige acesso a Leads nessa empresa. */
+export function crmFormTarget(params: URLSearchParams, companies: readonly Company[] | undefined) {
+  const formId = params.get('formulario');
+  if (!formId || !UUID.test(formId)) return null;
+  if (!params.has('empresa')) return { formId };
+  const companyId = params.get('empresa');
+  if (!companyId || !UUID.test(companyId) || !permissionView(companies, companyId).can('crm.access')) return null;
+  return { formId, companyId };
+}
+
 /** Um link de revisão pode escolher outra empresa vinculada que permita abrir Vendas. */
 export function salesReviewTarget(params: URLSearchParams, companies: readonly Company[] | undefined, activeCompanyId?: string) {
   const id = params.get('editar');

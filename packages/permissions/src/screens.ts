@@ -11,9 +11,10 @@ type ScreenDefinition = Readonly<{ path: string; label: string; group: ScreenGro
 export const SCREENS = {
   sales: { path: '/portal-de-servicos', label: 'Portal de Serviços', group: null, menu: true, requires: 'sales.access' },
   finance: { path: '/financeiro', label: 'Financeiro', group: null, menu: true, requires: 'finance.access' },
-  crm: { path: '/crm', label: 'Leads e oportunidades', group: 'crm', menu: true, requires: 'crm.access' },
+  crm: { path: '/crm', label: 'Leads', group: 'crm', menu: true, requires: 'crm.access' },
   agenda: { path: '/agenda', label: 'Agenda', group: 'crm', menu: true, requires: 'agenda.access' },
   proposals: { path: '/propostas', label: 'Propostas', group: 'crm', menu: true, requires: 'proposals.access' },
+  forms: { path: '/formularios', label: 'Formulários', group: 'crm', menu: true, requires: 'forms.access' },
   reports: { path: '/relatorios', label: 'Relatórios', group: null, menu: true, requires: 'reports.access' },
   customers: { path: '/Clientes', label: 'Clientes', group: 'records', menu: true, requires: 'customers.access' },
   services: { path: '/servicos', label: 'Serviços', group: 'records', menu: true, requires: 'services.access' },

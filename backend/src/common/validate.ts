@@ -17,3 +17,10 @@ function hasPostgresErrorCode(error: unknown, code: string): boolean {
 
 export const isUniqueViolation = (error: unknown) => hasPostgresErrorCode(error, '23505');
 export const isForeignKeyViolation = (error: unknown) => hasPostgresErrorCode(error, '23503');
+
+/** O postgres-js expõe `constraint_name`, inclusive quando o Drizzle encapsula o erro. */
+export function violatedConstraint(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  if ('constraint_name' in error && typeof error.constraint_name === 'string') return error.constraint_name;
+  return 'cause' in error ? violatedConstraint(error.cause) : undefined;
+}

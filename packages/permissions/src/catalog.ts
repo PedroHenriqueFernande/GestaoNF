@@ -7,6 +7,7 @@ export const PERMISSION_KEYS = [
   'crm.access', 'crm.create', 'crm.edit', 'crm.archive', 'crm.assign',
   'agenda.access', 'agenda.manage', 'agenda.settings',
   'proposals.access', 'proposals.manage', 'proposals.change_price', 'proposals.convert', 'proposals.settings',
+  'forms.access', 'forms.create', 'forms.edit', 'forms.delete',
   'reports.access', 'reports.export',
   'customers.access', 'customers.create', 'customers.edit', 'customers.deactivate', 'customers.export',
   'services.access', 'services.create', 'services.edit', 'services.edit_price', 'services.deactivate',
@@ -37,7 +38,7 @@ export const PERMISSIONS: Readonly<Record<PermissionKey, PermissionDefinition>> 
   'finance.receive': { label: 'Dar baixa', requires: ['finance.access'] },
   'finance.reverse': { label: 'Cancelar baixa', requires: ['finance.access'] },
   'finance.edit_dates': { label: 'Alterar data e vencimento', requires: ['finance.access'], description: 'Vale só na tela do Financeiro.' },
-  'crm.access': { label: 'Acessar Leads e oportunidades', requires: [] },
+  'crm.access': { label: 'Acessar Leads', requires: [] },
   'crm.create': { label: 'Cadastrar leads', requires: ['crm.access'] },
   'crm.edit': { label: 'Alterar leads e negociações', requires: ['crm.access'] },
   'crm.archive': { label: 'Arquivar e restaurar', requires: ['crm.access'] },
@@ -50,6 +51,10 @@ export const PERMISSIONS: Readonly<Record<PermissionKey, PermissionDefinition>> 
   'proposals.change_price': { label: 'Alterar preço e desconto em propostas', requires: ['proposals.manage'] },
   'proposals.convert': { label: 'Converter proposta em venda', requires: ['proposals.access', 'sales.create'] },
   'proposals.settings': { label: 'Configurar Propostas', requires: ['proposals.access'] },
+  'forms.access': { label: 'Acessar Formulários', requires: [] },
+  'forms.create': { label: 'Criar formulários', requires: ['forms.access'] },
+  'forms.edit': { label: 'Alterar formulários', requires: ['forms.access'], description: 'Inclui ativar e desativar' },
+  'forms.delete': { label: 'Excluir formulários', requires: ['forms.access'] },
   'reports.access': { label: 'Acessar Relatórios', requires: [] },
   'reports.export': { label: 'Exportar relatórios', requires: ['reports.access'] },
   'customers.access': { label: 'Acessar Clientes', requires: [] },
@@ -72,7 +77,7 @@ export const PERMISSIONS: Readonly<Record<PermissionKey, PermissionDefinition>> 
 };
 
 export type PermissionTopicId = 'sales' | 'finance' | 'crm' | 'reports' | 'customers' | 'services' | 'company' | 'fiscal' | 'assistants';
-export type PermissionAreaId = PermissionTopicId | 'agenda' | 'proposals';
+export type PermissionAreaId = PermissionTopicId | 'agenda' | 'proposals' | 'forms';
 export type PermissionArea = Readonly<{ id: PermissionAreaId; label: string; keys: readonly PermissionKey[] }>;
 export type PermissionTopic = Readonly<{ id: PermissionTopicId; label: string; areas: readonly PermissionArea[] }>;
 
@@ -84,9 +89,10 @@ export const PERMISSION_TOPICS: readonly PermissionTopic[] = [
   single('sales', 'Vendas'),
   single('finance', 'Financeiro'),
   { id: 'crm', label: 'CRM', areas: [
-    { id: 'crm', label: 'Leads e oportunidades', keys: byPrefix('crm') },
+    { id: 'crm', label: 'Leads', keys: byPrefix('crm') },
     { id: 'agenda', label: 'Agenda', keys: byPrefix('agenda') },
     { id: 'proposals', label: 'Propostas', keys: byPrefix('proposals') },
+    { id: 'forms', label: 'Formulários', keys: byPrefix('forms') },
   ] },
   single('reports', 'Relatórios'),
   single('customers', 'Clientes'),

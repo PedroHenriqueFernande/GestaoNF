@@ -1,9 +1,9 @@
 .fiscal-page{max-width:1320px;margin:0 auto;padding:34px 28px 80px;color:#172c39}
-.fiscal-heading{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-bottom:24px}
-.fiscal-heading span:first-child{color:#086584;font-size:11px;font-weight:750;letter-spacing:1.5px}
-.fiscal-heading h1{margin:9px 0 4px;font-size:30px;letter-spacing:-.8px}
-.fiscal-heading p{margin:0;color:#647b89;font-size:13px}
-.fiscal-heading__icon{display:grid;width:56px;height:56px;flex:none;place-items:center;border-radius:13px;background:#e1f1f6;color:#0c6d85}
+
+
+
+
+
 .fiscal-tabs{display:flex;gap:8px;margin-bottom:22px;border-bottom:1px solid #d5e2e9}
 .fiscal-tabs a{padding:12px 15px;color:#566d7c;text-decoration:none;font-size:13px;font-weight:650;border-bottom:3px solid transparent}
 .fiscal-tabs a[aria-current=page]{color:#075d78;border-color:#075d78}
@@ -48,4 +48,4 @@
 .fiscal-rate-tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:3px}.fiscal-rate-tags span{padding:4px 7px;border-radius:3px;background:#e7f2f6;color:#25526a;font-size:11px}
 .fiscal-history{margin-top:14px;padding:10px 0 0;border-top:1px solid #e1eaee;color:#496574;font-size:12px}.fiscal-history summary{cursor:pointer}.fiscal-history p{margin:6px 0}
 @media(max-width:950px){.fiscal-form{grid-template-columns:repeat(2,minmax(0,1fr))}.fiscal-form__rates{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:600px){.fiscal-page{padding:22px 15px 60px}.fiscal-heading h1{font-size:25px}.fiscal-heading__icon{display:none}.fiscal-tabs a{flex:1;text-align:center;padding:10px 6px;font-size:12px}.fiscal-card{padding:17px}.fiscal-form,.fiscal-form--tax,.fiscal-form__rates{grid-template-columns:1fr}.fiscal-form__rates{grid-column:1}.fiscal-form__actions{grid-column:1}.fiscal-row{display:grid}}
+@media(max-width:600px){.fiscal-page{padding:22px 15px 60px}.fiscal-tabs a{flex:1;text-align:center;padding:10px 6px;font-size:12px}.fiscal-card{padding:17px}.fiscal-form,.fiscal-form--tax,.fiscal-form__rates{grid-template-columns:1fr}.fiscal-form__rates{grid-column:1}.fiscal-form__actions{grid-column:1}.fiscal-row{display:grid}}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Bot, CheckCircle2, ExternalLink, Link2, LoaderCircle, MessageCircle, ShieldCheck, Smartphone, Unlink } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ExternalLink, Link2, LoaderCircle, MessageCircle, ShieldCheck, Smartphone, Unlink } from 'lucide-react';
 import QRCode from 'qrcode';
 import { api, type User, type WhatsAppLinkChallenge } from '../../api/client';
 import { WorkspaceLayout } from '../../components/WorkspaceLayout';
@@ -70,7 +70,7 @@ export function NiloPage({ user }: { user: User }) {
 
   return <WorkspaceLayout user={user} companies={companies.data} companyId={companyId} onCompanyChange={changeCompany} onLogout={() => logout.mutate()} loggingOut={logout.isPending} className="nilo-workspace">
     <main id="workspace-main" className="nilo-main" tabIndex={-1}>
-      <header className="nilo-header"><div><span>NERO / ASSISTENTE DE GESTÃO</span><h1>Seu secretário no WhatsApp</h1><p>Vincule seu número a cada empresa que deseja consultar. Use o mesmo WhatsApp em várias empresas ou um número diferente em cada uma.</p></div><div className="nilo-header__mark"><Bot size={34} /></div></header>
+      <h1 className="sr-only">Seu secretário no WhatsApp</h1>
       <section className="nilo-grid">
         <article className="nilo-card nilo-card--primary">
           <div className="nilo-card__heading"><span className="nilo-card__icon"><MessageCircle size={20} /></span><div><h2>Conexão com o Nero</h2><p>Empresa: <strong>{companyName}</strong>. O vínculo permanece até você removê-lo.</p></div></div>

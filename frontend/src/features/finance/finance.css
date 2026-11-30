@@ -38,17 +38,13 @@
 }
 
 .finance-main { width: min(100%, 1640px); min-height: calc(100dvh - var(--header-height, 72px)); margin: 0 auto; padding: 29px 32px 58px; }
-.finance-page-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 23px; }
-.finance-eyebrow { color: var(--finance-teal); font-size: 10px; font-weight: 800; letter-spacing: .15em; }
-.finance-page-header h1 { margin: 5px 0 5px; color: var(--finance-ink); font: 750 clamp(27px, 2.1vw, 34px)/1.1 var(--display-font); letter-spacing: -.045em; }
-.finance-page-header p { margin: 0; color: var(--finance-muted); font-size: 12px; line-height: 1.5; }
 .finance-refresh { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; flex: none; padding: 0 12px; border: 1px solid var(--finance-line); border-radius: 5px; background: var(--finance-white); color: var(--finance-teal-dark); font-size: 11px; font-weight: 700; }
 .finance-refresh:hover:not(:disabled) { border-color: var(--finance-teal); background: var(--finance-teal-soft); }
 .finance-refresh .is-spinning { animation: finance-spin .85s linear infinite; }
 @keyframes finance-spin { to { transform: rotate(360deg); } }
 
 
-.finance-filters { margin-top: 21px; overflow: visible; border: 1px solid var(--finance-line); border-radius: 6px; background: var(--finance-white); box-shadow: 0 3px 12px var(--finance-shadow); }
+.finance-filters { overflow: visible; border: 1px solid var(--finance-line); border-radius: 6px; background: var(--finance-white); box-shadow: 0 3px 12px var(--finance-shadow); }
 .finance-filters form { padding: 14px 20px; }
 .finance-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; color: var(--finance-ink); font-size: 10px; font-weight: 700; }
 .finance-field > span:first-child { white-space: nowrap; }
@@ -265,8 +261,6 @@
   .finance-mobile-payment__open { color: var(--finance-teal-dark); font-size: 11px !important; }
 }
 @media (max-width: 560px) {
-  .finance-page-header { align-items: flex-start; }
-  .finance-page-header p { max-width: 270px; }
   .finance-refresh { width: 36px; padding: 0; font-size: 0; }
   .finance-refresh svg { flex: none; }
   .finance-ledger__hint { display: none; }
