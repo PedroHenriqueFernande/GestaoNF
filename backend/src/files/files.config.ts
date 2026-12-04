@@ -6,10 +6,16 @@ export const EXTENSIONS: Record<FileMime, string> = { 'image/jpeg': 'jpg', 'imag
 export const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 export const PDF_MAX_BYTES = 25 * 1024 * 1024;
 export const UPLOAD_TTL_SECONDS = 600;
+export const R2_PUT_TIMEOUT_MS = 30_000;
 export const DOWNLOAD_TTL_SECONDS = 120;
 export const CLEANUP_GRACE_MS = 60_000;
 export const MAX_PENDING_UPLOADS = 20;
 export const MAX_IMAGE_PIXELS = 40_000_000;
+export const MAX_SALE_ATTACHMENTS = 10;
+
+/** Reserva a cópia temporária e o limite do objeto final após validação. */
+export const reservationBytes = (mime: FileMime, sizeBytes: number) =>
+  sizeBytes + (mime === 'application/pdf' ? sizeBytes : IMAGE_MAX_BYTES);
 
 const configSchema = z.object({
   accountId: z.string().regex(/^[a-f0-9]{32}$/i),

@@ -71,6 +71,8 @@ Todos exigem sessão/Bearer e `X-Company-Id`. POST por sessão exige Origin perm
 
 Criação/edição da venda aceita `attachmentIds`. Ausente preserva; `[]` remove todos. `GET /sales/:id` inclui `attachments`. Rascunho/confirmada preservam códigos e financeiro existentes; cancelamento preserva anexos. Upload sem venda expira em 24 horas.
 
+O Nero guarda fotos e PDFs recebidos com `FilesService.storeReceivedFile`. O servidor verifica o conteúdo e usa a mesma cota por empresa do navegador. Para anexar após confirmação, `SalesService.attachFilesInTx` aplica a autorização e a trava fiscal, chama `FilesService.attachToSaleInTx` para acrescentar os arquivos ao pedido e incrementa a versão da venda. O limite de 10 anexos vale para o total do pedido.
+
 Arquitetura e decisões: [ARCHITECTURE.md](./ARCHITECTURE.md). Referência de credenciais: [Cloudflare R2 S3](https://developers.cloudflare.com/r2/get-started/s3/).
 
 ## Verificação da entrega

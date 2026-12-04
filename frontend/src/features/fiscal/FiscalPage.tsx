@@ -5,6 +5,7 @@ import { AlertCircle, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
 import { canOpenScreen, PERMISSION_DENIED_MESSAGE } from '@gestaonf/permissions';
 import { api, type FiscalSeries, type TaxProfile, type TaxRevisionInput, type User } from '../../api/client';
 import { WorkspaceLayout } from '../../components/WorkspaceLayout';
+import { openListItem } from '../../utils/open-list-item';
 import { usePermissions } from '../permissions/usePermissions';
 import { SeriesEditDialog } from './SeriesEditDialog';
 import './fiscal.css';
@@ -174,11 +175,11 @@ export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' 
           </form>
         </section>}
         <section className="fiscal-card"><div className="fiscal-card__head"><h2>Regras cadastradas</h2><button type="button" onClick={() => rules.refetch()} aria-label="Atualizar regras"><RefreshCw size={16} /></button></div>
-          {rules.isPending ? <p>Carregando regras...</p> : rules.isError ? <p role="alert">Não foi possível carregar as regras.</p> : !rules.data?.length ? <p>Nenhuma regra tributária cadastrada.</p> : <div className="fiscal-list">{rules.data.map(row => <article className="fiscal-row" key={row.id}>
+          {rules.isPending ? <p>Carregando regras...</p> : rules.isError ? <p role="alert">Não foi possível carregar as regras.</p> : !rules.data?.length ? <p>Nenhuma regra tributária cadastrada.</p> : <div className="fiscal-list">{rules.data.map(row => <article className="fiscal-row list-item-open" key={row.id} onClick={openListItem}>
             <div><strong>{row.name}</strong><span>{row.scope === 'COMPANY' ? 'Empresa inteira' : row.scope === 'SERVICE' ? 'Serviço específico' : `Serviço no município ${row.municipalityIbgeCode}`} · {row.isDefault ? 'Padrão' : 'Manual'} · {row.status === 'ACTIVE' ? 'Ativa' : 'Inativa'}</span>
               <small>Revisão {row.revisions[0]?.revision ?? '-'} · Vigente desde {row.revisions[0]?.effectiveFrom ?? '-'}</small>
               <div className="fiscal-rate-tags">{rateFields.flatMap(([key, label]) => row.revisions[0]?.[key] === null || row.revisions[0]?.[key] === undefined ? [] : [<span key={key}>{label} {row.revisions[0][key]}%</span>])}</div></div>
-            {canManage && <div className="fiscal-row__actions"><button type="button" disabled={busy} onClick={() => editRule(row)}>Nova revisão</button>
+            {canManage && <div className="fiscal-row__actions"><button type="button" disabled={busy} data-row-open onClick={() => editRule(row)}>Nova revisão</button>
               {row.status === 'ACTIVE' && !row.isDefault && <button type="button" disabled={busy} onClick={() => void run(() => api.updateTaxProfile(companyId, row.id, { expectedVersion: row.version, isDefault: true }), 'Regra padrão atualizada.')}>Tornar padrão</button>}
               <button type="button" disabled={busy} onClick={() => void run(() => api.updateTaxProfile(companyId, row.id, { expectedVersion: row.version, status: row.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' }), 'Situação da regra atualizada.')}>{row.status === 'ACTIVE' ? 'Inativar' : 'Ativar'}</button></div>}
           </article>)}</div>}

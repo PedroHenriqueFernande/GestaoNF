@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_SALE_ATTACHMENTS } from '../files/files.config.js';
 
 const date = z.iso.date();
 const money = z.string().regex(/^(?:0|[1-9]\d{0,12})\.\d{2}$/, 'Use valor com duas casas decimais');
@@ -32,7 +33,7 @@ const saleFields = {
   soldOn: date.nullable().optional(),
   workOrderNumber: optionalText(40),
   notes: optionalText(2000),
-  attachmentIds: z.array(z.uuid()).max(10).refine(ids => new Set(ids).size === ids.length, 'Anexos repetidos').optional(),
+  attachmentIds: z.array(z.uuid()).max(MAX_SALE_ATTACHMENTS).refine(ids => new Set(ids).size === ids.length, 'Anexos repetidos').optional(),
   items: z.array(item).max(100).default([]),
   installments: z.array(installment).max(100).default([]),
 };

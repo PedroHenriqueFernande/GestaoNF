@@ -68,6 +68,11 @@ const TYPES: Record<string, Definition> = {
 };
 const NAMES = Object.keys(TYPES) as [string, ...string[]];
 const schema = z.object({ tipo: z.enum(NAMES), periodo: z.enum(PERIOD_VALUES), inicio: z.string().nullable(), fim: z.string().nullable(), busca: optionalSearch(200) }).strict();
+const parameters = {
+  type: 'object',
+  properties: { tipo: { type: 'string', enum: NAMES }, ...periodProperties, busca: { type: ['string', 'null'] } },
+  required: ['tipo', 'periodo', 'inicio', 'fim', 'busca'], additionalProperties: false,
+};
 
 /** Só os campos permitidos da linha, com os nomes em português e os códigos internos traduzidos. */
 function project(definition: Definition, row: Record<string, unknown>) {
@@ -96,11 +101,7 @@ export function createReportTool(reports: ReportsReadService): ReadTool {
   return {
     kind: 'READ', name: 'relatorio', permission: 'reports.access',
     description: 'Lê um dos relatórios do GestãoNF: servicos_fechados, recebimentos, entradas_de_leads, clientes, catalogo_de_servicos, reunioes, taxa_de_desqualificacao, taxa_de_perda. Os dois catálogos aceitam SEM_PERIODO; os demais exigem período. Respeita o que o usuário pode ver no CRM.',
-    parameters: {
-      type: 'object',
-      properties: { tipo: { type: 'string', enum: NAMES }, ...periodProperties, busca: { type: ['string', 'null'] } },
-      required: ['tipo', 'periodo', 'inicio', 'fim', 'busca'], additionalProperties: false,
-    },
+    parameters,
     async run(ctx, raw) {
       const args = parseToolArgs(schema, raw);
       const definition = TYPES[args.tipo];
@@ -121,3 +122,6 @@ export function createReportTool(reports: ReportsReadService): ReadTool {
     },
   };
 }
+
+/** Fonte única dos tipos e argumentos da consulta de relatórios e da exportação em PDF pelo Nero. */
+export { TYPES as REPORT_TOOLS, schema as reportToolSchema, parameters as reportToolParameters };

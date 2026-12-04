@@ -1,14 +1,14 @@
 // backend/src/assistant/actions/action.service.ts
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { assistantActions, neroConversations, type NeroProposedOperation } from '@gestaonf/database/schema';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { DatabaseService } from '../../database/database.module.js';
 import type { DbExecutor } from '../db-types.js';
 import type { ExecutionContext } from '../execution-context.js';
 import { ToolRegistry } from '../tools/registry.js';
-import type { OperationResult } from '../tools/types.js';
+import type { OperationLog, OperationResult } from '../tools/types.js';
 import { VERSION_CONFLICT_MESSAGE } from '../tools/write-support.js';
 import { buildSummary } from './action-summary.js';
 import { translateError, type FailureCause } from './error-translator.js';
@@ -56,12 +56,15 @@ type OperationVersion = { entityId: string; updatedAt: string } | null;
 
 @Injectable()
 export class ActionService {
+  private readonly logger = new Logger(ActionService.name);
+
   constructor(
     @Inject(DatabaseService) private readonly database: DatabaseService,
     @Inject(ToolRegistry) private readonly registry: ToolRegistry,
   ) {}
 
-  private async runOperations(tx: DbExecutor, ctx: ExecutionContext, operations: ProposedOperation[], actionId: string, dryRun: boolean, versions?: OperationVersion[]) {
+  private async runOperations(tx: DbExecutor, ctx: ExecutionContext, operations: ProposedOperation[], actionId: string, dryRun: boolean,
+    versions?: OperationVersion[], confirmationKeys?: unknown[]) {
     const results: OperationResult[] = [];
     const touched = new Set<string>();
     for (const [index, operation] of operations.entries()) {
@@ -79,6 +82,9 @@ export class ActionService {
           expectedVersion = version.updatedAt;
         }
         const result = await handler.execute(tx, ctx, args, { idempotencyKey: operationKey(actionId, index), dryRun, expectedVersion });
+        if (!dryRun && (result.confirmationKey ?? null) !== (confirmationKeys?.[index] ?? null)) {
+          throw new ConflictException('O resultado desta operação mudou desde o resumo. Peça uma nova proposta para conferir antes de confirmar.');
+        }
         results.push({ ...result, versionKey: key ?? result.versionKey });
         const touchedKey = key ?? result.versionKey ?? result.entityId;
         if (handler.versionScope && touchedKey) touched.add(`${handler.versionScope}:${touchedKey}`);
@@ -108,6 +114,7 @@ export class ActionService {
     if (summary.length > 1024) {
       return { ok: false, cause: { kind: 'VALIDATION', operationIndex: null, operation: null, message: 'O resumo ficou grande demais para uma confirmação. Divida em partes menores.', fields: [] } };
     }
+    const operationConfirmationKeys = dryResults.map((result) => result.confirmationKey ?? null);
     const now = new Date();
     const actionId = await this.database.db.transaction(async (tx) => {
       // Serializa propostas concorrentes da mesma conversa (o índice único parcial é a garantia final).
@@ -118,7 +125,11 @@ export class ActionService {
         assistantRunId: ctx.runId, companyId: ctx.companyId, userId: ctx.userId, conversationId: ctx.conversationId,
         toolName: 'propor_operacoes', riskLevel: 'WRITE', status: 'AWAITING_CONFIRMATION',
         // Metadados calculados pelo servidor, separados dos argumentos controlados pelo modelo.
-        arguments: { operations, operationVersions: dryResults.map((result): OperationVersion => (result.versionKey ?? result.entityId) && result.version ? { entityId: (result.versionKey ?? result.entityId)!, updatedAt: result.version } : null) }, operations, summaryText: summary,
+        arguments: {
+          operations,
+          operationVersions: dryResults.map((result): OperationVersion => (result.versionKey ?? result.entityId) && result.version ? { entityId: (result.versionKey ?? result.entityId)!, updatedAt: result.version } : null),
+          ...(operationConfirmationKeys.some((key) => key !== null) ? { operationConfirmationKeys } : {}),
+        }, operations, summaryText: summary,
         summaryHash: createHash('sha256').update(JSON.stringify(operations)).digest('hex'),
         confirmationExpiresAt: new Date(now.getTime() + ttlMinutes() * 60_000),
       }).returning({ id: assistantActions.id });
@@ -169,35 +180,47 @@ export class ActionService {
   async confirm(actionId: string, ctx: ExecutionContext): Promise<ConfirmResult> {
     if (!isUuid(actionId)) return { status: 'NOT_PENDING', current: 'NOT_FOUND' };
     try {
-      return await this.database.db.transaction(async (tx): Promise<ConfirmResult> => {
+      const { result, logs } = await this.database.db.transaction(async (tx): Promise<{ result: ConfirmResult; logs: OperationLog[] }> => {
         const [action] = await tx.select().from(assistantActions)
           .where(and(eq(assistantActions.id, actionId), eq(assistantActions.conversationId, ctx.conversationId), eq(assistantActions.userId, ctx.userId), eq(assistantActions.companyId, ctx.companyId)))
           .limit(1).for('update');
-        if (!action) return { status: 'NOT_PENDING', current: 'NOT_FOUND' };
-        if (action.status === 'EXECUTED') return { status: 'ALREADY_EXECUTED', labels: ((action.result as { labels?: string[] } | null)?.labels) ?? [] };
-        if (action.status !== 'AWAITING_CONFIRMATION') return { status: 'NOT_PENDING', current: action.status };
+        if (!action) return { result: { status: 'NOT_PENDING', current: 'NOT_FOUND' }, logs: [] };
+        if (action.status === 'EXECUTED') return { result: { status: 'ALREADY_EXECUTED', labels: ((action.result as { labels?: string[] } | null)?.labels) ?? [] }, logs: [] };
+        if (action.status !== 'AWAITING_CONFIRMATION') return { result: { status: 'NOT_PENDING', current: action.status }, logs: [] };
         if (!action.confirmationExpiresAt || action.confirmationExpiresAt <= new Date()) {
           await tx.update(assistantActions).set({ status: 'EXPIRED', updatedAt: new Date() }).where(eq(assistantActions.id, action.id));
-          return { status: 'NOT_PENDING', current: 'EXPIRED' };
+          return { result: { status: 'NOT_PENDING', current: 'EXPIRED' }, logs: [] };
         }
         const storedVersions = action.arguments.operationVersions;
-        const results = await this.runOperations(tx, ctx, action.operations ?? [], action.id, false, Array.isArray(storedVersions) ? storedVersions as OperationVersion[] : undefined);
+        const storedKeys = action.arguments.operationConfirmationKeys;
+        const results = await this.runOperations(tx, ctx, action.operations ?? [], action.id, false,
+          Array.isArray(storedVersions) ? storedVersions as OperationVersion[] : undefined,
+          Array.isArray(storedKeys) ? storedKeys : undefined);
         const labels = results.map((result) => result.label);
         const now = new Date();
         await tx.update(assistantActions).set({ status: 'EXECUTED', confirmedAt: now, executedAt: now, result: { labels, entityIds: results.map((result) => result.entityId) }, updatedAt: now })
           .where(eq(assistantActions.id, action.id));
-        return { status: 'EXECUTED', labels };
+        return { result: { status: 'EXECUTED', labels }, logs: results.flatMap((entry) => entry.logs ?? []) };
       });
+      for (const log of logs) {
+        try {
+          this.logger.log({ ...log, actionId });
+        } catch {
+          // A gravação já foi confirmada e a trilha durável está na ação e no domínio.
+        }
+      }
+      return result;
     } catch (error) {
       const cause = failureOf(error);
       // As gravações abaixo são best-effort: com o banco fora, o resultado ainda precisa ser devolvido.
       try {
         if (cause.kind === 'UNEXPECTED') {
           const original = error instanceof OperationError ? error.original : error;
-          await this.database.db.update(assistantActions).set({ lastError: original instanceof Error ? original.message : String(original), updatedAt: new Date() }).where(eq(assistantActions.id, actionId));
+          await this.database.db.update(assistantActions).set({ lastError: original instanceof Error ? original.message : String(original), updatedAt: new Date() })
+            .where(and(eq(assistantActions.id, actionId), isNull(assistantActions.redactedAt)));
         } else {
           await this.database.db.update(assistantActions).set({ status: 'FAILED', failure: cause, updatedAt: new Date() })
-            .where(and(eq(assistantActions.id, actionId), eq(assistantActions.status, 'AWAITING_CONFIRMATION')));
+            .where(and(eq(assistantActions.id, actionId), eq(assistantActions.status, 'AWAITING_CONFIRMATION'), isNull(assistantActions.redactedAt)));
         }
       } catch { /* o erro original já está em cause */ }
       return { status: cause.kind === 'UNEXPECTED' ? 'RETRYABLE' : 'FAILED', cause };

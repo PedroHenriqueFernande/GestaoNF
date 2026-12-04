@@ -1,18 +1,34 @@
 import { companyAvailable } from '../accounts/account-policy.js';
 import { BadRequestException, ConflictException, ForbiddenException, GoneException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { companies, companyUsers, storedFiles, users } from '@gestaonf/database/schema';
-import { and, count, desc, eq, ilike, inArray, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, gt, ilike, inArray, isNull, like, lt, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { DatabaseService } from '../database/database.module.js';
-import { CLEANUP_GRACE_MS, DOWNLOAD_TTL_SECONDS, FILE_TYPES, IMAGE_MAX_BYTES, MAX_PENDING_UPLOADS, PDF_MAX_BYTES, UPLOAD_TTL_SECONDS, EXTENSIONS, safeFileName, type FileMime } from './files.config.js';
+import { CLEANUP_GRACE_MS, DOWNLOAD_TTL_SECONDS, EXTENSIONS, FILE_TYPES, IMAGE_MAX_BYTES, MAX_PENDING_UPLOADS, MAX_SALE_ATTACHMENTS, PDF_MAX_BYTES, R2_PUT_TIMEOUT_MS, UPLOAD_TTL_SECONDS, reservationBytes, safeFileName, type FileMime } from './files.config.js';
 import { validateFileContent } from './file-content.js';
 import { InvalidStoredContent, ObjectNotUploaded, R2StorageService } from './r2-storage.service.js';
 import type { BeginUpload, FileListQuery } from './files.schemas.js';
 
 export type FileContext = { companyId: string; userId: string };
+export type ReceivedFileRejection = 'INVALID' | 'QUOTA' | 'STORAGE_DISABLED' | 'FAILED';
+
+export class FileRejected extends Error {
+  constructor(readonly code: ReceivedFileRejection) {
+    super(code);
+    this.name = 'FileRejected';
+  }
+}
+
 type Tx = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
 type FileDb = DatabaseService['db'] | Tx;
 type StoredFile = typeof storedFiles.$inferSelect;
+type ReceivedPutClaim = { file: StoredFile; lease: { token: string; deadline: number } | null };
+
+const PUT_RESULT_POLL_MS = 200;
+const PUT_LEASE_MS = R2_PUT_TIMEOUT_MS + CLEANUP_GRACE_MS;
+const databaseNow = sql`clock_timestamp()`;
+const putLeaseAvailable = or(isNull(storedFiles.putLeaseUntil), lte(storedFiles.putLeaseUntil, databaseNow));
 
 export function publicFile(row: StoredFile) {
   return { id: row.id, companyId: row.companyId, saleId: row.saleId, fileName: row.fileName, mimeType: row.mimeType, sizeBytes: row.sizeBytes ?? row.expectedBytes,
@@ -23,6 +39,34 @@ export function publicFile(row: StoredFile) {
 export class FilesService {
   private readonly logger = new Logger(FilesService.name);
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(R2StorageService) private readonly storage: R2StorageService) {}
+
+  get storageEnabled() { return this.storage.enabled; }
+
+  private async lockQuotaInTx(tx: Tx, companyId: string) {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`files:quota:${companyId}`}, 0))`);
+  }
+
+  /** Soma os objetos finais, as reservas pendentes e o staging sob o lock de cota. */
+  private async quotaFits(tx: Tx, companyId: string, reserved: number) {
+    const [usage] = await tx.select({ bytes: sql<number>`
+      coalesce(sum(case
+        when ${storedFiles.objectDeletedAt} is null and ${storedFiles.sizeBytes} is not null then ${storedFiles.sizeBytes}
+        when ${storedFiles.status} = 'PENDING' and ${storedFiles.mimeType} <> 'application/pdf' then ${IMAGE_MAX_BYTES}
+        when ${storedFiles.status} = 'PENDING' then ${storedFiles.expectedBytes}
+        else 0
+      end), 0)
+      + coalesce(sum(case when ${storedFiles.stagingCleanedAt} is null then ${storedFiles.expectedBytes} else 0 end), 0)
+    ` }).from(storedFiles).where(eq(storedFiles.companyId, companyId));
+    return Number(usage.bytes) + reserved <= this.storage.config!.companyQuotaBytes;
+  }
+
+  private async previousUpload(tx: Tx, ctx: FileContext, requestKey: string, requestHash: string) {
+    const [previous] = await tx.select().from(storedFiles).where(and(
+      eq(storedFiles.companyId, ctx.companyId), eq(storedFiles.createdByUserId, ctx.userId), eq(storedFiles.requestKey, requestKey),
+    )).limit(1);
+    if (previous && previous.requestHash !== requestHash) throw new ConflictException('Chave de upload já utilizada com outro arquivo');
+    return previous;
+  }
 
   private async access(ctx: FileContext, db: FileDb = this.database.db) {
     const [member] = await db.select({ userId: companyUsers.userId }).from(companyUsers)
@@ -44,23 +88,25 @@ export class FilesService {
   }
   async capabilities(ctx: FileContext) {
     await this.access(ctx);
-    return { enabled: this.storage.enabled, mimeTypes: FILE_TYPES, imageMaxBytes: IMAGE_MAX_BYTES, pdfMaxBytes: PDF_MAX_BYTES, maxAttachments: 10, uploadTtlSeconds: UPLOAD_TTL_SECONDS };
+    return { enabled: this.storage.enabled, mimeTypes: FILE_TYPES, imageMaxBytes: IMAGE_MAX_BYTES, pdfMaxBytes: PDF_MAX_BYTES, maxAttachments: MAX_SALE_ATTACHMENTS, uploadTtlSeconds: UPLOAD_TTL_SECONDS };
   }
   async begin(ctx: FileContext, input: BeginUpload, key: string) {
     await this.access(ctx); this.storage.requireClient();
     const hash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
     const record = await this.database.db.transaction(async tx => {
-      // Serialize reservations by company to keep concurrent uploads inside quota.
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`files:quota:${ctx.companyId}`}, 0))`);
+      await this.lockQuotaInTx(tx, ctx.companyId);
       await this.access(ctx, tx);
-      const [previous] = await tx.select().from(storedFiles).where(and(eq(storedFiles.companyId, ctx.companyId), eq(storedFiles.createdByUserId, ctx.userId), eq(storedFiles.requestKey, key))).limit(1);
-      if (previous) { if (previous.requestHash !== hash) throw new ConflictException('Chave de upload já utilizada com outro arquivo'); return previous; }
-      const [usage] = await tx.select({ bytes: sql<number>`coalesce(sum(case when ${storedFiles.objectDeletedAt} is null and ${storedFiles.sizeBytes} is not null then ${storedFiles.sizeBytes} when ${storedFiles.status} = 'PENDING' and ${storedFiles.mimeType} <> 'application/pdf' then ${IMAGE_MAX_BYTES} when ${storedFiles.status} = 'PENDING' then ${storedFiles.expectedBytes} else 0 end), 0) + coalesce(sum(case when ${storedFiles.stagingCleanedAt} is null then ${storedFiles.expectedBytes} else 0 end), 0)`,
-        pending: sql<number>`count(*) filter (where ${storedFiles.createdByUserId} = ${ctx.userId} and ${storedFiles.stagingCleanedAt} is null)` }).from(storedFiles).where(eq(storedFiles.companyId, ctx.companyId));
-      if (Number(usage.pending) >= MAX_PENDING_UPLOADS) throw new ConflictException('Limite de uploads recentes atingido. Aguarde alguns minutos.');
-      // Reserve up to the image cap to accommodate normalization; PDFs keep their original size.
-      const reserved = input.sizeBytes + (input.mimeType === 'application/pdf' ? input.sizeBytes : IMAGE_MAX_BYTES);
-      if (Number(usage.bytes) + reserved > this.storage.config!.companyQuotaBytes) throw new BadRequestException('Limite de armazenamento da empresa atingido');
+      const previous = await this.previousUpload(tx, ctx, key, hash);
+      if (previous) return previous;
+      const [pending] = await tx.select({ count: count() }).from(storedFiles)
+        .where(and(
+          eq(storedFiles.companyId, ctx.companyId), eq(storedFiles.createdByUserId, ctx.userId),
+          isNull(storedFiles.stagingCleanedAt), like(storedFiles.stagingKey, 'uploads/%'),
+        ));
+      if (pending.count >= MAX_PENDING_UPLOADS) throw new ConflictException('Limite de uploads recentes atingido. Aguarde alguns minutos.');
+      if (!(await this.quotaFits(tx, ctx.companyId, reservationBytes(input.mimeType, input.sizeBytes)))) {
+        throw new BadRequestException('Limite de armazenamento da empresa atingido');
+      }
       const id = randomUUID(), now = new Date();
       const [row] = await tx.insert(storedFiles).values({ id, companyId: ctx.companyId, createdByUserId: ctx.userId, requestKey: key, requestHash: hash,
         fileName: safeFileName(input.fileName, input.mimeType), mimeType: input.mimeType, expectedBytes: input.sizeBytes, bucket: this.storage.config!.bucket,
@@ -76,6 +122,100 @@ export class FilesService {
       return { file: publicFile(record), upload: { url, method: 'PUT' as const, headers: { 'Content-Type': record.mimeType, 'Cache-Control': 'private, no-store' }, expiresAt: record.expiresAt } };
     } catch (error) { this.unavailable('sign_upload', error); }
   }
+
+  /** Disputa a reserva durável antes do PUT. Repetições observam o resultado sem segurar transação ou lock. */
+  private async acquireReceivedPut(record: StoredFile): Promise<ReceivedPutClaim> {
+    const token = randomUUID();
+    const waitUntil = Date.now() + R2_PUT_TIMEOUT_MS;
+    let current: StoredFile | undefined = record;
+    while (current) {
+      if (current.status === 'READY') return { file: current, lease: null };
+      const now = Date.now();
+      if (current.status !== 'PENDING' || now >= waitUntil) break;
+
+      if (!current.putLeaseUntil || current.putLeaseUntil.getTime() <= now) {
+        if (current.expiresAt.getTime() <= now) break;
+        const [claimed] = await this.database.db.update(storedFiles).set({
+          putLeaseToken: token, putLeaseUntil: sql`${databaseNow} + ${PUT_LEASE_MS} * interval '1 millisecond'`, updatedAt: databaseNow,
+        }).where(and(
+          eq(storedFiles.id, record.id), eq(storedFiles.status, 'PENDING'),
+          gt(storedFiles.expiresAt, databaseNow), putLeaseAvailable,
+        )).returning();
+        if (claimed?.putLeaseUntil) {
+          return { file: claimed, lease: { token, deadline: claimed.putLeaseUntil.getTime() - CLEANUP_GRACE_MS } };
+        }
+      }
+
+      current = await this.database.db.query.storedFiles.findFirst({ where: eq(storedFiles.id, record.id) });
+      const remaining = waitUntil - Date.now();
+      if (current?.status === 'PENDING' && remaining > 0) {
+        await delay(Math.min(PUT_RESULT_POLL_MS, remaining));
+      }
+    }
+    throw new FileRejected('FAILED');
+  }
+
+  /** Reserva no banco e grava os bytes validados fora da transação. A limpeza recolhe reservas pendentes. */
+  async storeReceivedFile(ctx: FileContext, input: { bytes: Buffer; mimeType: FileMime; fileName: string; requestKey: string }) {
+    await this.access(ctx);
+    const config = this.storage.config;
+    if (!config || !this.storage.enabled) throw new FileRejected('STORAGE_DISABLED');
+
+    let verified: Awaited<ReturnType<typeof validateFileContent>>;
+    try {
+      verified = await validateFileContent(input.bytes, input.mimeType);
+    } catch (error) {
+      if (error instanceof InvalidStoredContent) throw new FileRejected('INVALID');
+      throw error;
+    }
+    const requestHash = createHash('sha256').update(verified.body).digest('hex');
+    const record = await this.database.db.transaction(async (tx) => {
+      await this.lockQuotaInTx(tx, ctx.companyId);
+      await this.access(ctx, tx);
+      const previous = await this.previousUpload(tx, ctx, input.requestKey, requestHash);
+      if (previous) return previous;
+
+      const size = verified.body.length;
+      if (!(await this.quotaFits(tx, ctx.companyId, reservationBytes(input.mimeType, size)))) throw new FileRejected('QUOTA');
+      const id = randomUUID();
+      const now = Date.now();
+      const [row] = await tx.insert(storedFiles).values({
+        id, companyId: ctx.companyId, createdByUserId: ctx.userId, requestKey: input.requestKey, requestHash,
+        fileName: safeFileName(input.fileName, input.mimeType), mimeType: input.mimeType, expectedBytes: size, bucket: config.bucket,
+        // A chave de staging é um marcador. Nenhum objeto é escrito nela.
+        stagingKey: `nero/${ctx.companyId}/${id}/${randomUUID()}`,
+        objectKey: `files/${ctx.companyId}/${id}/original.${EXTENSIONS[input.mimeType]}`,
+        expiresAt: new Date(now + UPLOAD_TTL_SECONDS * 1000),
+        unattachedExpiresAt: new Date(now + 24 * 60 * 60 * 1000),
+      }).returning();
+      return row;
+    });
+    const { file, lease } = await this.acquireReceivedPut(record);
+    if (!lease) return publicFile(file);
+    const timeout = Math.min(R2_PUT_TIMEOUT_MS, lease.deadline - Date.now());
+    if (timeout <= 0) throw new FileRejected('FAILED');
+
+    try {
+      const signal = AbortSignal.timeout(timeout);
+      await this.storage.put(file.bucket, file.objectKey, verified.body, file.mimeType, file.fileName, signal);
+      signal.throwIfAborted();
+    } catch (error) {
+      this.logger.warn({ event: 'nero_file_store_failed', fileId: file.id, errorType: error instanceof Error ? error.name : 'Unknown' });
+      throw new FileRejected('FAILED');
+    }
+    const now = new Date();
+    const [saved] = await this.database.db.update(storedFiles).set({
+      status: 'READY', sizeBytes: verified.body.length, sha256: requestHash,
+      width: verified.width, height: verified.height, pageCount: verified.pageCount,
+      readyAt: now, stagingCleanedAt: now, updatedAt: now, putLeaseToken: null,
+    }).where(and(
+      eq(storedFiles.id, file.id), eq(storedFiles.status, 'PENDING'), eq(storedFiles.putLeaseToken, lease.token),
+      gt(storedFiles.putLeaseUntil, sql`${databaseNow} + ${CLEANUP_GRACE_MS} * interval '1 millisecond'`),
+    )).returning();
+    if (!saved) throw new FileRejected('FAILED');
+    return publicFile(saved);
+  }
+
   async complete(ctx: FileContext, id: string) {
     await this.file(ctx, id); this.storage.requireClient();
     let rejection: string | null = null;
@@ -150,6 +290,33 @@ export class FilesService {
     }
   }
 
+  /**
+   * Acrescenta anexos com a venda já travada pelo chamador.
+   * O lock da venda garante o limite e os locks em ordem de ID impedem que o mesmo arquivo vá para dois pedidos.
+   */
+  async attachToSaleInTx(tx: Tx, ctx: FileContext, saleId: string, fileIds: string[]) {
+    await this.access(ctx, tx);
+    const rows = await tx.select().from(storedFiles)
+      .where(and(eq(storedFiles.companyId, ctx.companyId), or(eq(storedFiles.saleId, saleId), inArray(storedFiles.id, fileIds))))
+      .orderBy(storedFiles.id).for('update');
+    const now = new Date();
+    for (const id of fileIds) {
+      const row = rows.find((file) => file.id === id);
+      if (!row || row.status !== 'READY') throw new BadRequestException('Arquivo indisponível para anexar');
+      if (row.saleId === saleId) throw new BadRequestException(`O arquivo ${row.fileName} já está anexado a este pedido`);
+      if (row.saleId) throw new BadRequestException(`O arquivo ${row.fileName} já está anexado a outro pedido`);
+      if (row.createdByUserId !== ctx.userId) throw new BadRequestException('Arquivo indisponível para anexar');
+      if (row.unattachedExpiresAt && row.unattachedExpiresAt <= now) throw new GoneException(`O arquivo ${row.fileName} venceu; mande de novo`);
+    }
+    const active = rows.filter((file) => file.saleId === saleId && file.status === 'READY').length;
+    if (active + fileIds.length > MAX_SALE_ATTACHMENTS) {
+      throw new BadRequestException(`O pedido pode ter até ${MAX_SALE_ATTACHMENTS} anexos; ele já tem ${active}`);
+    }
+    const updated = await tx.update(storedFiles).set({ saleId, unattachedExpiresAt: null, updatedAt: now })
+      .where(and(eq(storedFiles.companyId, ctx.companyId), inArray(storedFiles.id, fileIds))).returning();
+    return updated.map(publicFile);
+  }
+
   /** Desvincula os anexos e agenda a remoção dos objetos pelo worker. */
   async releaseSaleFilesInTx(tx: Tx, companyId: string, saleId: string) {
     const scope = and(eq(storedFiles.companyId, companyId), eq(storedFiles.saleId, saleId));
@@ -161,7 +328,11 @@ export class FilesService {
 
   async cleanup(limit = 30) {
     if (!this.storage.enabled) return { cleaned: 0, failed: 0 };
-    const due = or(and(isNull(storedFiles.stagingCleanedAt), lt(storedFiles.expiresAt, new Date(Date.now() - CLEANUP_GRACE_MS))), eq(storedFiles.status, 'DELETING'), and(eq(storedFiles.status, 'READY'), isNull(storedFiles.saleId), lt(storedFiles.unattachedExpiresAt, new Date())))!;
+    const due = and(putLeaseAvailable, or(
+      and(isNull(storedFiles.stagingCleanedAt), lt(storedFiles.expiresAt, new Date(Date.now() - CLEANUP_GRACE_MS))),
+      eq(storedFiles.status, 'DELETING'),
+      and(eq(storedFiles.status, 'READY'), isNull(storedFiles.saleId), lt(storedFiles.unattachedExpiresAt, new Date())),
+    ));
     const candidates = await this.database.db.select({ id: storedFiles.id }).from(storedFiles).where(due).orderBy(storedFiles.updatedAt).limit(limit);
     let cleaned = 0, failed = 0;
     for (const candidate of candidates) {

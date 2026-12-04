@@ -135,7 +135,7 @@ export function CrmPage({ user }: { user: User }) {
     selectAll: () => { if (formLink) clearFilters(); scope.selectAll(); },
     selectMany: (ids: string[]) => { if (formLink) clearFilters(); scope.selectMany(ids); },
   };
-  function chooseStatus(status: CrmStatus) {
+  function chooseStatus(status: CrmStatus | undefined) {
     const next = applied.status === status ? undefined : status;
     setDraft((current) => ({ ...current, status: next }));
     setApplied((current) => ({ ...current, status: next }));
@@ -164,7 +164,7 @@ export function CrmPage({ user }: { user: User }) {
       <h1 className="sr-only">Leads</h1>
 
       <section className="crm-cadence" aria-labelledby="crm-cadence-title">
-        <div className="crm-cadence__intro"><span>VISÃO DO FUNIL</span><h2 id="crm-cadence-title">Ritmo comercial</h2><p>Selecione uma etapa para examinar os cards.</p><div><strong>{list.data?.summary.total ?? '-'}</strong><span>negociações no filtro atual</span></div></div>
+        <div className="crm-cadence__intro"><span>VISÃO DO FUNIL</span><h2 id="crm-cadence-title"><button type="button" onClick={() => chooseStatus(undefined)} aria-label="Ritmo comercial: mostrar todos os status">Ritmo comercial</button></h2><p>Selecione uma etapa para examinar os cards.</p><div><strong>{list.data?.summary.total ?? '-'}</strong><span>negociações no filtro atual</span></div></div>
         <div className="crm-cadence__stages">{CRM_STATUSES.map((status, index) => <button key={status.value} type="button" className={`crm-stage crm-stage--${status.value.toLowerCase()}${applied.status === status.value ? ' is-active' : ''}`} onClick={() => chooseStatus(status.value)} aria-pressed={applied.status === status.value}><span>{String(index + 1).padStart(2, '0')}</span><strong>{statusCounts[index].data?.total ?? '-'}</strong><small>{status.short}</small></button>)}</div>
       </section>
 

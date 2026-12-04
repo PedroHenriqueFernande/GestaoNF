@@ -1,13 +1,13 @@
 // backend/src/assistant/conversation.service.ts
 import { Inject, Injectable } from '@nestjs/common';
-import { neroConversations, neroMessages } from '@gestaonf/database/schema';
-import { and, asc, desc, eq, lt, ne } from 'drizzle-orm';
+import { neroConversations, neroMessages, whatsappInboxEvents } from '@gestaonf/database/schema';
+import { and, asc, desc, eq, gte, isNull, lt, ne, or } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.module.js';
 import type { DbExecutor } from './db-types.js';
 
 export type Conversation = typeof neroConversations.$inferSelect;
 export type ConversationRole = 'USER' | 'ASSISTANT' | 'TOOL';
-export type ConversationSource = 'TEXT' | 'AUDIO' | 'BUTTON' | 'SYSTEM';
+export type ConversationSource = 'TEXT' | 'AUDIO' | 'BUTTON' | 'SYSTEM' | 'MEDIA';
 export type CloseReason = 'IDLE' | 'NEW_TOPIC' | 'COMPANY_SWITCH' | 'LINK_REVOKED';
 export type HistoryItem = { role: ConversationRole; content: string; source: string; createdAt: Date };
 export type NewMessage = { role: ConversationRole; content: string; source?: ConversationSource; inboxEventId?: string | null; outboundMessageId?: string | null };
@@ -23,6 +23,11 @@ function positiveNumber(name: string, fallback: number) {
 
 const idleMs = () => positiveNumber('NERO_CONVERSATION_IDLE_MIN', 60) * 60_000;
 const historyLimit = () => positiveNumber('NERO_HISTORY_LIMIT', 30);
+const SELECTION_MEMORY = 'Empresa selecionada para esta conversa.';
+// A origem pode ser redigida depois do append, antes da próxima varredura das mensagens.
+const currentOrigin = () => or(isNull(neroMessages.inboxEventId), and(
+  isNull(whatsappInboxEvents.redactedAt), gte(whatsappInboxEvents.receivedAt, new Date(Date.now() - 30 * 86_400_000)),
+));
 
 @Injectable()
 export class ConversationService {
@@ -34,8 +39,8 @@ export class ConversationService {
     return open ?? null;
   }
 
-  async close(conversationId: string, reason: CloseReason, now = new Date()) {
-    await this.database.db.update(neroConversations).set({ status: 'CLOSED', closedAt: now, closedReason: reason, updatedAt: now })
+  async close(conversationId: string, reason: CloseReason, now = new Date(), executor: DbExecutor = this.database.db) {
+    await executor.update(neroConversations).set({ status: 'CLOSED', closedAt: now, closedReason: reason, updatedAt: now })
       .where(and(eq(neroConversations.id, conversationId), ne(neroConversations.status, 'CLOSED')));
   }
 
@@ -51,13 +56,15 @@ export class ConversationService {
   }
 
   /** Retoma a conversa aberta ou abre outra (expiração, empresa sem acesso). Uma empresa elegível dispensa a pergunta. */
-  async resumeOrOpen(link: LinkRef, eligible: CompanyRef[], now = new Date()) {
+  async resumeOrOpen(link: LinkRef, eligible: CompanyRef[], now = new Date(), selection: { eventId?: string; defer?: boolean } = {}) {
     const existing = await this.openOf(link.id);
     if (existing) {
       if (existing.lastActivityAt.getTime() < now.getTime() - idleMs()) await this.close(existing.id, 'IDLE', now);
       else if (existing.status === 'ACTIVE' && !eligible.some((item) => item.companyLinkId === existing.companyLinkId)) await this.close(existing.id, 'LINK_REVOKED', now);
       else if (existing.status === 'AWAITING_COMPANY' && eligible.length === 1) {
-        const selected = await this.selectCompany(existing.id, eligible[0]);
+        // O áudio ainda precisa ser transcrito para saber se esta entrada é escolha ou pedido.
+        if (selection.defer) return existing;
+        const selected = await this.selectCompany(existing.id, eligible[0], selection.eventId);
         return selected ?? existing;
       } else return existing;
     }
@@ -72,15 +79,28 @@ export class ConversationService {
     return previous?.reason === 'COMPANY_SWITCH';
   }
 
-  async selectCompany(conversationId: string, company: CompanyRef) {
-    const [selected] = await this.database.db.update(neroConversations)
-      .set({ status: 'ACTIVE', companyId: company.companyId, companyLinkId: company.companyLinkId, lastActivityAt: new Date(), updatedAt: new Date() })
-      .where(and(eq(neroConversations.id, conversationId), eq(neroConversations.status, 'AWAITING_COMPANY'))).returning();
-    return selected ?? null;
+  async selectCompany(conversationId: string, company: CompanyRef, selectionEventId?: string) {
+    return this.database.db.transaction(async (tx) => {
+      const [selected] = await tx.update(neroConversations)
+        .set({ status: 'ACTIVE', companyId: company.companyId, companyLinkId: company.companyLinkId, lastActivityAt: new Date(), updatedAt: new Date() })
+        .where(and(eq(neroConversations.id, conversationId), eq(neroConversations.status, 'AWAITING_COMPANY'))).returning();
+      if (selected && selectionEventId) await this.append(conversationId, [{ role: 'TOOL', source: 'SYSTEM',
+        content: SELECTION_MEMORY, inboxEventId: selectionEventId }], tx);
+      return selected ?? null;
+    });
   }
 
-  async touch(conversationId: string, now = new Date()) {
-    await this.database.db.update(neroConversations).set({ lastActivityAt: now, updatedAt: now }).where(eq(neroConversations.id, conversationId));
+  /** Identifica a entrada que realizou a seleção durável; outros cliques antigos não retomam o pedido. */
+  async selectedByEvent(conversationId: string, eventId: string) {
+    const [found] = await this.database.db.select({ id: neroMessages.id }).from(neroMessages).where(and(
+      eq(neroMessages.conversationId, conversationId), eq(neroMessages.inboxEventId, eventId),
+      eq(neroMessages.role, 'TOOL'), eq(neroMessages.source, 'SYSTEM'), eq(neroMessages.content, SELECTION_MEMORY),
+    )).limit(1);
+    return Boolean(found);
+  }
+
+  async touch(conversationId: string, now = new Date(), executor: DbExecutor = this.database.db) {
+    await executor.update(neroConversations).set({ lastActivityAt: now, updatedAt: now }).where(eq(neroConversations.id, conversationId));
   }
 
   /** Grava falas em ordem: a ordem real vem de `seq` (identidade do banco), não do relógio. */
@@ -94,16 +114,21 @@ export class ConversationService {
 
   async history(conversationId: string): Promise<HistoryItem[]> {
     const rows = await this.database.db.select({ role: neroMessages.role, content: neroMessages.content, source: neroMessages.source, createdAt: neroMessages.createdAt })
-      .from(neroMessages).where(eq(neroMessages.conversationId, conversationId))
+      .from(neroMessages).leftJoin(whatsappInboxEvents, eq(whatsappInboxEvents.id, neroMessages.inboxEventId))
+      .where(and(eq(neroMessages.conversationId, conversationId), currentOrigin()))
       .orderBy(desc(neroMessages.seq)).limit(historyLimit());
     return rows.reverse().map((row) => ({ ...row, role: row.role as ConversationRole }));
   }
 
   /** Mensagens do usuário após a última resposta do Nero (o pedido em aberto). */
   async trailingUserMessages(conversationId: string) {
-    const rows = await this.database.db.select().from(neroMessages).where(eq(neroMessages.conversationId, conversationId)).orderBy(asc(neroMessages.seq));
+    const messages = await this.database.db.select({ message: neroMessages }).from(neroMessages)
+      .leftJoin(whatsappInboxEvents, eq(whatsappInboxEvents.id, neroMessages.inboxEventId))
+      .where(and(eq(neroMessages.conversationId, conversationId), currentOrigin())).orderBy(asc(neroMessages.seq));
+    const rows = messages.map(({ message }) => message);
     const lastAssistant = rows.map((row) => row.role).lastIndexOf('ASSISTANT');
-    return rows.slice(lastAssistant + 1).filter((row) => row.role === 'USER');
+    // O arquivo pertence à empresa em que foi recebido.
+    return rows.slice(lastAssistant + 1).filter((row) => row.role === 'USER' && row.source !== 'MEDIA');
   }
 
   /** Retenção: apaga o conteúdo das conversas mais antigo que o prazo. */

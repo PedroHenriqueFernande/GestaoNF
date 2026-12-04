@@ -153,3 +153,8 @@
 @media(max-width:480px){.service-form__name-row{grid-template-columns:minmax(0,1fr)}}
 /* Texto só para leitores de tela (ex.: h1 das páginas sem título visível). */
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+
+/* Linhas e cards que abrem a mesma acao do botao de edicao. */
+.list-item-open:has([data-row-open]:not(:disabled)){cursor:pointer}
+.mobile-customer.list-item-open:has([data-row-open]:not(:disabled)):hover{background:var(--primary-light)}
+.fiscal-row.list-item-open:has([data-row-open]:not(:disabled)):hover{border-color:#9cbdcb;background:#f3f9fb}

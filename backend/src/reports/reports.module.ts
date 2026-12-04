@@ -5,5 +5,5 @@ import { ReportsController } from './reports.controller.js';
 import { ReportsReadService } from './reports-read.service.js';
 import { ReportsCsvService } from './reports-csv.service.js';
 import { ReportsPdfService } from './reports-pdf.service.js';
-@Module({imports:[AuthModule,CrmModule],controllers:[ReportsController],providers:[ReportsReadService,ReportsCsvService,ReportsPdfService],exports:[ReportsReadService]})
+@Module({imports:[AuthModule,CrmModule],controllers:[ReportsController],providers:[ReportsReadService,ReportsCsvService,ReportsPdfService],exports:[ReportsReadService,ReportsPdfService]})
 export class ReportsModule {}

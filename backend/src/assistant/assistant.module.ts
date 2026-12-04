@@ -2,9 +2,12 @@ import { Module } from '@nestjs/common';
 import { CustomersModule } from '../customers/customers.module.js';
 import { CustomersService } from '../customers/customers.service.js';
 import { DatabaseService } from '../database/database.module.js';
+import { FilesModule } from '../files/files.module.js';
+import { FinanceDatesService } from '../finance/finance-dates.service.js';
 import { FinanceModule } from '../finance/finance.module.js';
 import { FinanceReadService } from '../finance/finance-read.service.js';
 import { ReportsModule } from '../reports/reports.module.js';
+import { ReportsPdfService } from '../reports/reports-pdf.service.js';
 import { ReportsReadService } from '../reports/reports-read.service.js';
 import { SalesModule } from '../sales/sales.module.js';
 import { SalesPaymentsService } from '../sales/sales-payments.service.js';
@@ -17,25 +20,30 @@ import { AgentOrchestrator } from './agent-orchestrator.service.js';
 import { AudioTranscriptionService } from './audio/audio-transcription.service.js';
 import { NERO_TRANSCRIBER, OpenAITranscriber } from './audio/transcriber.js';
 import { ConversationService } from './conversation.service.js';
+import { NeroDocumentDelivery } from './documents/document-delivery.js';
+import { ReceivedMediaService } from './media/received-media.service.js';
 import { NERO_MODEL, OpenAINeroModel } from './model/nero-model.js';
+import { NeroRetentionService } from './nero-retention.service.js';
 import { NiloService } from './nilo.service.js';
 import { createToolRegistry } from './tools/index.js';
 import { ToolRegistry } from './tools/registry.js';
 
 @Module({
-  imports: [WhatsAppModule, CustomersModule, ServicesModule, SalesModule, FinanceModule, ReportsModule],
+  imports: [WhatsAppModule, CustomersModule, ServicesModule, SalesModule, FinanceModule, ReportsModule, FilesModule],
   providers: [
     {
       provide: ToolRegistry,
-      useFactory: (database: DatabaseService, customers: CustomersService, services: ServicesService, sales: SalesService, payments: SalesPaymentsService, finance: FinanceReadService, reports: ReportsReadService) =>
-        createToolRegistry(database, { customers, services, sales, payments, finance, reports }),
-      inject: [DatabaseService, CustomersService, ServicesService, SalesService, SalesPaymentsService, FinanceReadService, ReportsReadService],
+      useFactory: (database: DatabaseService, customers: CustomersService, services: ServicesService, sales: SalesService, payments: SalesPaymentsService, finance: FinanceReadService, reports: ReportsReadService, financeDates: FinanceDatesService, pdfs: ReportsPdfService, delivery: NeroDocumentDelivery, media: ReceivedMediaService) =>
+        createToolRegistry(database, { customers, services, sales, payments, finance, reports, financeDates, pdfs, delivery, media }),
+      inject: [DatabaseService, CustomersService, ServicesService, SalesService, SalesPaymentsService, FinanceReadService, ReportsReadService, FinanceDatesService, ReportsPdfService, NeroDocumentDelivery, ReceivedMediaService],
     },
     { provide: NERO_MODEL, useFactory: () => new OpenAINeroModel() },
     { provide: NERO_TRANSCRIBER, useFactory: () => new OpenAITranscriber() },
     AudioTranscriptionService,
-    ConversationService, ActionService, AgentOrchestrator, NiloService,
+    NeroDocumentDelivery,
+    ReceivedMediaService,
+    ConversationService, NeroRetentionService, ActionService, AgentOrchestrator, NiloService,
   ],
-  exports: [NiloService, ConversationService],
+  exports: [NiloService, ConversationService, NeroRetentionService],
 })
 export class AssistantModule {}

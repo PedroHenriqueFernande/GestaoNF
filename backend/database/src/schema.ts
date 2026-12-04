@@ -207,6 +207,8 @@ export const storedFiles = pgTable('stored_files', {
   objectKey: varchar('object_key', { length: 240 }).notNull(),
   status: varchar('status', { length: 16 }).default('PENDING').notNull(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  putLeaseToken: uuid('put_lease_token'),
+  putLeaseUntil: timestamp('put_lease_until', { withTimezone: true }),
   unattachedExpiresAt: timestamp('unattached_expires_at', { withTimezone: true }),
   readyAt: timestamp('ready_at', { withTimezone: true }),
   deletedAt: timestamp('deleted_at', { withTimezone: true }),
@@ -1365,7 +1367,7 @@ export const neroMessages = pgTable(
     index('nero_messages_conversation_seq_idx').on(table.conversationId, table.seq),
     index('nero_messages_created_idx').on(table.createdAt),
     check('nero_messages_role_chk', sql`${table.role} IN ('USER', 'ASSISTANT', 'TOOL')`),
-    check('nero_messages_source_chk', sql`${table.source} IN ('TEXT', 'AUDIO', 'BUTTON', 'SYSTEM')`),
+    check('nero_messages_source_chk', sql`${table.source} IN ('TEXT', 'AUDIO', 'BUTTON', 'SYSTEM', 'MEDIA')`),
     check('nero_messages_content_chk', sql`length(btrim(${table.content})) > 0`),
   ],
 );
@@ -1405,13 +1407,37 @@ export const whatsappInboxEvents = pgTable(
     transcriptionStatus: varchar('transcription_status', { length: 16 }),
     mediaSeconds: integer('media_seconds'),
     transcribedAt: timestamp('transcribed_at', { withTimezone: true }),
+    redactedAt: timestamp('redacted_at', { withTimezone: true }),
+    mediaStatus: varchar('media_status', { length: 16 }),
+    mediaError: varchar('media_error', { length: 24 }),
+    mediaConversationId: uuid('media_conversation_id'),
+    mediaOrdinal: integer('media_ordinal'),
+    // O registro do arquivo permanece após a limpeza do objeto.
+    storedFileId: uuid('stored_file_id').references(() => storedFiles.id, { onDelete: 'restrict' }),
   },
   (table) => [
     unique('whatsapp_inbox_events_connection_message_uq').on(table.connectionId, table.providerMessageId),
     index('whatsapp_inbox_events_processing_idx').on(table.processedAt, table.receivedAt),
     index('whatsapp_inbox_events_sender_transcribed_idx').on(table.connectionId, table.senderId, table.transcribedAt),
+    index('whatsapp_inbox_events_retention_idx').on(table.receivedAt).where(sql`${table.redactedAt} IS NULL`),
+    // Aliases legados podem ser ambíguos após uma purga. O serviço os reserva e recusa sua resolução.
+    index('whatsapp_inbox_events_media_ordinal_idx').on(table.mediaConversationId, table.mediaOrdinal)
+      .where(sql`${table.mediaConversationId} IS NOT NULL`),
+    foreignKey({
+      name: 'whatsapp_inbox_events_media_conversation_fk',
+      columns: [table.mediaConversationId],
+      foreignColumns: [neroConversations.id],
+    }).onDelete('restrict'),
+    check('whatsapp_inbox_events_redacted_chk', sql`${table.redactedAt} IS NULL OR (${table.messageText} IS NULL AND ${table.payload} = '{}'::jsonb AND ${table.processingError} IS NULL)`),
     check('whatsapp_inbox_events_transcription_chk', sql`${table.transcriptionStatus} IS NULL OR ${table.transcriptionStatus} IN ('DONE', 'EMPTY', 'REJECTED', 'FAILED')`),
     check('whatsapp_inbox_events_media_seconds_chk', sql`${table.mediaSeconds} IS NULL OR ${table.mediaSeconds} >= 0`),
+    check('whatsapp_inbox_events_media_status_chk', sql`${table.mediaStatus} IS NULL OR ${table.mediaStatus} IN ('PENDING', 'STORED', 'REJECTED', 'FAILED')`),
+    check('whatsapp_inbox_events_media_error_chk', sql`${table.mediaError} IS NULL OR ${table.mediaError} IN ('UNSUPPORTED', 'TOO_LARGE', 'INVALID', 'QUOTA', 'FAILED', 'STORAGE_DISABLED', 'TOO_MANY', 'FORBIDDEN')`),
+    check('whatsapp_inbox_events_media_ordinal_chk', sql`
+      (${table.mediaConversationId} IS NULL AND ${table.mediaOrdinal} IS NULL)
+      OR (${table.mediaConversationId} IS NOT NULL AND ${table.mediaOrdinal} IS NOT NULL AND ${table.mediaOrdinal} > 0)
+    `),
+    check('whatsapp_inbox_events_stored_file_chk', sql`(${table.storedFileId} IS NOT NULL) = (${table.mediaStatus} IS NOT DISTINCT FROM 'STORED')`),
   ],
 );
 
@@ -1431,11 +1457,13 @@ export const whatsappRequests = pgTable('whatsapp_requests', {
   status: varchar('status', { length: 24 }).default('AWAITING_COMPANY').notNull(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   selectedAt: timestamp('selected_at', { withTimezone: true }),
+  redactedAt: timestamp('redacted_at', { withTimezone: true }),
   ...timestamps,
 }, (table) => [
   unique('whatsapp_requests_source_event_uq').on(table.sourceInboxEventId),
   unique('whatsapp_requests_selection_code_uq').on(table.selectionCode),
   index('whatsapp_requests_link_state_idx').on(table.linkId, table.status, table.createdAt),
+  index('whatsapp_requests_retention_idx').on(table.createdAt).where(sql`${table.redactedAt} IS NULL`),
   foreignKey({ name: 'whatsapp_requests_company_context_fk', columns: [table.companyLinkId, table.linkId, table.companyId, table.userId], foreignColumns: [whatsappLinkCompanies.id, whatsappLinkCompanies.linkId, whatsappLinkCompanies.companyId, whatsappLinkCompanies.userId] }).onDelete('restrict'),
   check('whatsapp_requests_context_chk', sql`(${table.companyLinkId} IS NULL) = (${table.companyId} IS NULL)`),
   check('whatsapp_requests_status_chk', sql`${table.status} IN ('AWAITING_COMPANY', 'AWAITING_REPLY', 'READY', 'PROCESSING', 'COMPLETED', 'CANCELED', 'EXPIRED', 'FAILED')`),
@@ -1475,6 +1503,7 @@ export const whatsappOutboundMessages = pgTable(
     requestId: uuid('request_id').references(() => whatsappRequests.id, { onDelete: 'restrict' }),
     conversationId: uuid('conversation_id').references(() => neroConversations.id, { onDelete: 'restrict' }),
     interactive: jsonb('interactive').$type<{ buttons: { id: string; title: string }[] }>(),
+    document: jsonb('document').$type<{ mediaId: string; fileName: string }>(),
     recipientId: varchar('recipient_id', { length: 80 }).notNull(),
     messageType: varchar('message_type', { length: 24 }).default('TEXT').notNull(),
     body: text('body').notNull(),
@@ -1486,6 +1515,7 @@ export const whatsappOutboundMessages = pgTable(
     readAt: timestamp('read_at', { withTimezone: true }),
     failedAt: timestamp('failed_at', { withTimezone: true }),
     failureReason: text('failure_reason'),
+    redactedAt: timestamp('redacted_at', { withTimezone: true }),
     ...timestamps,
   },
   (table) => [
@@ -1493,8 +1523,11 @@ export const whatsappOutboundMessages = pgTable(
     uniqueIndex('whatsapp_outbound_messages_provider_id_uq').on(table.connectionId, table.providerMessageId)
       .where(sql`${table.providerMessageId} IS NOT NULL`),
     index('whatsapp_outbound_messages_link_date_idx').on(table.linkId, table.createdAt),
+    index('whatsapp_outbound_messages_retention_idx').on(table.createdAt).where(sql`${table.redactedAt} IS NULL`),
     check('whatsapp_outbound_messages_type_chk', sql`${table.messageType} IN ('TEXT', 'TEMPLATE', 'DOCUMENT', 'INTERACTIVE')`),
     check('whatsapp_outbound_messages_interactive_chk', sql`(${table.messageType} = 'INTERACTIVE') = (${table.interactive} IS NOT NULL)`),
+    check('whatsapp_outbound_messages_document_chk', sql`(${table.messageType} = 'DOCUMENT') = (${table.document} IS NOT NULL)`),
+    check('whatsapp_outbound_messages_document_context_chk', sql`${table.messageType} <> 'DOCUMENT' OR (${table.linkId} IS NOT NULL AND ${table.companyId} IS NOT NULL AND ${table.companyLinkId} IS NOT NULL AND ${table.conversationId} IS NOT NULL)`),
     check('whatsapp_outbound_messages_status_chk', sql`${table.status} IN ('QUEUED', 'SENDING', 'SENT', 'DELIVERED', 'READ', 'FAILED', 'CANCELED')`),
     check('whatsapp_outbound_messages_body_chk', sql`length(btrim(${table.body})) > 0`),
   ],
@@ -1555,10 +1588,13 @@ export const assistantRuns = pgTable(
     errorMessage: text('error_message'),
     startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
+    redactedAt: timestamp('redacted_at', { withTimezone: true }),
   },
   (table) => [
     unique('assistant_runs_inbox_event_uq').on(table.inboxEventId),
     index('assistant_runs_company_date_idx').on(table.companyId, table.startedAt),
+    index('assistant_runs_retention_idx').on(table.startedAt).where(sql`${table.redactedAt} IS NULL`),
+    check('assistant_runs_redacted_chk', sql`${table.redactedAt} IS NULL OR (${table.responseText} IS NULL AND ${table.errorMessage} IS NULL)`),
     foreignKey({
       name: 'assistant_runs_company_user_fk',
       columns: [table.companyId, table.userId],
@@ -1593,6 +1629,7 @@ export const assistantActions = pgTable(
     summaryHash: char('summary_hash', { length: 64 }),
     failure: jsonb('failure').$type<Record<string, unknown>>(),
     lastError: text('last_error'),
+    redactedAt: timestamp('redacted_at', { withTimezone: true }),
     ...timestamps,
   },
   (table) => [
@@ -1600,6 +1637,8 @@ export const assistantActions = pgTable(
     uniqueIndex('assistant_actions_conversation_pending_uq').on(table.conversationId).where(sql`${table.status} = 'AWAITING_CONFIRMATION' AND ${table.conversationId} IS NOT NULL`),
     index('assistant_actions_run_idx').on(table.assistantRunId, table.createdAt),
     index('assistant_actions_confirmation_idx').on(table.confirmationTokenHash, table.confirmationExpiresAt),
+    index('assistant_actions_retention_idx').on(table.createdAt).where(sql`${table.redactedAt} IS NULL`),
+    check('assistant_actions_redacted_chk', sql`${table.redactedAt} IS NULL OR (${table.arguments} = '{}'::jsonb AND ${table.operations} IS NULL)`),
     foreignKey({
       name: 'assistant_actions_company_user_fk',
       columns: [table.companyId, table.userId],

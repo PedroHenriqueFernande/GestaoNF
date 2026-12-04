@@ -164,8 +164,10 @@ Referências entre ações em um lote: uma operação pode referenciar o resulta
 | 2 | `buscar_clientes`, `buscar_servicos`, `consultar_vendas`, `consultar_venda`, `contas_a_receber`, `relatorio` (8 relatórios, resposta em texto) | — |
 | 3 | — | `criar_cliente`, `alterar_cliente`, `criar_servico`, `alterar_servico` |
 | 4 | — | `criar_venda` (rascunho + confirmação no mesmo lote), `baixar_recebimento`, `estornar_recebimento`, `cancelar_venda` (decisão de 11/11/2026: cancelar e estornar entram na Fase 4) |
-| 5 | `enviar_relatorio_pdf`, `enviar_pdf_nota` | `anexar_arquivo` (mídia recebida → venda/cliente, via módulo de arquivos/R2) |
+| Vendas (30/11/2026) | — | `criar_rascunho`, `alterar_venda` (rascunho ou venda confirmada), `confirmar_venda` (incluindo rascunho de proposta e aviso do efeito no CRM), `descartar_rascunho`, `alterar_datas` (data da venda e vencimento, com `finance.edit_dates`). Ver Spec “Nero Vendas: rascunho, edição e datas” no Obsidian. |
+| 5 | `enviar_relatorio_pdf` | `anexar_arquivo` (foto ou PDF recebido no WhatsApp → pedido) |
 | 6 | `status_nota` | `emitir_nfse` (OWNER/ADMIN; emissão assíncrona; Nero avisa autorização/rejeição) |
+| Futuro, após DANFSe local | `enviar_pdf_nota` | — |
 
 Envio de documentos (Fase 5) exige `sendDocument` no `MetaCloudClient` (upload de mídia + mensagem `document`).
 
@@ -205,7 +207,7 @@ Envio de documentos (Fase 5) exige `sendDocument` no `MetaCloudClient` (upload d
 
 **Fase 4 — Vendas:** caso Roberto completo (cliente novo + serviço novo + venda com parcela recebida e parcela a vencer) em uma confirmação; parcelas que não somam o total detectadas no ensaio com a diferença em reais; baixa idempotente e recusada acima do saldo; estorno + cancelamento do mesmo pedido em uma única confirmação; cancelamento com valor recebido sem estorno explicado; pedido com NFS-e emitida não cancela; baixa/estorno/cancelamento recusados se o pedido mudou depois do resumo; nenhum UUID nas mensagens.
 
-**Fase 5 — Documentos:** PDF de relatório e de nota entregues como documento; arquivo recebido anexado à venda certa; nenhum documento de outra empresa.
+**Fase 5 — Documentos:** ver seção 11 e adendo A8 da Spec “Nero, Fase 5: Documentos” no Obsidian. Os critérios cobrem relatório em PDF, fotos e PDFs recebidos, anexos de pedidos e retenção de 30 dias.
 
 **Fase 6 — NFS-e:** COLLABORATOR/MANAGER não veem a ferramenta; emissão idempotente; Nero informa resultado assíncrono.
 

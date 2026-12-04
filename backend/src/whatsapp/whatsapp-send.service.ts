@@ -4,11 +4,35 @@ import { UnrecoverableError } from 'bullmq';
 import { integrationOutbox, whatsappConnections, whatsappOutboundMessages, whatsappSendAttempts, whatsappSessions } from '@gestaonf/database/schema';
 import { and, count, eq, inArray } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.module.js';
-import { MetaCloudClient } from './meta-cloud.client.js';
+import { MetaCloudClient, type OutboundButton } from './meta-cloud.client.js';
 import { describeMetaError, isRetryableMetaError, type MetaSendError } from './meta-errors.js';
 import { WhatsAppLinkService } from './whatsapp-link.service.js';
+import type { OutboundDocument } from './whatsapp-outbound.service.js';
 
 export type SendJob = { outboundMessageId: string; outboxId: string; attemptsMade: number; maxAttempts: number };
+
+type DispatchMessage = {
+  messageType: string;
+  phoneNumberId: string;
+  recipientId: string;
+  body: string;
+  interactive: { buttons: OutboundButton[] } | null;
+  document: OutboundDocument | null;
+};
+
+/** Documento pode ter nome, URL ou token refletido pelo provedor. Só códigos numéricos cruzam esta fronteira. */
+function safeDocumentError(error: unknown): MetaSendError {
+  const code = (value: unknown) => {
+    const number = typeof value === 'string' && /^\d{1,9}$/.test(value) ? Number(value) : value;
+    return typeof number === 'number' && Number.isSafeInteger(number) ? number : undefined;
+  };
+  const providerCode = error !== null && typeof error === 'object' && 'providerCode' in error ? code(error.providerCode) : undefined;
+  const httpStatus = error !== null && typeof error === 'object' && 'httpStatus' in error ? code(error.httpStatus) : undefined;
+  const safe = new Error('Não foi possível enviar o documento pela Meta');
+  safe.name = 'MetaDocumentSendError';
+  // Sem cause ou referência ao erro original, inclusive para o erro lançado à fila.
+  return Object.assign(safe, { providerCode, httpStatus });
+}
 
 @Injectable()
 export class WhatsAppSendService {
@@ -22,13 +46,19 @@ export class WhatsAppSendService {
     await this.database.db.update(integrationOutbox).set({ state: 'COMPLETED', completedAt: new Date() }).where(eq(integrationOutbox.id, outboxId));
   }
 
+  private dispatch({ messageType, phoneNumberId, recipientId, body, interactive, document }: DispatchMessage) {
+    if (messageType === 'INTERACTIVE' && interactive) return this.meta.sendInteractive(phoneNumberId, recipientId, body, interactive.buttons);
+    if (messageType === 'DOCUMENT' && document) return this.meta.sendDocument(phoneNumberId, recipientId, { ...document, caption: body });
+    return this.meta.sendText(phoneNumberId, recipientId, body);
+  }
+
   async process(job: SendJob) {
     const [message] = await this.database.db.select({
       id: whatsappOutboundMessages.id, status: whatsappOutboundMessages.status,
       recipientId: whatsappOutboundMessages.recipientId, body: whatsappOutboundMessages.body,
       connectionId: whatsappOutboundMessages.connectionId, linkId: whatsappOutboundMessages.linkId,
       companyId: whatsappOutboundMessages.companyId, companyLinkId: whatsappOutboundMessages.companyLinkId, requestId: whatsappOutboundMessages.requestId,
-      messageType: whatsappOutboundMessages.messageType, interactive: whatsappOutboundMessages.interactive,
+      messageType: whatsappOutboundMessages.messageType, interactive: whatsappOutboundMessages.interactive, document: whatsappOutboundMessages.document,
       conversationId: whatsappOutboundMessages.conversationId,
       phoneNumberId: whatsappConnections.phoneNumberId,
     }).from(whatsappOutboundMessages).innerJoin(whatsappConnections, eq(whatsappConnections.id, whatsappOutboundMessages.connectionId))
@@ -49,9 +79,7 @@ export class WhatsAppSendService {
     if (!claimed) { await this.completeOutbox(job.outboxId); return; }
     try {
       if (!await this.links.canSend(message)) { await cancel(); return; }
-      const sent = message.messageType === 'INTERACTIVE' && message.interactive
-        ? await this.meta.sendInteractive(message.phoneNumberId, message.recipientId, message.body, message.interactive.buttons)
-        : await this.meta.sendText(message.phoneNumberId, message.recipientId, message.body);
+      const sent = await this.dispatch(message);
       await this.database.db.transaction(async (tx) => {
         await tx.insert(whatsappSendAttempts).values({ outboundMessageId: message.id, attempt, httpStatus: 200 });
         await tx.update(whatsappOutboundMessages).set({ status: 'SENT', providerMessageId: sent.providerMessageId, sentAt: new Date(), updatedAt: new Date() })
@@ -60,7 +88,7 @@ export class WhatsAppSendService {
         await tx.update(integrationOutbox).set({ state: 'COMPLETED', completedAt: new Date() }).where(eq(integrationOutbox.id, job.outboxId));
       });
     } catch (error) {
-      const detail = error as MetaSendError;
+      const detail = message.messageType === 'DOCUMENT' ? safeDocumentError(error) : error as MetaSendError;
       const retryable = isRetryableMetaError(detail);
       const final = !retryable || job.attemptsMade + 1 >= job.maxAttempts;
       const reason = describeMetaError(detail);
@@ -74,7 +102,7 @@ export class WhatsAppSendService {
         if (final) await tx.update(integrationOutbox).set({ state: 'FAILED', lastError: reason }).where(eq(integrationOutbox.id, job.outboxId));
       });
       if (!retryable) throw new UnrecoverableError(reason);
-      throw error;
+      throw detail;
     }
   }
 }

@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { integrationOutbox, whatsappOutboundMessages } from '@gestaonf/database/schema';
-import { and, asc, eq, inArray, isNull, lt, lte, or } from 'drizzle-orm';
+import { and, asc, eq, exists, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { Queue } from 'bullmq';
 import { DatabaseService } from '../database/database.module.js';
 import { MAX_PUBLICATIONS, staleDecision } from './outbox-stale.js';
@@ -50,11 +51,22 @@ export class OutboxDispatcherService {
 
   private async dispatchBatch() {
     const stalePublication = new Date(Date.now() - 5 * 60_000);
+    const predecessorKey = sql<string>`${integrationOutbox.payload}->>'predecessorLogicalKey'`;
+    const previousOutbox = alias(integrationOutbox, 'previous_outbox');
+    const previousOutboxClosed = this.database.db.select({ id: previousOutbox.id }).from(previousOutbox)
+      .where(and(eq(previousOutbox.topic, 'whatsapp.outbound'), eq(previousOutbox.aggregateId, whatsappOutboundMessages.id),
+        inArray(previousOutbox.state, ['COMPLETED', 'FAILED'])));
+    const predecessorFinished = this.database.db.select({ id: whatsappOutboundMessages.id }).from(whatsappOutboundMessages)
+      .where(and(eq(whatsappOutboundMessages.logicalKey, predecessorKey), or(
+        inArray(whatsappOutboundMessages.status, ['SENT', 'DELIVERED', 'READ', 'FAILED']),
+        // Revogar o vínculo pode cancelar a mensagem antes de o job em voo fechar.
+        and(eq(whatsappOutboundMessages.status, 'CANCELED'), exists(previousOutboxClosed)),
+      )));
     const candidates = await this.database.db.select().from(integrationOutbox)
       .where(and(inArray(integrationOutbox.topic, ['whatsapp.inbound', 'whatsapp.outbound']), or(
         and(eq(integrationOutbox.state, 'PENDING'), lte(integrationOutbox.availableAt, new Date())),
         and(eq(integrationOutbox.state, 'PUBLISHED'), isNull(integrationOutbox.completedAt), lt(integrationOutbox.publishedAt, stalePublication)),
-      )))
+      ), or(eq(integrationOutbox.topic, 'whatsapp.inbound'), isNull(predecessorKey), exists(predecessorFinished))))
       .orderBy(asc(integrationOutbox.createdAt)).limit(50);
     for (const candidate of candidates) {
       if (candidate.state === 'PUBLISHED' && !(await this.settleStale(candidate))) continue;

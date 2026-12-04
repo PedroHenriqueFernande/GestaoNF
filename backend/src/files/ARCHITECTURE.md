@@ -55,9 +55,9 @@ Migration `0019_private_files.sql` cria `stored_files`: empresa, autor, venda op
 
 Estados: `PENDING` → `READY` ou `REJECTED`; expiração gera `EXPIRED`; remoção gera `DELETING` → `DELETED`. Arquivos `READY` ainda sem venda expiram em 24 horas, atendendo cancelamento/abandono do editor. Arquivos associados à venda permanecem; cancelar a venda não apaga contratos.
 
-Antes de associar, conferir `READY`, prazo, empresa, autor/gestor e venda anterior. Arquivo não é compartilhado entre dois pedidos. A associação e a remoção usam locks em ordem de ID na transação do pedido. O campo `attachmentIds` é opcional para manter os clientes anteriores: ausente preserva anexos, `[]` remove todos; array aceita até 10 IDs únicos. Falha de gravação da venda desfaz os vínculos e deixa o upload disponível para nova tentativa até seu vencimento.
+Antes de associar, conferir `READY`, prazo, empresa, autor do arquivo ainda sem venda e venda anterior. Arquivo não é compartilhado entre dois pedidos. A associação e a remoção usam locks em ordem de ID na transação do pedido. O campo `attachmentIds` é opcional para manter os clientes anteriores: ausente preserva anexos, `[]` remove todos; array aceita até 10 IDs únicos. Falha de gravação da venda desfaz os vínculos e deixa o upload disponível para nova tentativa até seu vencimento.
 
-Upload sem venda: autor e OWNER/ADMIN/MANAGER da empresa acessam. Associado: membros ativos da empresa acessam, acompanhando a política atual de leitura da venda. Todos os caminhos de download revalidam empresa, usuário e vínculo ativos. Ao remover, não se emitem novas URLs de acesso. Novos domínios ou novos módulos devem usar os IDs dos arquivos e autorização de domínio, sem copiar chaves ou URLs persistentes.
+O autor pode acessar seus uploads sem venda. Arquivos associados podem ser acessados por membros ativos da empresa com a permissão de ver anexos. Todos os caminhos de download revalidam empresa, usuário e vínculo ativos. Ao remover, não se emitem novas URLs de acesso. Novos domínios ou novos módulos devem usar os IDs dos arquivos e autorização de domínio, sem copiar chaves ou URLs persistentes.
 
 ## Quotas e operação
 
@@ -66,6 +66,12 @@ Quota inicial configurável de 1 GiB por empresa. A reserva serializada inclui c
 PUT assina Content-Type, Content-Length e Cache-Control. HEAD e GET ainda verificam MIME e quantidade de bytes, pois metadados isolados não validam conteúdo. If-Match evita ler uma versão diferente da observada. SDK utiliza `requestChecksumCalculation/responseChecksumValidation = WHEN_REQUIRED` por compatibilidade R2 e não depende de ACLs S3 ou recursos inexistentes.
 
 O worker verifica a limpeza a cada minuto, seleciona arquivos com `SKIP LOCKED`, e mantém a exclusão pendente se R2 falhar. Falha após PUT definitivo e antes do commit deixa a reserva pendente: limpeza remove ambas as chaves após expiração. Registros tombstone permanecem; exclusão de bytes não remove histórico técnico. Logs registram tipo de erro e ID, sem credenciais, conteúdo de contrato ou URL assinada.
+
+## Arquivos recebidos pelo Nero
+
+`storeReceivedFile` valida os bytes, reserva a cota por empresa e grava na chave definitiva pelo servidor. A reserva guarda a chave antes do PUT. Uma concessão de escrita por reserva serializa retentativas e impede que a limpeza remova um objeto enquanto uma gravação pode estar em curso. O limite de uploads com URL assinada aplica-se aos envios do navegador. Arquivos do Nero seguem a mesma limpeza de pendências e expiram em 24 horas se ficarem sem pedido.
+
+`SalesService.attachFilesInTx` centraliza a autorização e a regra de situação do pedido. Trava proposta e venda antes dos arquivos, exige acesso a anexos e a permissão de escrita da situação atual, e aplica a trava fiscal às vendas confirmadas. `FilesService.attachToSaleInTx` acrescenta arquivos ainda disponíveis do próprio usuário, até o total de `MAX_SALE_ATTACHMENTS`. A mesma transação incrementa `sales.version`, para que um editor aberto detecte o conflito ao salvar.
 
 ## Referências oficiais pesquisadas
 

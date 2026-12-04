@@ -19,6 +19,13 @@ Você encontra a tela no menu da esquerda, no bloco **Nero** ("Seu secretário n
 
 Para remover, clique em **Desconectar nesta empresa**. Isso remove o vínculo somente desta empresa e preserva os das outras.
 
+## Relatórios e anexos
+
+- Peça um relatório em PDF pelo WhatsApp. O Nero usa os mesmos filtros e permissões de exportação do GestãoNF.
+- Envie uma foto JPG ou PNG, ou um PDF, e diga em qual pedido quer anexar. O Nero identifica os arquivos por número e pede confirmação. Você precisa de **Ver anexos das vendas** e também de **Criar vendas** para anexar a um rascunho ou **Editar venda** para anexar a um pedido confirmado.
+- Arquivos guardados que ainda não foram anexados vencem em 24 horas. Para obter o PDF da nota fiscal, acesse o pedido no GestãoNF.
+- O conteúdo das conversas é guardado por 30 dias. Das gravações confirmadas fica um registro com o resumo e o que foi gravado.
+
 ## Problemas comuns
 - "WhatsApp ainda não configurado": a conexão com o WhatsApp não foi ativada no servidor. Fale com o suporte do GestãoNF.
 - O Nero não aparece no menu: seu usuário não tem a permissão **Usar o Nero (WhatsApp)** nesta empresa. Fale com o responsável pela conta.

@@ -1,0 +1,12 @@
+ALTER TABLE "nero_messages" DROP CONSTRAINT "nero_messages_source_chk";--> statement-breakpoint
+ALTER TABLE "whatsapp_inbox_events" ADD COLUMN "media_status" varchar(16);--> statement-breakpoint
+ALTER TABLE "whatsapp_inbox_events" ADD COLUMN "media_error" varchar(24);--> statement-breakpoint
+ALTER TABLE "whatsapp_inbox_events" ADD COLUMN "stored_file_id" uuid;--> statement-breakpoint
+ALTER TABLE "whatsapp_outbound_messages" ADD COLUMN "document" jsonb;--> statement-breakpoint
+ALTER TABLE "whatsapp_inbox_events" ADD CONSTRAINT "whatsapp_inbox_events_stored_file_id_stored_files_id_fk" FOREIGN KEY ("stored_file_id") REFERENCES "public"."stored_files"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "nero_messages" ADD CONSTRAINT "nero_messages_source_chk" CHECK ("nero_messages"."source" IN ('TEXT', 'AUDIO', 'BUTTON', 'SYSTEM', 'MEDIA'));--> statement-breakpoint
+ALTER TABLE "whatsapp_inbox_events" ADD CONSTRAINT "whatsapp_inbox_events_media_status_chk" CHECK ("whatsapp_inbox_events"."media_status" IS NULL OR "whatsapp_inbox_events"."media_status" IN ('PENDING', 'STORED', 'REJECTED', 'FAILED'));--> statement-breakpoint
+ALTER TABLE "whatsapp_inbox_events" ADD CONSTRAINT "whatsapp_inbox_events_media_error_chk" CHECK ("whatsapp_inbox_events"."media_error" IS NULL OR "whatsapp_inbox_events"."media_error" IN ('UNSUPPORTED', 'TOO_LARGE', 'INVALID', 'QUOTA', 'FAILED', 'STORAGE_DISABLED', 'TOO_MANY', 'FORBIDDEN'));--> statement-breakpoint
+ALTER TABLE "whatsapp_inbox_events" ADD CONSTRAINT "whatsapp_inbox_events_stored_file_chk" CHECK (("whatsapp_inbox_events"."stored_file_id" IS NOT NULL) = ("whatsapp_inbox_events"."media_status" IS NOT DISTINCT FROM 'STORED'));--> statement-breakpoint
+ALTER TABLE "whatsapp_outbound_messages" ADD CONSTRAINT "whatsapp_outbound_messages_document_chk" CHECK (("whatsapp_outbound_messages"."message_type" = 'DOCUMENT') = ("whatsapp_outbound_messages"."document" IS NOT NULL));--> statement-breakpoint
+ALTER TABLE "whatsapp_outbound_messages" ADD CONSTRAINT "whatsapp_outbound_messages_document_context_chk" CHECK ("whatsapp_outbound_messages"."message_type" <> 'DOCUMENT' OR ("whatsapp_outbound_messages"."link_id" IS NOT NULL AND "whatsapp_outbound_messages"."company_id" IS NOT NULL AND "whatsapp_outbound_messages"."company_link_id" IS NOT NULL AND "whatsapp_outbound_messages"."conversation_id" IS NOT NULL));

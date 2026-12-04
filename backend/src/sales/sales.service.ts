@@ -1,22 +1,32 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { companies, customers, nfseDps, nfseEmissionRequests, nfsePreviews, nfseSeries, receivableMovements, receivables, saleInstallments, saleItems, saleOrderCodes, saleReferenceHistory, sales, saleStatusHistory, services, storedFiles, users } from '@gestaonf/database/schema';
 import { and, count, desc, eq, gte, ilike, inArray, isNotNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import { isUniqueViolation } from '../common/validate.js';
-import { lockProposalInTx, markProposalSaleConfirmedInTx, recordSaleDraftDiscardedInTx, revertProposalConversionInTx } from '../crm/proposal-sale-link.js';
+import { lockProposalInTx, markProposalSaleConfirmedInTx, recordSaleDraftDiscardedInTx, revertProposalConversionInTx, type SaleCanceledCrmEffect, type SaleConfirmedCrmEffect } from '../crm/proposal-sale-link.js';
 import { DatabaseService } from '../database/database.module.js';
 import { FilesService, publicFile } from '../files/files.service.js';
 import { FiscalService } from '../fiscal/fiscal.service.js';
 import { saleFiscalState } from '../fiscal/sale-fiscal-state.js';
 import { can, requirePermission, type Actor } from '../permissions/actor.js';
 import { requireMembershipPermission } from '../permissions/permission-resolver.js';
-import { confirmationIssues } from './sale-confirmation-rules.js';
+import { confirmationIssues, installmentsSumMismatchMessage } from './sale-confirmation-rules.js';
 import { requireItemPrice, takeKeptItem, type PricedItem } from './sale-price-policy.js';
 import { amount, cents, itemAmounts } from './sales-money.js';
 import { ORDER_CODE_TAKEN, orderCode, paycodes } from './sales-codes.js';
-import { createSaleSchema, type ConfirmSaleInput, type CreateSaleInput, type ListSalesInput, type ListSalesOverviewInput, type UpdateConfirmedSaleInput, type UpdateSaleInput } from './sales.schemas.js';
+import { createSaleSchema, initialReceiptSchema, type ConfirmSaleInput, type CreateSaleInput, type ListSalesInput, type ListSalesOverviewInput, type UpdateConfirmedSaleInput, type UpdateSaleInput } from './sales.schemas.js';
 
 export type SalesTx = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
+export type SaleDetail = Awaited<ReturnType<SalesService['getInTx']>>;
+export type SaleDraftDiscardedLog = {
+  event: 'sale_draft_discarded';
+  companyId: string;
+  saleId: string;
+  orderCode: string;
+  userId: string;
+  sourceProposalId: string | null;
+};
 
 /** A conversão de proposta preserva preços já autorizados na proposta. */
 type SaleWritePolicy = { actor: Actor; entry: string; trustedPrices?: boolean; keptItems?: PricedItem[] };
@@ -48,6 +58,13 @@ function requireInitialReceipts(actor: Actor, count: number, entry: string) {
   if (count > 0) requirePermission(actor, 'finance.receive', entry);
 }
 const receivedCount = (parts: readonly object[]) => parts.filter(part => 'receivedOn' in part).length;
+
+function savedInitialReceipts(parts: Array<typeof saleInstallments.$inferSelect>): ConfirmSaleInput['initialReceipts'] {
+  return parts.flatMap((part) => part.initialReceivedOn ? [{
+    installmentId: part.id, amount: part.amount,
+    paymentMethod: initialReceiptSchema.shape.paymentMethod.parse(part.paymentMethod), receivedOn: part.initialReceivedOn,
+  }] : []);
+}
 
 /** Conta inclusões e alterações em parcelas já recebidas. Cada parcela gravada cobre uma entrada, mesmo com valores iguais. */
 function newReceiptCount(
@@ -193,28 +210,32 @@ export class SalesService {
     return sale;
   }
 
-  /**
-   * Uso interno (assistente): cria o rascunho e o confirma na transação recebida.
-   * O número do pedido é sorteado; uma colisão é repetida dentro de um savepoint, sem abortar a transação externa.
-   * Devolve as linhas lidas pela própria transação (o pedido ainda não está visível para outras conexões).
-   */
-  async createConfirmedInTx(tx: SalesTx, actor: Actor, key: string, rawInput: CreateSaleInput, entry: string) {
-    const { companyId, userId } = actor;
-    // Defesa: o domínio só aceita dados normalizados (ex.: quantidade "1.0000", nunca "1").
+  /** Cria o rascunho na transação recebida. O savepoint permite repetir uma colisão de número. */
+  async createDraftRetryingInTx(tx: SalesTx, actor: Actor, key: string, rawInput: CreateSaleInput, entry: string) {
     const input = createSaleSchema.parse(rawInput);
-    const requestHash = createHash('sha256').update(JSON.stringify({ userId, input })).digest('hex');
-    let sale: typeof sales.$inferSelect | undefined;
-    for (let attempt = 0; attempt < 16 && !sale; attempt++) {
+    const requestHash = createHash('sha256').update(JSON.stringify({ userId: actor.userId, input })).digest('hex');
+    for (let attempt = 0; attempt < 16; attempt++) {
       try {
-        sale = await tx.transaction((savepoint) => this.createDraftInTx(savepoint, actor, key, input, { requestHash }, entry));
+        return await tx.transaction((savepoint) => this.createDraftInTx(savepoint, actor, key, input, { requestHash }, entry));
       } catch (error) {
         if (!isUniqueViolation(error) || constraintName(error) !== ORDER_CODE_TAKEN) throw error;
       }
     }
-    if (!sale) throw new ConflictException('Não foi possível reservar um código de pedido; tente novamente');
-    const drafts = await tx.select().from(saleInstallments).where(and(eq(saleInstallments.companyId, companyId), eq(saleInstallments.saleId, sale.id))).orderBy(saleInstallments.number);
-    const initialReceipts = drafts.filter((part) => part.initialReceivedOn).map((part) => ({ installmentId: part.id, amount: part.amount, paymentMethod: part.paymentMethod as ConfirmSaleInput['initialReceipts'][number]['paymentMethod'], receivedOn: part.initialReceivedOn! }));
-    await this.confirmInTx(tx, actor, sale.id, { expectedVersion: sale.version, initialReceipts }, entry);
+    throw new ConflictException('Não foi possível reservar um código de pedido; tente novamente');
+  }
+
+  /** Confirma o rascunho com os recebimentos iniciais marcados nas parcelas gravadas. */
+  async confirmDraftInTx(tx: SalesTx, actor: Actor, id: string, expectedVersion: number, entry: string) {
+    const parts = await tx.select().from(saleInstallments)
+      .where(and(eq(saleInstallments.companyId, actor.companyId), eq(saleInstallments.saleId, id))).orderBy(saleInstallments.number);
+    return this.confirmInTx(tx, actor, id, { expectedVersion, initialReceipts: savedInitialReceipts(parts) }, entry);
+  }
+
+  /** Cria e confirma na mesma transação, devolvendo as linhas gravadas. */
+  async createConfirmedInTx(tx: SalesTx, actor: Actor, key: string, rawInput: CreateSaleInput, entry: string) {
+    const { companyId } = actor;
+    const sale = await this.createDraftRetryingInTx(tx, actor, key, rawInput, entry);
+    await this.confirmDraftInTx(tx, actor, sale.id, sale.version, entry);
     const [confirmed] = await tx.select().from(sales).where(eq(sales.id, sale.id)).limit(1);
     // Lidas de novo depois da confirmação: só então as parcelas têm o paycode gravado.
     const installments = await tx.select().from(saleInstallments).where(and(eq(saleInstallments.companyId, companyId), eq(saleInstallments.saleId, sale.id))).orderBy(saleInstallments.number);
@@ -275,14 +296,22 @@ export class SalesService {
     });
   }
 
+  /** Lê o detalhe na transação do chamador. */
+  getInTx(tx: SalesTx, companyId: string, id: string) {
+    return this.readDetail(tx, companyId, id);
+  }
+
+  private async missingSale(tx: SalesTx, companyId: string, id: string) {
+    const [discarded] = await tx.select({ saleId: saleOrderCodes.saleId }).from(saleOrderCodes)
+      .where(and(eq(saleOrderCodes.companyId, companyId), eq(saleOrderCodes.saleId, id), isNotNull(saleOrderCodes.discardedAt))).limit(1);
+    return discarded
+      ? new NotFoundException({ statusCode: 404, code: 'SALE_DRAFT_DISCARDED', message: 'Este rascunho foi descartado.' })
+      : new NotFoundException('Pedido não encontrado');
+  }
+
   private async readDetail(tx: SalesTx, companyId: string, id: string) {
     const [sale] = await tx.select().from(sales).where(and(eq(sales.companyId, companyId), eq(sales.id, id))).limit(1);
-    if (!sale) {
-      const [discarded] = await tx.select({ saleId: saleOrderCodes.saleId }).from(saleOrderCodes)
-        .where(and(eq(saleOrderCodes.companyId, companyId), eq(saleOrderCodes.saleId, id), isNotNull(saleOrderCodes.discardedAt))).limit(1);
-      if (discarded) throw new NotFoundException({ statusCode: 404, code: 'SALE_DRAFT_DISCARDED', message: 'Este rascunho foi descartado.' });
-      throw new NotFoundException('Pedido não encontrado');
-    }
+    if (!sale) throw await this.missingSale(tx, companyId, id);
     const [items, installments, openReceivables, [company], attachments] = await Promise.all([
       tx.select().from(saleItems).where(and(eq(saleItems.companyId, companyId), eq(saleItems.saleId, id))).orderBy(saleItems.position),
       tx.select().from(saleInstallments).where(and(eq(saleInstallments.companyId, companyId), eq(saleInstallments.saleId, id))).orderBy(saleInstallments.number),
@@ -312,48 +341,61 @@ export class SalesService {
   }
 
   async update(actor: Actor, id: string, input: UpdateSaleInput, entry: string) {
+    return this.database.db.transaction((tx) => this.updateDraftInTx(tx, actor, id, input, entry));
+  }
+
+  async updateDraftInTx(tx: SalesTx, actor: Actor, id: string, input: UpdateSaleInput, entry: string): Promise<SaleDetail> {
     const { companyId, userId } = actor;
+    requirePermission(actor, 'sales.create', entry);
     requireAttachmentChange(actor, input.attachmentIds, entry);
-    return this.database.db.transaction(async (tx) => {
-      const [sale] = await tx.select().from(sales).where(and(eq(sales.companyId, companyId), eq(sales.id, id))).for('update').limit(1);
-      if (!sale) throw new NotFoundException('Pedido não encontrado');
-      assertDraft(sale, input.expectedVersion);
-      // Com a venda travada, parcelas e preços de referência correspondem à versão conferida.
-      const stored = await tx.select({
-        paymentMethod: saleInstallments.paymentMethod, amount: saleInstallments.amount, initialReceivedOn: saleInstallments.initialReceivedOn,
-      }).from(saleInstallments).where(and(eq(saleInstallments.companyId, companyId), eq(saleInstallments.saleId, id)));
-      requireInitialReceipts(actor, newReceiptCount(stored, input.installments), entry);
-      const keptItems = await tx.select({
-        serviceId: saleItems.serviceId, quantity: saleItems.quantity, unitPrice: saleItems.unitPrice, discountAmount: saleItems.discountAmount,
-      }).from(saleItems).where(and(eq(saleItems.companyId, companyId), eq(saleItems.saleId, id)));
-      const prepared = await this.prepare(input, { actor, entry, keptItems }, {
-        customerId: sale.customerId, fiscalSeriesId: sale.fiscalSeriesId, serviceIds: new Set(keptItems.map(item => item.serviceId)),
-      }, tx);
-      await tx.delete(saleItems).where(and(eq(saleItems.companyId, companyId), eq(saleItems.saleId, id)));
-      await tx.delete(saleInstallments).where(and(eq(saleInstallments.companyId, companyId), eq(saleInstallments.saleId, id)));
-      if (prepared.itemRows.length) await tx.insert(saleItems).values(prepared.itemRows.map((row) => ({ ...row, saleId: id })));
-      if (prepared.installmentRows.length) await tx.insert(saleInstallments).values(prepared.installmentRows.map((row) => ({ ...row, saleId: id })));
-      await this.files.syncSaleInTx(tx, { companyId, userId }, id, input.attachmentIds);
-      await tx.update(sales).set({
-        customerId: prepared.customer.id, customerKindSnapshot: prepared.customer.kind, customerNameSnapshot: prepared.customer.name,
-        customerTaxIdSnapshot: prepared.customer.taxId, workOrderNumber: input.workOrderNumber ?? null,
-        soldOn: input.soldOn ?? null, notes: input.notes ?? null, fiscalSeriesId: prepared.fiscalSeriesId,
-        ...prepared.totals, version: sale.version + 1, updatedAt: new Date(),
-      }).where(and(eq(sales.companyId, companyId), eq(sales.id, id)));
-      // Captura a versão gravada enquanto o lock ainda impede outra edição.
-      return this.readDetail(tx, companyId, id);
-    });
+    const [sale] = await tx.select().from(sales).where(and(eq(sales.companyId, companyId), eq(sales.id, id))).for('update').limit(1);
+    if (!sale) throw new NotFoundException('Pedido não encontrado');
+    assertDraft(sale, input.expectedVersion);
+    // Com a venda travada, parcelas e preços de referência correspondem à versão conferida.
+    const stored = await tx.select({
+      paymentMethod: saleInstallments.paymentMethod, amount: saleInstallments.amount, initialReceivedOn: saleInstallments.initialReceivedOn,
+    }).from(saleInstallments).where(and(eq(saleInstallments.companyId, companyId), eq(saleInstallments.saleId, id)));
+    requireInitialReceipts(actor, newReceiptCount(stored, input.installments), entry);
+    const keptItems = await tx.select({
+      serviceId: saleItems.serviceId, quantity: saleItems.quantity, unitPrice: saleItems.unitPrice, discountAmount: saleItems.discountAmount,
+    }).from(saleItems).where(and(eq(saleItems.companyId, companyId), eq(saleItems.saleId, id)));
+    const prepared = await this.prepare(input, { actor, entry, keptItems }, {
+      customerId: sale.customerId, fiscalSeriesId: sale.fiscalSeriesId, serviceIds: new Set(keptItems.map(item => item.serviceId)),
+    }, tx);
+    await tx.delete(saleItems).where(and(eq(saleItems.companyId, companyId), eq(saleItems.saleId, id)));
+    await tx.delete(saleInstallments).where(and(eq(saleInstallments.companyId, companyId), eq(saleInstallments.saleId, id)));
+    if (prepared.itemRows.length) await tx.insert(saleItems).values(prepared.itemRows.map((row) => ({ ...row, saleId: id })));
+    if (prepared.installmentRows.length) await tx.insert(saleInstallments).values(prepared.installmentRows.map((row) => ({ ...row, saleId: id })));
+    await this.files.syncSaleInTx(tx, { companyId, userId }, id, input.attachmentIds);
+    await tx.update(sales).set({
+      customerId: prepared.customer.id, customerKindSnapshot: prepared.customer.kind, customerNameSnapshot: prepared.customer.name,
+      customerTaxIdSnapshot: prepared.customer.taxId, workOrderNumber: input.workOrderNumber ?? null,
+      soldOn: input.soldOn ?? null, notes: input.notes ?? null, fiscalSeriesId: prepared.fiscalSeriesId,
+      ...prepared.totals, version: sale.version + 1, updatedAt: new Date(),
+    }).where(and(eq(sales.companyId, companyId), eq(sales.id, id)));
+    // Captura a versão gravada enquanto o lock ainda impede outra edição.
+    return this.getInTx(tx, companyId, id);
   }
 
   async updateConfirmed(actor: Actor, id: string, input: UpdateConfirmedSaleInput, entry: string) {
+    await this.database.db.transaction((tx) => this.updateConfirmedInTx(tx, actor, id, input, entry));
+    return this.get(actor.companyId, id);
+  }
+
+  /** Trava a venda antes de ler e validar os dados usados na edição. */
+  async updateConfirmedInTx(tx: SalesTx, actor: Actor, id: string, input: UpdateConfirmedSaleInput, entry: string,
+    { preserveCustomerSnapshot = false }: { preserveCustomerSnapshot?: boolean } = {}): Promise<SaleDetail> {
     requirePermission(actor, 'sales.edit', entry);
     requireAttachmentChange(actor, input.attachmentIds, entry);
     const { companyId, userId } = actor;
-    const current = await this.get(companyId, id);
+    const [sale] = await tx.select().from(sales).where(and(eq(sales.companyId, companyId), eq(sales.id, id))).for('update').limit(1);
+    if (!sale) throw await this.missingSale(tx, companyId, id);
+    if (sale.status !== 'CONFIRMED') throw new ConflictException('Somente vendas confirmadas podem ser editadas aqui');
+    if (sale.version !== input.expectedVersion) throw new ConflictException('Esta venda foi alterada. Reabra o pedido antes de salvar.');
+    const current = await this.getInTx(tx, companyId, id);
     const newReceipts = input.installments.filter(part => 'receivedOn' in part &&
       (!part.id || !current.installments.find(existing => existing.id === part.id)?.initialReceivedOn)).length;
     requireInitialReceipts(actor, newReceipts, entry);
-    if (current.status !== 'CONFIRMED') throw new ConflictException('Somente vendas confirmadas podem ser editadas aqui');
     const itemIds = input.items.flatMap((item) => item.id ? [item.id] : []);
     if (new Set(itemIds).size !== itemIds.length || itemIds.some((itemId) => !current.items.some((item) => item.id === itemId))) {
       throw new BadRequestException('Item original inválido nesta venda');
@@ -363,113 +405,121 @@ export class SalesService {
       fiscalSeriesId: current.fiscalSeriesId,
       serviceIds: new Set(current.items.map((item) => item.serviceId)),
       itemSnapshots: new Map(current.items.map((item) => [item.id, item])),
-    });
-    if (cents(prepared.totals.totalAmount) <= 0n ||
-      prepared.installmentRows.reduce((sum, part) => sum + cents(part.amount), 0n) !== cents(prepared.totals.totalAmount)) {
-      throw new BadRequestException('A soma dos recebimentos deve corresponder ao total da venda');
-    }
+    }, tx);
+    const total = cents(prepared.totals.totalAmount);
+    const distributed = prepared.installmentRows.reduce((sum, part) => sum + cents(part.amount), 0n);
+    if (total <= 0n) throw new BadRequestException('O total do pedido deve ser maior que zero.');
+    if (distributed !== total) throw new BadRequestException(installmentsSumMismatchMessage(distributed, total));
     const ids = input.installments.flatMap((part) => part.id ? [part.id] : []);
     if (new Set(ids).size !== ids.length) throw new BadRequestException('Recebimento duplicado na edição');
+    const fiscalState = await saleFiscalState(tx, companyId, id);
+    if (!fiscalState.canEditSale) throw new ConflictException(fiscalState.lockReason);
+    const existing = await tx.select().from(saleInstallments)
+      .where(and(eq(saleInstallments.companyId, companyId), eq(saleInstallments.saleId, id))).orderBy(saleInstallments.number);
+    if (ids.some((partId) => !existing.some((part) => part.id === partId))) throw new BadRequestException('Recebimento não pertence a esta venda');
+    const open = await tx.select().from(receivables)
+      .where(and(eq(receivables.companyId, companyId), eq(receivables.saleId, id))).for('update');
+    if (open.length !== existing.length) throw new ConflictException('Os recebimentos desta venda estão inconsistentes');
+    const movements = open.length ? await tx.select().from(receivableMovements)
+      .where(and(eq(receivableMovements.companyId, companyId), inArray(receivableMovements.receivableId, open.map((row) => row.id)))) : [];
+    const historyByPart = new Map(existing.map((part) => {
+      const receivable = open.find((row) => row.saleInstallmentId === part.id);
+      const history = movements.filter((movement) => movement.receivableId === receivable?.id);
+      const paid = history.reduce((sum, movement) => sum + (movement.kind === 'RECEIPT' ? cents(movement.amount) : -cents(movement.amount)), 0n);
+      return [part.id, { receivable, history, paid }] as const;
+    }));
 
-    await this.database.db.transaction(async (tx) => {
-      const [sale] = await tx.select().from(sales).where(and(eq(sales.companyId, companyId), eq(sales.id, id))).for('update').limit(1);
-      if (!sale) throw new NotFoundException('Pedido não encontrado');
-      if (sale.status !== 'CONFIRMED' || sale.version !== input.expectedVersion) throw new ConflictException('Esta venda foi alterada. Reabra o pedido antes de salvar.');
-      const fiscalState = await saleFiscalState(tx, companyId, id);
-      if (!fiscalState.canEditSale) throw new ConflictException(fiscalState.lockReason);
-      const existing = await tx.select().from(saleInstallments)
-        .where(and(eq(saleInstallments.companyId, companyId), eq(saleInstallments.saleId, id))).orderBy(saleInstallments.number);
-      if (ids.some((partId) => !existing.some((part) => part.id === partId))) throw new BadRequestException('Recebimento não pertence a esta venda');
-      const open = await tx.select().from(receivables)
-        .where(and(eq(receivables.companyId, companyId), eq(receivables.saleId, id))).for('update');
-      if (open.length !== existing.length) throw new ConflictException('Os recebimentos desta venda estão inconsistentes');
-      const movements = open.length ? await tx.select().from(receivableMovements)
-        .where(and(eq(receivableMovements.companyId, companyId), inArray(receivableMovements.receivableId, open.map((row) => row.id)))) : [];
-      const historyByPart = new Map(existing.map((part) => {
-        const receivable = open.find((row) => row.saleInstallmentId === part.id);
-        const history = movements.filter((movement) => movement.receivableId === receivable?.id);
-        const paid = history.reduce((sum, movement) => sum + (movement.kind === 'RECEIPT' ? cents(movement.amount) : -cents(movement.amount)), 0n);
-        return [part.id, { receivable, history, paid }] as const;
-      }));
-
-      for (const part of existing) {
-        const next = input.installments.find((entry) => entry.id === part.id);
-        const state = historyByPart.get(part.id)!;
-        if (!next) {
-          if (state.history.length) throw new ConflictException(`O pagamento ${part.paycode} tem histórico de baixas e não pode ser removido`);
-          await tx.delete(receivables).where(eq(receivables.id, state.receivable!.id));
-          await tx.delete(saleInstallments).where(eq(saleInstallments.id, part.id));
-          continue;
-        }
-        if (cents(next.amount) < state.paid) throw new ConflictException(`O pagamento ${part.paycode} não pode ficar abaixo do valor já baixado`);
-        const receivedOn = 'receivedOn' in next ? next.receivedOn ?? null : null;
-        if (state.history.length && (part.initialReceivedOn !== receivedOn ||
-          (part.initialReceivedOn && (next.amount !== part.amount || next.paymentMethod !== part.paymentMethod)))) {
-          throw new ConflictException(`O pagamento ${part.paycode} já tem baixas; data, forma e valor do recebimento inicial devem ser preservados`);
-        }
+    for (const part of existing) {
+      const nextIndex = input.installments.findIndex((entry) => entry.id === part.id);
+      const next = input.installments[nextIndex];
+      const state = historyByPart.get(part.id)!;
+      if (!next) {
+        if (state.history.length) throw new ConflictException(`O pagamento ${part.paycode} tem histórico de baixas e não pode ser removido`);
+        await tx.delete(receivables).where(eq(receivables.id, state.receivable!.id));
+        await tx.delete(saleInstallments).where(eq(saleInstallments.id, part.id));
+        continue;
+      }
+      if (cents(next.amount) < state.paid) throw new ConflictException(`O pagamento ${part.paycode} não pode ficar abaixo do valor já baixado`);
+      const receivedOn = 'receivedOn' in next ? next.receivedOn ?? null : null;
+      if (state.history.length && (part.initialReceivedOn !== receivedOn ||
+        (part.initialReceivedOn && (next.amount !== part.amount || next.paymentMethod !== part.paymentMethod)))) {
+        throw new ConflictException(`O pagamento ${part.paycode} já tem baixas; data, forma e valor do recebimento inicial devem ser preservados`);
+      }
+      if (part.number !== nextIndex + 1) {
         await tx.update(saleInstallments).set({ number: part.number + 1000 }).where(eq(saleInstallments.id, part.id));
       }
+    }
 
-      const reservedCodes = new Set(existing.map((part) => part.paycode).filter((code): code is string => !!code));
-      for (const [index, part] of input.installments.entries()) {
-        const dueOn = 'dueOn' in part ? part.dueOn ?? null : null;
-        const initialReceivedOn = 'receivedOn' in part ? part.receivedOn ?? null : null;
-        if (part.id) {
-          const old = existing.find((entry) => entry.id === part.id)!;
-          const state = historyByPart.get(old.id)!;
+    const reservedCodes = new Set(existing.map((part) => part.paycode).filter((code): code is string => !!code));
+    for (const [index, part] of input.installments.entries()) {
+      const dueOn = 'dueOn' in part ? part.dueOn ?? null : null;
+      const initialReceivedOn = 'receivedOn' in part ? part.receivedOn ?? null : null;
+      if (part.id) {
+        const old = existing.find((entry) => entry.id === part.id)!;
+        const state = historyByPart.get(old.id)!;
+        const receivable = state.receivable!;
+        const registerInitial = initialReceivedOn !== null && !state.history.length;
+        if (old.number !== index + 1 || old.paymentMethod !== part.paymentMethod || old.amount !== part.amount ||
+          old.dueOn !== dueOn || old.initialReceivedOn !== initialReceivedOn || registerInitial) {
           await tx.update(saleInstallments).set({
             number: index + 1, paymentMethod: part.paymentMethod, amount: part.amount, dueOn, initialReceivedOn, updatedAt: new Date(),
           }).where(eq(saleInstallments.id, old.id));
-          await tx.update(receivables).set({ originalAmount: part.amount, dueOn, updatedAt: new Date() })
-            .where(eq(receivables.id, state.receivable!.id));
-          if (initialReceivedOn && !state.history.length) {
-            await tx.insert(receivableMovements).values({ companyId, receivableId: state.receivable!.id, kind: 'RECEIPT',
-              amount: part.amount, paymentMethod: part.paymentMethod, effectiveOn: initialReceivedOn, createdByUserId: userId });
-          }
-        } else {
-          let code = paycodes(1)[0];
-          while (reservedCodes.has(code)) code = paycodes(1)[0];
-          reservedCodes.add(code);
-          const [inserted] = await tx.insert(saleInstallments).values({ companyId, saleId: id, number: index + 1,
-            paycode: code, paymentMethod: part.paymentMethod, amount: part.amount, dueOn, initialReceivedOn })
-            .returning({ id: saleInstallments.id });
-          const [receivable] = await tx.insert(receivables).values({ companyId, saleId: id, saleInstallmentId: inserted.id,
-            originalAmount: part.amount, dueOn }).returning({ id: receivables.id });
-          if (initialReceivedOn) await tx.insert(receivableMovements).values({ companyId, receivableId: receivable.id,
-            kind: 'RECEIPT', amount: part.amount, paymentMethod: part.paymentMethod,
-            effectiveOn: initialReceivedOn, createdByUserId: userId });
         }
+        if (receivable.originalAmount !== part.amount || receivable.dueOn !== dueOn || registerInitial) {
+          await tx.update(receivables).set({ originalAmount: part.amount, dueOn, updatedAt: new Date() })
+            .where(eq(receivables.id, receivable.id));
+        }
+        if (registerInitial) {
+          await tx.insert(receivableMovements).values({ companyId, receivableId: receivable.id, kind: 'RECEIPT',
+            amount: part.amount, paymentMethod: part.paymentMethod, effectiveOn: initialReceivedOn, createdByUserId: userId });
+        }
+      } else {
+        let code = paycodes(1)[0];
+        while (reservedCodes.has(code)) code = paycodes(1)[0];
+        reservedCodes.add(code);
+        const [inserted] = await tx.insert(saleInstallments).values({ companyId, saleId: id, number: index + 1,
+          paycode: code, paymentMethod: part.paymentMethod, amount: part.amount, dueOn, initialReceivedOn })
+          .returning({ id: saleInstallments.id });
+        const [receivable] = await tx.insert(receivables).values({ companyId, saleId: id, saleInstallmentId: inserted.id,
+          originalAmount: part.amount, dueOn }).returning({ id: receivables.id });
+        if (initialReceivedOn) await tx.insert(receivableMovements).values({ companyId, receivableId: receivable.id,
+          kind: 'RECEIPT', amount: part.amount, paymentMethod: part.paymentMethod,
+          effectiveOn: initialReceivedOn, createdByUserId: userId });
       }
+    }
 
+    const keepItems = current.items.length === prepared.itemRows.length && prepared.itemRows.every((row, index) => {
+      const { id: currentId, saleId: _saleId, createdAt: _createdAt, updatedAt: _updatedAt, ...saved } = current.items[index];
+      return input.items[index].id === currentId && isDeepStrictEqual(row, saved);
+    });
+    if (!keepItems) {
       await tx.delete(saleItems).where(and(eq(saleItems.companyId, companyId), eq(saleItems.saleId, id)));
       await tx.insert(saleItems).values(prepared.itemRows.map((row) => ({ ...row, saleId: id })));
-      await this.files.syncSaleInTx(tx, { companyId, userId }, id, input.attachmentIds);
-      await tx.update(sales).set({
-        customerId: prepared.customer.id, customerKindSnapshot: prepared.customer.kind,
-        customerNameSnapshot: prepared.customer.name, customerTaxIdSnapshot: prepared.customer.taxId,
-        workOrderNumber: input.workOrderNumber ?? null, soldOn: input.soldOn,
-        notes: input.notes ?? null, fiscalSeriesId: prepared.fiscalSeriesId,
-        ...prepared.totals, version: sale.version + 1, updatedAt: new Date(),
-      }).where(eq(sales.id, id));
-      if (sale.workOrderNumber !== (input.workOrderNumber ?? null)) await tx.insert(saleReferenceHistory).values({
-        companyId, saleId: id, oldWorkOrderNumber: sale.workOrderNumber,
-        newWorkOrderNumber: input.workOrderNumber ?? null, actorUserId: userId,
-      });
+    }
+    await this.files.syncSaleInTx(tx, { companyId, userId }, id, input.attachmentIds);
+    const keepCustomer = preserveCustomerSnapshot && prepared.customer.id === sale.customerId;
+    await tx.update(sales).set({
+      customerId: prepared.customer.id,
+      customerKindSnapshot: keepCustomer ? sale.customerKindSnapshot : prepared.customer.kind,
+      customerNameSnapshot: keepCustomer ? sale.customerNameSnapshot : prepared.customer.name,
+      customerTaxIdSnapshot: keepCustomer ? sale.customerTaxIdSnapshot : prepared.customer.taxId,
+      workOrderNumber: input.workOrderNumber ?? null, soldOn: input.soldOn,
+      notes: input.notes ?? null, fiscalSeriesId: prepared.fiscalSeriesId,
+      ...prepared.totals, version: sale.version + 1, updatedAt: new Date(),
+    }).where(eq(sales.id, id));
+    if (sale.workOrderNumber !== (input.workOrderNumber ?? null)) await tx.insert(saleReferenceHistory).values({
+      companyId, saleId: id, oldWorkOrderNumber: sale.workOrderNumber,
+      newWorkOrderNumber: input.workOrderNumber ?? null, actorUserId: userId,
     });
-    return this.get(companyId, id);
+    return this.getInTx(tx, companyId, id);
   }
 
-  /** Valida e confirma o rascunho dentro da transação recebida. */
-  async confirmInTx(tx: SalesTx, actor: Actor, id: string, input: ConfirmSaleInput, entry: string) {
-    const { companyId, userId } = actor;
-    const { proposal, sale } = await this.lockSaleAndProposalInTx(tx, companyId, id);
-    assertDraft(sale, input.expectedVersion);
-    await requireMembershipPermission(tx, userId, companyId, 'sales.create', entry);
-    requireInitialReceipts(actor, input.initialReceipts.length, entry);
+  private async confirmationFactsInTx(tx: SalesTx, companyId: string, sale: typeof sales.$inferSelect,
+    initialReceipts?: ConfirmSaleInput['initialReceipts']) {
     const [customer] = await tx.select().from(customers).where(and(eq(customers.companyId, companyId), eq(customers.id, sale.customerId))).limit(1);
     const items = await tx.select().from(saleItems)
-      .where(and(eq(saleItems.companyId, companyId), eq(saleItems.saleId, id))).orderBy(saleItems.position);
-    const installments = await tx.select().from(saleInstallments).where(and(eq(saleInstallments.companyId, companyId), eq(saleInstallments.saleId, id))).orderBy(saleInstallments.number);
+      .where(and(eq(saleItems.companyId, companyId), eq(saleItems.saleId, sale.id))).orderBy(saleItems.position);
+    const installments = await tx.select().from(saleInstallments).where(and(eq(saleInstallments.companyId, companyId), eq(saleInstallments.saleId, sale.id))).orderBy(saleInstallments.number);
     const serviceIds = [...new Set(items.map(item => item.serviceId))];
     const activeServices = serviceIds.length ? await tx.select({ id: services.id }).from(services)
       .where(and(eq(services.companyId, companyId), eq(services.status, 'ACTIVE'), inArray(services.id, serviceIds))) : [];
@@ -484,8 +534,26 @@ export class SalesService {
         grossAmount: item.grossAmount, totalAmount: item.totalAmount,
       })),
       installments: installments.map(part => ({ id: part.id, amount: part.amount, initialReceivedOn: part.initialReceivedOn })),
-      initialReceipts: input.initialReceipts,
+      initialReceipts: initialReceipts ?? savedInitialReceipts(installments),
     });
+    return { customer, installments, issues };
+  }
+
+  /** Pendências para confirmar, considerando os recebimentos iniciais marcados nas parcelas. */
+  async confirmationIssuesInTx(tx: SalesTx, companyId: string, id: string) {
+    const [sale] = await tx.select().from(sales).where(and(eq(sales.companyId, companyId), eq(sales.id, id))).limit(1);
+    if (!sale) throw await this.missingSale(tx, companyId, id);
+    return (await this.confirmationFactsInTx(tx, companyId, sale)).issues;
+  }
+
+  /** Valida e confirma o rascunho dentro da transação recebida. */
+  async confirmInTx(tx: SalesTx, actor: Actor, id: string, input: ConfirmSaleInput, entry: string): Promise<{ crm: SaleConfirmedCrmEffect | null }> {
+    const { companyId, userId } = actor;
+    const { proposal, sale } = await this.lockSaleAndProposalInTx(tx, companyId, id);
+    assertDraft(sale, input.expectedVersion);
+    await requireMembershipPermission(tx, userId, companyId, 'sales.create', entry);
+    requireInitialReceipts(actor, input.initialReceipts.length, entry);
+    const { customer, installments, issues } = await this.confirmationFactsInTx(tx, companyId, sale, input.initialReceipts);
     if (issues.length || !customer) {
       throw new UnprocessableEntityException({
         statusCode: 422, code: 'SALE_NOT_READY', message: issues.map(issue => issue.message).join(' '), errors: issues,
@@ -507,7 +575,8 @@ export class SalesService {
         companyId, saleId: id, oldWorkOrderNumber: null, newWorkOrderNumber: sale.workOrderNumber, actorUserId: userId,
       });
     }
-    if (proposal) await markProposalSaleConfirmedInTx(tx, actor, proposal, { saleId: id, orderCode: sale.orderCode });
+    const crm = proposal ? await markProposalSaleConfirmedInTx(tx, actor, proposal, { saleId: id, orderCode: sale.orderCode }) : null;
+    return { crm };
   }
 
   /** Fluxos que alteram proposta e venda sempre travam a proposta primeiro. */
@@ -527,7 +596,7 @@ export class SalesService {
   }
 
   /** Corpo de `cancel`, dentro da transação recebida. */
-  async cancelInTx(tx: SalesTx, companyId: string, id: string, userId: string, expectedVersion: number, reason: string) {
+  async cancelInTx(tx: SalesTx, companyId: string, id: string, userId: string, expectedVersion: number, reason: string): Promise<{ crm: SaleCanceledCrmEffect | null }> {
     const { sale, proposal } = await this.lockSaleAndProposalInTx(tx, companyId, id);
     if (sale.status === 'DRAFT') {
       throw new ConflictException({ statusCode: 409, code: 'SALE_IS_DRAFT', message: 'Use "Descartar rascunho" para excluir este pedido.' });
@@ -543,7 +612,8 @@ export class SalesService {
     }
     await tx.update(sales).set({ status: 'CANCELED', canceledAt: new Date(), version: sale.version + 1, updatedAt: new Date() }).where(eq(sales.id, id));
     await tx.insert(saleStatusHistory).values({ companyId, saleId: id, fromStatus: sale.status, toStatus: 'CANCELED', reason, actorUserId: userId });
-    if (proposal) await revertProposalConversionInTx(tx, { companyId, userId }, proposal, { saleId: id, orderCode: sale.orderCode }, reason);
+    const crm = proposal ? await revertProposalConversionInTx(tx, { companyId, userId }, proposal, { saleId: id, orderCode: sale.orderCode }, reason) : null;
+    return { crm };
   }
 
   async cancel(companyId: string, id: string, userId: string, expectedVersion: number, reason: string) {
@@ -551,45 +621,64 @@ export class SalesService {
     return this.get(companyId, id);
   }
 
-  /** Descarte físico e atômico, com a mesma ordem de locks da confirmação e exclusão. */
   async discardDraft(actor: Actor, id: string, expectedVersion: number, entry: string) {
-    const { companyId, userId } = actor;
-    const discarded = await this.database.db.transaction(async tx => {
-      const { sale, proposal } = await this.lockSaleAndProposalInTx(tx, companyId, id);
-      assertDraft(sale, expectedVersion);
-      requirePermission(actor, sale.createdByUserId === userId ? 'sales.create' : 'sales.delete', entry);
-      const [emission] = await tx.select({ id: nfseEmissionRequests.id }).from(nfseEmissionRequests)
-        .where(and(eq(nfseEmissionRequests.companyId, companyId), eq(nfseEmissionRequests.saleId, id))).limit(1);
-      const [dps] = await tx.select({ id: nfseDps.id }).from(nfseDps)
-        .where(and(eq(nfseDps.companyId, companyId), eq(nfseDps.sourceSaleId, id))).limit(1);
-      if (emission || dps) {
-        throw new ConflictException({
-          statusCode: 409, code: 'SALE_HAS_FISCAL_RECORDS', message: 'Este rascunho tem registros fiscais e não pode ser descartado.',
-        });
-      }
-      const [receivable] = await tx.select({ id: receivables.id }).from(receivables)
-        .where(and(eq(receivables.companyId, companyId), eq(receivables.saleId, id))).limit(1);
-      if (receivable) {
-        throw new ConflictException({
-          statusCode: 409, code: 'SALE_HAS_RECEIVABLES', message: 'Este rascunho tem contas a receber e não pode ser descartado.',
-        });
-      }
+    const { log } = await this.database.db.transaction((tx) => this.discardDraftInTx(tx, actor, id, expectedVersion, entry));
+    this.logger.log(log);
+  }
 
-      await this.files.releaseSaleFilesInTx(tx, companyId, id);
-      await tx.delete(nfsePreviews).where(and(eq(nfsePreviews.companyId, companyId), eq(nfsePreviews.saleId, id)));
-      await tx.delete(saleStatusHistory).where(and(eq(saleStatusHistory.companyId, companyId), eq(saleStatusHistory.saleId, id)));
-      await tx.delete(saleReferenceHistory).where(and(eq(saleReferenceHistory.companyId, companyId), eq(saleReferenceHistory.saleId, id)));
-      await tx.delete(saleInstallments).where(and(eq(saleInstallments.companyId, companyId), eq(saleInstallments.saleId, id)));
-      await tx.delete(saleItems).where(and(eq(saleItems.companyId, companyId), eq(saleItems.saleId, id)));
-      await tx.delete(sales).where(and(eq(sales.companyId, companyId), eq(sales.id, id)));
-      await tx.update(saleOrderCodes).set({ discardedAt: new Date(), discardedByUserId: userId })
-        .where(and(eq(saleOrderCodes.companyId, companyId), eq(saleOrderCodes.orderCode, sale.orderCode)));
-      if (proposal) await recordSaleDraftDiscardedInTx(tx, actor, proposal, { saleId: id, orderCode: sale.orderCode });
-      return sale;
-    });
-    this.logger.log({
-      event: 'sale_draft_discarded', companyId, saleId: id, orderCode: discarded.orderCode, userId, sourceProposalId: discarded.sourceProposalId,
-    });
+  /** Descarte físico e atômico. O chamador emite o log depois do commit. */
+  async discardDraftInTx(tx: SalesTx, actor: Actor, id: string, expectedVersion: number, entry: string): Promise<{ log: SaleDraftDiscardedLog }> {
+    const { companyId, userId } = actor;
+    const { sale, proposal } = await this.lockSaleAndProposalInTx(tx, companyId, id);
+    assertDraft(sale, expectedVersion);
+    requirePermission(actor, sale.createdByUserId === userId ? 'sales.create' : 'sales.delete', entry);
+    const [emission] = await tx.select({ id: nfseEmissionRequests.id }).from(nfseEmissionRequests)
+      .where(and(eq(nfseEmissionRequests.companyId, companyId), eq(nfseEmissionRequests.saleId, id))).limit(1);
+    const [dps] = await tx.select({ id: nfseDps.id }).from(nfseDps)
+      .where(and(eq(nfseDps.companyId, companyId), eq(nfseDps.sourceSaleId, id))).limit(1);
+    if (emission || dps) {
+      throw new ConflictException({
+        statusCode: 409, code: 'SALE_HAS_FISCAL_RECORDS', message: 'Este rascunho tem registros fiscais e não pode ser descartado.',
+      });
+    }
+    const [receivable] = await tx.select({ id: receivables.id }).from(receivables)
+      .where(and(eq(receivables.companyId, companyId), eq(receivables.saleId, id))).limit(1);
+    if (receivable) {
+      throw new ConflictException({
+        statusCode: 409, code: 'SALE_HAS_RECEIVABLES', message: 'Este rascunho tem contas a receber e não pode ser descartado.',
+      });
+    }
+
+    await this.files.releaseSaleFilesInTx(tx, companyId, id);
+    await tx.delete(nfsePreviews).where(and(eq(nfsePreviews.companyId, companyId), eq(nfsePreviews.saleId, id)));
+    await tx.delete(saleStatusHistory).where(and(eq(saleStatusHistory.companyId, companyId), eq(saleStatusHistory.saleId, id)));
+    await tx.delete(saleReferenceHistory).where(and(eq(saleReferenceHistory.companyId, companyId), eq(saleReferenceHistory.saleId, id)));
+    await tx.delete(saleInstallments).where(and(eq(saleInstallments.companyId, companyId), eq(saleInstallments.saleId, id)));
+    await tx.delete(saleItems).where(and(eq(saleItems.companyId, companyId), eq(saleItems.saleId, id)));
+    await tx.delete(sales).where(and(eq(sales.companyId, companyId), eq(sales.id, id)));
+    await tx.update(saleOrderCodes).set({ discardedAt: new Date(), discardedByUserId: userId })
+      .where(and(eq(saleOrderCodes.companyId, companyId), eq(saleOrderCodes.orderCode, sale.orderCode)));
+    if (proposal) await recordSaleDraftDiscardedInTx(tx, actor, proposal, { saleId: id, orderCode: sale.orderCode });
+    return { log: { event: 'sale_draft_discarded', companyId, saleId: id, orderCode: sale.orderCode, userId, sourceProposalId: sale.sourceProposalId } };
+  }
+
+  /** Acrescenta anexos sob a trava da venda e incrementa a versão usada pelo editor. */
+  async attachFilesInTx(tx: SalesTx, actor: Actor, saleId: string, fileIds: string[], entry: string) {
+    const { companyId, userId } = actor;
+    const { sale } = await this.lockSaleAndProposalInTx(tx, companyId, saleId);
+    requirePermission(actor, 'sales.attachments_view', entry);
+    if (sale.status === 'CANCELED') throw new ConflictException('Pedido cancelado não recebe anexos');
+    if (sale.status === 'DRAFT') {
+      requirePermission(actor, 'sales.create', entry);
+    } else {
+      requirePermission(actor, 'sales.edit', entry);
+      const fiscalState = await saleFiscalState(tx, companyId, saleId);
+      if (!fiscalState.canEditSale) throw new ConflictException(fiscalState.lockReason);
+    }
+    const files = await this.files.attachToSaleInTx(tx, { companyId, userId }, saleId, fileIds);
+    const [updated] = await tx.update(sales).set({ version: sale.version + 1, updatedAt: new Date() })
+      .where(and(eq(sales.companyId, companyId), eq(sales.id, saleId))).returning();
+    return { sale: updated, files };
   }
 
   async history(companyId: string, id: string) {

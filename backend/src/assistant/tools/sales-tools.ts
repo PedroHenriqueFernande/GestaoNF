@@ -70,20 +70,30 @@ export function createSaleDetailTool(db: Db, salesService: SalesService): ReadTo
   }).strict();
   return {
     kind: 'READ', name: 'consultar_venda', permission: 'sales.access',
-    description: 'Mostra um pedido pelo número de 5 dígitos (aceita "#12345" ou "pedido 12345"): cliente, itens, parcelas, o que já foi recebido e o que falta.',
+    description: 'Mostra um pedido pelo número de 5 dígitos (aceita "#12345" ou "pedido 12345"): cliente, itens, parcelas, o que já foi recebido e o que falta. Itens têm número para indicar qual serviço alterar. Em rascunho, mostra o que falta para confirmar.',
     parameters: { type: 'object', properties: { numero_pedido: { type: 'string', description: 'Número do pedido com 5 dígitos.' } }, required: ['numero_pedido'], additionalProperties: false },
     async run(ctx, raw) {
       const args = parseToolArgs(schema, raw);
-      const [match] = await db.select({ id: sales.id }).from(sales).where(and(eq(sales.companyId, ctx.companyId), eq(sales.orderCode, args.numero_pedido))).limit(1);
-      if (!match) throw new NotFoundException('Pedido não encontrado');
-      const sale = presentSale(ctx.actor, await salesService.get(ctx.companyId, match.id));
+      const { sale, pending } = await db.transaction(async (tx) => {
+        const [match] = await tx.select({ id: sales.id }).from(sales).where(and(eq(sales.companyId, ctx.companyId), eq(sales.orderCode, args.numero_pedido))).limit(1);
+        if (!match) throw new NotFoundException('Pedido não encontrado');
+        const sale = presentSale(ctx.actor, await salesService.getInTx(tx, ctx.companyId, match.id));
+        const pending = sale.status === 'DRAFT'
+          ? (await salesService.confirmationIssuesInTx(tx, ctx.companyId, match.id)).map((issue) => issue.message)
+          : [];
+        return { sale, pending };
+      }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
       const output = compact({
         pedido: sale.orderCode, situacao: label(sale.status), cliente: sale.customerNameSnapshot, data: sale.soldOn, os: sale.workOrderNumber, total: sale.totalAmount,
         quantidadeItens: sale.items.length, quantidadeParcelas: sale.installments.length,
-        itens: sale.items.map((item) => ({ servico: item.serviceNameSnapshot, descricao: item.descriptionSnapshot, quantidade: item.quantity, total: item.totalAmount })),
+        itens: sale.items.map((item) => ({ numero: item.position, servico: item.serviceNameSnapshot, descricao: item.descriptionSnapshot, quantidade: item.quantity, total: item.totalAmount })),
+        pendencias: pending.length ? pending : undefined,
         parcelas: sale.installments.map((part) => ({ numero: part.number, forma: label(part.paymentMethod), valor: part.amount, vencimento: part.dueOn, recebidaEm: part.initialReceivedOn, recebido: part.paidAmount, restante: part.remainingAmount, situacao: label(part.paymentStatus) })),
       }) as Record<string, unknown>;
-      return { output, memory: `Pedido ${sale.orderCode}: ${sale.customerNameSnapshot}, ${money(sale.totalAmount)}, ${label(sale.status)}.` };
+      return {
+        output,
+        memory: `Pedido ${sale.orderCode}: ${sale.customerNameSnapshot}, ${money(sale.totalAmount)}, ${label(sale.status)}.${pending.length ? ` Falta para confirmar: ${pending.join(' ')}` : ''}`,
+      };
     },
   };
 }

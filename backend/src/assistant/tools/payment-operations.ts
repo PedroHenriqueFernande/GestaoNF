@@ -1,13 +1,12 @@
 // backend/src/assistant/tools/payment-operations.ts
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { z } from 'zod';
-import { lockProposalInTx } from '../../crm/proposal-sale-link.js';
 import { amount, cents } from '../../sales/sales-money.js';
 import { receiptSchema } from '../../sales/sales.schemas.js';
 import type { SalesPaymentsService } from '../../sales/sales-payments.service.js';
 import type { SalesService, SalesTx } from '../../sales/sales.service.js';
-import type { DbExecutor } from '../db-types.js';
-import { brDate, findInstallment, findSale, isoDate, money, orderNumber, PAYMENT_METHODS, PAYMENT_NAMES, paymentLabel, toMoney } from './sale-support.js';
+import { crmCanceledLine } from './sale-summary.js';
+import { brDate, findInstallment, findSale, isoDate, lockSaleForWrite, money, orderNumber, PAYMENT_METHODS, PAYMENT_NAMES, paymentLabel, toMoney } from './sale-support.js';
 import type { WriteOperation } from './types.js';
 import { VERSION_CONFLICT_MESSAGE } from './write-support.js';
 
@@ -17,13 +16,6 @@ import { VERSION_CONFLICT_MESSAGE } from './write-support.js';
  * A edição da venda pela web muda o valor da parcela sem criar movimento e incrementa `sales.version`; recebimento e estorno não incrementam. */
 const installmentVersion = (receivable: { id: string; originalAmount: string }, movementCount: number, saleVersion: number) => `${receivable.id}:${movementCount}:${receivable.originalAmount}:${saleVersion}`;
 const assertVersion = (actual: string, expected: string | undefined) => { if (expected !== undefined && actual !== expected) throw new ConflictException(VERSION_CONFLICT_MESSAGE); };
-
-/** O lote pode cancelar a venda depois de um estorno. Já no pagamento, trava proposta → venda. */
-async function lockSaleForPayment(tx: DbExecutor, companyId: string, orderCode: string) {
-  const sale = await findSale(tx, companyId, orderCode);
-  if (sale.sourceProposalId) await lockProposalInTx(tx, companyId, sale.sourceProposalId);
-  return findSale(tx, companyId, orderCode, { lock: true });
-}
 
 const receiptArgs = z.object({ numero_pedido: orderNumber, parcela: z.number().int().positive(), valor: z.string().trim().min(1).nullish(), forma: z.enum(PAYMENT_NAMES), recebido_em: isoDate.nullish(), referencia: z.string().trim().min(1).max(100).nullish() }).strict();
 
@@ -35,7 +27,7 @@ export function receiptOperation(payments: SalesPaymentsService): WriteOperation
     schema: receiptArgs,
     summarize: (args) => `Baixa no pedido ${String(args.numero_pedido)}, parcela ${String(args.parcela)}`,
     async execute(tx, ctx, args, options) {
-      const sale = await lockSaleForPayment(tx, ctx.companyId, args.numero_pedido);
+      const sale = await lockSaleForWrite(tx, ctx.companyId, { orderCode: args.numero_pedido });
       const { part, receivable, movements, remaining } = await findInstallment(tx, ctx.companyId, sale, args.parcela, { lock: true });
       const version = installmentVersion(receivable, movements.length, sale.version);
       assertVersion(version, options.expectedVersion);
@@ -63,7 +55,7 @@ export function reverseOperation(payments: SalesPaymentsService): WriteOperation
     schema: reverseArgs,
     summarize: (args) => `Estorno no pedido ${String(args.numero_pedido)}, parcela ${String(args.parcela)}`,
     async execute(tx, ctx, args, options) {
-      const sale = await lockSaleForPayment(tx, ctx.companyId, args.numero_pedido);
+      const sale = await lockSaleForWrite(tx, ctx.companyId, { orderCode: args.numero_pedido });
       const { receivable, movements } = await findInstallment(tx, ctx.companyId, sale, args.parcela, { lock: true });
       const version = installmentVersion(receivable, movements.length, sale.version);
       assertVersion(version, options.expectedVersion);
@@ -90,7 +82,7 @@ export function cancelSaleOperation(salesService: SalesService): WriteOperation<
   return {
     kind: 'WRITE', name: 'cancelar_venda', permission: 'sales.delete', versionScope: 'sale', requiresVersion: true,
     versionKey: (args) => args.numero_pedido,
-    description: 'Cancela um pedido. dados: {"numero_pedido": "12345", "motivo": texto obrigatório}. Pedido com valor recebido precisa de estorno antes: proponha estornar_recebimento e cancelar_venda na mesma proposta, nessa ordem. Pedido com nota fiscal emitida não pode ser cancelado pelo Nero. Rascunho não pode ser cancelado: oriente a usar "Descartar rascunho" no Portal de Serviços.',
+    description: 'Cancela um pedido. dados: {"numero_pedido": "12345", "motivo": texto obrigatório}. Pedido com valor recebido precisa de estorno antes: proponha estornar_recebimento e cancelar_venda na mesma proposta, nessa ordem. Pedido com nota fiscal emitida não pode ser cancelado pelo Nero. Rascunho não é cancelado: use descartar_rascunho.',
     schema: cancelArgs,
     summarize: (args) => `Cancelar pedido ${String(args.numero_pedido)}`,
     async execute(tx, ctx, args, options) {
@@ -98,10 +90,10 @@ export function cancelSaleOperation(salesService: SalesService): WriteOperation<
       const sale = await findSale(tx, ctx.companyId, args.numero_pedido);
       const version = String(sale.version);
       assertVersion(version, options.expectedVersion);
-      await salesService.cancelInTx(tx as SalesTx, ctx.companyId, sale.id, ctx.userId, sale.version, args.motivo);
+      const { crm } = await salesService.cancelInTx(tx as SalesTx, ctx.companyId, sale.id, ctx.userId, sale.version, args.motivo);
       return {
         entityId: sale.id, label: `Pedido ${sale.orderCode} cancelado`, version, versionKey: sale.orderCode,
-        summary: `Cancelar pedido ${sale.orderCode} (${sale.customerNameSnapshot}, ${money(sale.totalAmount)}) — motivo: ${args.motivo}`,
+        summary: `Cancelar pedido ${sale.orderCode} (${sale.customerNameSnapshot}, ${money(sale.totalAmount)}) — motivo: ${args.motivo}${crm ? ` · ${crmCanceledLine(crm)}` : ''}`,
       };
     },
   };

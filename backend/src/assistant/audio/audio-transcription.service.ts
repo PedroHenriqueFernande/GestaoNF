@@ -10,7 +10,7 @@ import { NERO_TRANSCRIBER, type NeroTranscriber } from './transcriber.js';
 
 type InboxEvent = typeof whatsappInboxEvents.$inferSelect;
 export type AudioRejection = 'TOO_LONG' | 'TOO_LARGE' | 'DAILY_LIMIT' | 'UNSUPPORTED' | 'EMPTY' | 'FAILED';
-export type TranscriptionOutcome = { ok: true; text: string } | { ok: false; reason: AudioRejection };
+export type TranscriptionOutcome = { ok: true; text: string } | { ok: false; reason: AudioRejection | 'REDACTED' };
 
 /** Respostas ao usuário para cada recusa, em linguagem simples. */
 export const AUDIO_REPLIES: Record<AudioRejection, string> = {
@@ -60,12 +60,15 @@ export class AudioTranscriptionService {
   }
 
   private async reject(event: InboxEvent, reason: AudioRejection, seconds: number | null = null): Promise<TranscriptionOutcome> {
-    await this.database.db.update(whatsappInboxEvents).set({ transcriptionStatus: reason === 'FAILED' ? 'FAILED' : reason === 'EMPTY' ? 'EMPTY' : 'REJECTED', mediaSeconds: seconds, transcribedAt: new Date() })
-      .where(eq(whatsappInboxEvents.id, event.id));
-    return { ok: false, reason };
+    const [updated] = await this.database.db.update(whatsappInboxEvents).set({ transcriptionStatus: reason === 'FAILED' ? 'FAILED' : reason === 'EMPTY' ? 'EMPTY' : 'REJECTED', mediaSeconds: seconds, transcribedAt: new Date() })
+      .where(eq(whatsappInboxEvents.id, event.id)).returning({ redactedAt: whatsappInboxEvents.redactedAt });
+    return { ok: false, reason: !updated || updated.redactedAt ? 'REDACTED' : reason };
   }
 
   async transcribe(event: InboxEvent): Promise<TranscriptionOutcome> {
+    const [current] = await this.database.db.select({ redactedAt: whatsappInboxEvents.redactedAt }).from(whatsappInboxEvents)
+      .where(eq(whatsappInboxEvents.id, event.id)).limit(1);
+    if (!current || current.redactedAt) return { ok: false, reason: 'REDACTED' };
     if (event.transcriptionStatus === 'DONE' && event.messageText) return { ok: true, text: event.messageText };
     const audio = (event.payload as { audio?: { id?: unknown; mime_type?: unknown; sha256?: unknown } } | null)?.audio;
     if (!audio || typeof audio.id !== 'string') return this.reject(event, 'FAILED');
@@ -102,8 +105,11 @@ export class AudioTranscriptionService {
       return this.reject(event, 'FAILED', seconds);
     }
     if (!text.replace(/[\s.…,!?;:-]/g, '')) return this.reject(event, 'EMPTY', seconds);
-    await this.database.db.update(whatsappInboxEvents).set({ messageText: text, transcriptionStatus: 'DONE', mediaSeconds: seconds, transcribedAt: new Date() })
-      .where(eq(whatsappInboxEvents.id, event.id));
+    const [updated] = await this.database.db.update(whatsappInboxEvents).set({
+      messageText: sql`CASE WHEN ${whatsappInboxEvents.redactedAt} IS NULL THEN ${text} END`,
+      transcriptionStatus: 'DONE', mediaSeconds: seconds, transcribedAt: new Date(),
+    }).where(eq(whatsappInboxEvents.id, event.id)).returning({ redactedAt: whatsappInboxEvents.redactedAt });
+    if (!updated || updated.redactedAt) return { ok: false, reason: 'REDACTED' };
     return { ok: true, text };
   }
 }

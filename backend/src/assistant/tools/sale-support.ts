@@ -3,6 +3,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { receivableMovements, receivables, saleInstallments, sales } from '@gestaonf/database/schema';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { lockProposalInTx } from '../../crm/proposal-sale-link.js';
 import { cents } from '../../sales/sales-money.js';
 import type { DbExecutor } from '../db-types.js';
 import { brDate, money } from '../nero-format.js';
@@ -53,7 +54,20 @@ export async function findSale(tx: DbExecutor, companyId: string, number: string
   return sale;
 }
 
-/** Parcela N do pedido, com o recebível, os movimentos e o saldo (em centavos). `lock` trava o recebível; chame depois de `findSale` com lock (pedido, depois recebível). */
+/** Trava a proposta de origem e depois a venda. A proposta de origem é imutável após a criação. */
+export async function lockSaleForWrite(tx: DbExecutor, companyId: string, ref: { orderCode: string } | { saleId: string }) {
+  const identifier = 'orderCode' in ref ? eq(sales.orderCode, ref.orderCode) : eq(sales.id, ref.saleId);
+  const filter = and(eq(sales.companyId, companyId), identifier);
+  const missing = () => new NotFoundException('orderCode' in ref ? `Pedido ${ref.orderCode} não encontrado` : 'Pedido não encontrado');
+  const [head] = await tx.select({ sourceProposalId: sales.sourceProposalId }).from(sales).where(filter).limit(1);
+  if (!head) throw missing();
+  if (head.sourceProposalId) await lockProposalInTx(tx, companyId, head.sourceProposalId);
+  const [sale] = await tx.select().from(sales).where(filter).for('update').limit(1);
+  if (!sale) throw missing();
+  return sale;
+}
+
+/** Parcela N do pedido, com o recebível, os movimentos e o saldo (em centavos). `lock` trava o recebível depois de `lockSaleForWrite`. */
 export async function findInstallment(tx: DbExecutor, companyId: string, sale: typeof sales.$inferSelect, number: number, options: { lock?: boolean } = {}) {
   const [part] = await tx.select().from(saleInstallments).where(and(eq(saleInstallments.companyId, companyId), eq(saleInstallments.saleId, sale.id), eq(saleInstallments.number, number))).limit(1);
   if (!part) throw new NotFoundException(`O pedido ${sale.orderCode} não tem a parcela ${number}`);

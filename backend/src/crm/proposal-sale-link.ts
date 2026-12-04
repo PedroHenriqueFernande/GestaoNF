@@ -7,6 +7,8 @@ import { proposalCode } from './proposal-money.js';
 type Proposal = typeof crmProposals.$inferSelect;
 type LinkActor = { companyId: string; userId: string };
 type LinkedSale = { saleId: string; orderCode: string };
+export type SaleConfirmedCrmEffect = { proposalCode: string; opportunityWon: boolean };
+export type SaleCanceledCrmEffect = { proposalCode: string; opportunityReverted: boolean };
 
 /** O vínculo ativo é o mesmo no índice, nos comandos e nas leituras do CRM. */
 export function activeProposalSale(companyId: string | SQLWrapper, proposalId: string | SQLWrapper) {
@@ -54,14 +56,15 @@ export async function recordProposalEventInTx(
 }
 
 /** A confirmação do pedido converte a proposta e aplica a automação de vitória quando configurada. */
-export async function markProposalSaleConfirmedInTx(tx: CrmTx, actor: LinkActor, proposal: Proposal, sale: LinkedSale) {
-  if (proposal.status !== 'ACCEPTED') return;
+export async function markProposalSaleConfirmedInTx(tx: CrmTx, actor: LinkActor, proposal: Proposal, sale: LinkedSale): Promise<SaleConfirmedCrmEffect | null> {
+  if (proposal.status !== 'ACCEPTED') return null;
   const now = new Date();
   const [updated] = await tx.update(crmProposals)
     .set({ status: 'CONVERTED', convertedAt: now, version: proposal.version + 1, updatedAt: now })
     .where(eq(crmProposals.id, proposal.id)).returning();
   const [settings] = await tx.select({ win: crmSettings.winOpportunityOnProposalConversion }).from(crmSettings)
     .where(eq(crmSettings.companyId, actor.companyId)).limit(1);
+  let opportunityWon = false;
   if (settings?.win ?? true) {
     const opportunity = await lockOpportunityInTx(tx, proposal);
     if (opportunity.commercialStatus !== 'WON') {
@@ -75,9 +78,11 @@ export async function markProposalSaleConfirmedInTx(tx: CrmTx, actor: LinkActor,
         kind: 'STATUS_CHANGED', actorType: 'USER', actorUserId: actor.userId, ...statusChangeTimestamps(),
         changes: { before: opportunity.commercialStatus, after: 'WON' }, causeReference: `sale:${sale.saleId}`,
       });
+      opportunityWon = true;
     }
   }
   await recordProposalEventInTx(tx, actor, updated, 'SALE_CONFIRMED', { status: 'ACCEPTED' }, { status: 'CONVERTED', ...sale });
+  return { proposalCode: proposalCode(proposal.proposalNumber), opportunityWon };
 }
 
 /** Situação resultante e anterior de uma atividade STATUS_CHANGED, nos dois formatos gravados (aninhado e plano). */
@@ -109,19 +114,20 @@ async function hasOtherConfirmedProposalSale(tx: CrmTx, companyId: string, oppor
 /** Reabre a proposta e desfaz o ganho automático quando nenhum outro pedido de proposta da negociação continua confirmado. */
 export async function revertProposalConversionInTx(
   tx: CrmTx, actor: LinkActor, proposal: Proposal, sale: LinkedSale, reason: string,
-) {
-  if (proposal.status !== 'CONVERTED') return;
+): Promise<SaleCanceledCrmEffect | null> {
+  if (proposal.status !== 'CONVERTED') return null;
   const opportunity = await lockOpportunityInTx(tx, proposal);
   const now = new Date();
   const [updated] = await tx.update(crmProposals)
     .set({ status: 'ACCEPTED', convertedAt: null, version: proposal.version + 1, updatedAt: now })
     .where(eq(crmProposals.id, proposal.id)).returning();
   await recordProposalEventInTx(tx, actor, updated, 'CONVERSION_REVERTED', { status: 'CONVERTED', ...sale }, { status: 'ACCEPTED' }, reason);
+  const effect = { proposalCode: proposalCode(proposal.proposalNumber), opportunityReverted: false };
 
-  if (opportunity.commercialStatus !== 'WON') return;
+  if (opportunity.commercialStatus !== 'WON') return effect;
   // As leituras abaixo rodam depois do lock da negociação: um cancelamento concorrente já commitado fica visível.
-  if (!(await currentWinIsAutomatic(tx, actor.companyId, opportunity.id))) return;
-  if (await hasOtherConfirmedProposalSale(tx, actor.companyId, opportunity.id, sale.saleId)) return;
+  if (!(await currentWinIsAutomatic(tx, actor.companyId, opportunity.id))) return effect;
+  if (await hasOtherConfirmedProposalSale(tx, actor.companyId, opportunity.id, sale.saleId)) return effect;
 
   await tx.update(crmOpportunities).set({
     commercialStatus: 'QUALIFIED', closedAt: null, reasonCode: null, reasonText: null,
@@ -132,6 +138,7 @@ export async function revertProposalConversionInTx(
     kind: 'STATUS_CHANGED', actorType: 'USER', actorUserId: actor.userId, ...statusChangeTimestamps(),
     changes: { before: 'WON', after: 'QUALIFIED' }, causeReference: `sale-cancel:${sale.saleId}`,
   });
+  return { ...effect, opportunityReverted: true };
 }
 
 /** O descarte gera um evento informativo e mantém a situação da proposta. */

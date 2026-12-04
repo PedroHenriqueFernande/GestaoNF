@@ -6,8 +6,11 @@ import type { ExecutionContext } from '../execution-context.js';
 
 export type ToolControl = { kind: 'SWITCH_COMPANY'; companyName: string | null } | { kind: 'NEW_TOPIC' };
 
+/** Documento enviado com a resposta do turno. O título é uma legenda curta, sem IDs. */
+export type OutgoingDocument = { mediaId: string; fileName: string; title: string };
+
 /** output vai para o modelo; memory é o resumo curto que fica no histórico da conversa. */
-export type ToolResult = { output: Record<string, unknown>; memory: string; control?: ToolControl };
+export type ToolResult = { output: Record<string, unknown>; memory: string; control?: ToolControl; documents?: OutgoingDocument[] };
 
 export type ReadTool = {
   kind: 'READ';
@@ -19,13 +22,27 @@ export type ReadTool = {
   permission: ToolPermission;
   /** Condição de contexto que não é permissão (só `trocar_empresa`: mais de uma empresa). */
   available?(ctx: ExecutionContext): boolean;
+  /** O orquestrador aplica o limite de documentos do turno antes de executar a ferramenta. */
+  sendsDocument?: true;
   run(ctx: ExecutionContext, args: unknown): Promise<ToolResult>;
 };
 
 export type OperationOptions = { idempotencyKey: string; dryRun: boolean; expectedVersion?: string };
 
+/** Evento do domínio emitido na confirmação, depois que a transação é commitada. */
+export type OperationLog = { event: string } & Record<string, unknown>;
+
 /** `summary`: linha do resumo calculada no ensaio; `version`: versão lida no ensaio; `versionKey`: chave do registro versionado (padrão: entityId). */
-export type OperationResult = { entityId: string | null; label: string; summary?: string; version?: string; versionKey?: string };
+export type OperationResult = {
+  entityId: string | null;
+  label: string;
+  summary?: string;
+  version?: string;
+  versionKey?: string;
+  /** Condição do resultado que precisa coincidir com o ensaio, além da versão do registro. */
+  confirmationKey?: string;
+  logs?: OperationLog[];
+};
 
 export type WriteOperation<A = any> = {
   kind: 'WRITE';

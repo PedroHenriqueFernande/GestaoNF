@@ -2,7 +2,7 @@ import { Injectable, ServiceUnavailableException, type OnModuleDestroy } from '@
 import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Readable } from 'node:stream';
-import { contentDisposition, readFilesConfig } from './files.config.js';
+import { contentDisposition, readFilesConfig, R2_PUT_TIMEOUT_MS } from './files.config.js';
 
 export class InvalidStoredContent extends Error {}
 export class ObjectNotUploaded extends Error {}
@@ -80,9 +80,10 @@ export class R2StorageService implements OnModuleDestroy {
     } finally { abort.removeEventListener('abort', abortRead); body.destroy(); }
     return { body: Buffer.concat(chunks), mimeType: object.ContentType };
   }
-  async put(bucket: string, key: string, body: Buffer, mimeType: string, fileName: string) {
+  async put(bucket: string, key: string, body: Buffer, mimeType: string, fileName: string, abortSignal = AbortSignal.timeout(R2_PUT_TIMEOUT_MS)) {
+    abortSignal.throwIfAborted();
     await this.requireClient().send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: mimeType, ContentLength: body.length,
-      ContentDisposition: contentDisposition(fileName, mimeType === 'application/pdf'), CacheControl: 'private, no-store' }), { abortSignal: AbortSignal.timeout(30_000) });
+      ContentDisposition: contentDisposition(fileName, mimeType === 'application/pdf'), CacheControl: 'private, no-store' }), { abortSignal });
   }
   async signDownload(bucket: string, key: string, fileName: string, mimeType: string, download: boolean, expiresIn: number) {
     return getSignedUrl(this.requireClient(), new GetObjectCommand({ Bucket: bucket, Key: key, ResponseContentType: mimeType,

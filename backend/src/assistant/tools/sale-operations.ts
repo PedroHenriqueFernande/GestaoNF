@@ -4,20 +4,31 @@ import { z } from 'zod';
 import { amount, cents, itemAmounts } from '../../sales/sales-money.js';
 import type { CreateSaleInput } from '../../sales/sales.schemas.js';
 import type { SalesService, SalesTx } from '../../sales/sales.service.js';
-import { brDate, isoDate, money, PAYMENT_METHODS, PAYMENT_NAMES, paymentLabel, toMoney, toQuantity } from './sale-support.js';
+import { saleLine } from './sale-summary.js';
+import { isoDate, money, PAYMENT_METHODS, PAYMENT_NAMES, toMoney, toQuantity } from './sale-support.js';
 import type { WriteOperation } from './types.js';
 
-const text = (max: number) => z.string().trim().min(1).max(max).nullish();
+export const text = (max: number) => z.string().trim().min(1).max(max).nullish();
+export const itemCriacao = z.object({ servico_id: z.uuid(), quantidade: z.string().nullish(), valor_unitario: z.string(), desconto: z.string().nullish(), descricao: text(2000) }).strict();
+export const parcelaCriacao = z.object({ forma: z.enum(PAYMENT_NAMES), valor: z.string(), vencimento: isoDate.nullish(), recebida_em: isoDate.nullish() }).strict();
 const argsSchema = z.object({
   cliente_id: z.uuid(),
   data: isoDate,
-  itens: z.array(z.object({ servico_id: z.uuid(), quantidade: z.string().nullish(), valor_unitario: z.string(), desconto: z.string().nullish(), descricao: text(2000) }).strict()).min(1).max(20),
-  parcelas: z.array(z.object({ forma: z.enum(PAYMENT_NAMES), valor: z.string(), vencimento: isoDate.nullish(), recebida_em: isoDate.nullish() }).strict()).min(1).max(12),
+  itens: z.array(itemCriacao).min(1).max(20),
+  parcelas: z.array(parcelaCriacao).min(1).max(12),
   os: text(40), observacoes: text(2000),
 }).strict();
 type Args = z.output<typeof argsSchema>;
+export type SaleArgs = {
+  cliente_id: string;
+  data?: string | null;
+  itens: z.output<typeof itemCriacao>[];
+  parcelas: z.output<typeof parcelaCriacao>[];
+  os?: string | null;
+  observacoes?: string | null;
+};
 
-function toDomain(args: Args): CreateSaleInput {
+export function toSaleInput(args: SaleArgs, options: { requireBalanced: boolean }): CreateSaleInput {
   const items = args.itens.map((item) => ({
     serviceId: item.servico_id, quantity: toQuantity(item.quantidade), unitPrice: toMoney(item.valor_unitario, 'valor unitário'),
     discountAmount: item.desconto ? toMoney(item.desconto, 'desconto') : '0.00', ...(item.descricao ? { description: item.descricao } : {}),
@@ -27,20 +38,16 @@ function toDomain(args: Args): CreateSaleInput {
     const base = { paymentMethod: PAYMENT_METHODS[part.forma], amount: toMoney(part.valor, `valor da parcela ${index + 1}`) };
     return part.recebida_em ? { ...base, receivedOn: part.recebida_em } : { ...base, dueOn: part.vencimento! };
   });
-  const total = items.reduce((sum, item) => sum + cents(itemAmounts(item.quantity, item.unitPrice, item.discountAmount).totalAmount), 0n);
-  const parts = installments.reduce((sum, part) => sum + cents(part.amount), 0n);
-  if (total !== parts) {
-    const difference = parts < total ? `faltam ${money(amount(total - parts))}` : `sobram ${money(amount(parts - total))}`;
-    throw new BadRequestException(`As parcelas somam ${money(amount(parts))}, mas o total da venda é ${money(amount(total))} (${difference}). Ajuste as parcelas.`);
+  if (options.requireBalanced) {
+    const total = items.reduce((sum, item) => sum + cents(itemAmounts(item.quantity, item.unitPrice, item.discountAmount).totalAmount), 0n);
+    const parts = installments.reduce((sum, part) => sum + cents(part.amount), 0n);
+    if (total !== parts) {
+      const difference = parts < total ? `faltam ${money(amount(total - parts))}` : `sobram ${money(amount(parts - total))}`;
+      throw new BadRequestException(`As parcelas somam ${money(amount(parts))}, mas o total da venda é ${money(amount(total))} (${difference}). Ajuste as parcelas.`);
+    }
   }
-  return { customerId: args.cliente_id, soldOn: args.data, items, installments, ...(args.os ? { workOrderNumber: args.os } : {}), ...(args.observacoes ? { notes: args.observacoes } : {}) };
+  return { customerId: args.cliente_id, soldOn: args.data ?? null, items, installments, ...(args.os ? { workOrderNumber: args.os } : {}), ...(args.observacoes ? { notes: args.observacoes } : {}) };
 }
-
-/** Nomes curtos nas parcelas, para o resumo caber em 1024 caracteres mesmo com 12 parcelas. */
-const installmentLabel = (method: string) => method === 'CREDIT_CARD' ? 'crédito' : method === 'DEBIT_CARD' ? 'débito' : paymentLabel(method);
-const shorten = (value: string, max: number) => value.length > max ? `${value.slice(0, max - 1)}…` : value;
-/** "1.0000" → "1"; "1.5000" → "1,5". */
-const quantityText = (value: string) => Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 4 });
 
 export function createSaleOperation(salesService: SalesService): WriteOperation<Args> {
   return {
@@ -49,12 +56,10 @@ export function createSaleOperation(salesService: SalesService): WriteOperation<
     schema: argsSchema,
     summarize: (args) => `Nova venda com ${Array.isArray(args.itens) ? args.itens.length : 0} item(ns) e ${Array.isArray(args.parcelas) ? args.parcelas.length : 0} parcela(s)`,
     async execute(tx, ctx, args, options) {
-      const { sale, items, installments } = await salesService.createConfirmedInTx(tx as SalesTx, ctx.actor, options.idempotencyKey, toDomain(args), 'tool:criar_venda');
-      const itemText = items.map((item, index) => `${item.serviceNameSnapshot} ${quantityText(item.quantity)} × ${money(item.unitPrice)}${item.discountAmount !== '0.00' ? ` (desconto ${money(item.discountAmount)})` : ''}${args.itens[index]?.descricao ? ` — ${shorten(args.itens[index].descricao!, 80)}` : ''}`).join('; ');
-      const partsText = installments.map((part) => `${part.number}) ${installmentLabel(part.paymentMethod)} ${money(part.amount)} ${part.initialReceivedOn ? `recebida em ${brDate(part.initialReceivedOn)}` : `vence em ${brDate(part.dueOn!)}`}`).join('; ');
+      const { sale, items, installments } = await salesService.createConfirmedInTx(tx as SalesTx, ctx.actor, options.idempotencyKey, toSaleInput(args, { requireBalanced: true }), 'tool:criar_venda');
       return {
         entityId: sale.id, label: `Venda ${sale.orderCode} — ${sale.customerNameSnapshot} — ${money(sale.totalAmount)}`,
-        summary: `Venda para ${sale.customerNameSnapshot} em ${brDate(sale.soldOn!)}: ${itemText} · Total ${money(sale.totalAmount)} · Parcelas: ${partsText}${sale.workOrderNumber ? ` · OS ${sale.workOrderNumber}` : ''}${sale.notes ? ` · Obs.: ${shorten(sale.notes, 100)}` : ''}`,
+        summary: saleLine(sale, items, installments, args.itens.map((item) => item.descricao)),
       };
     },
   };

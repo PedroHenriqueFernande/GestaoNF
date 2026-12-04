@@ -1,0 +1,61 @@
+import { Logger } from '@nestjs/common';
+import { reportsPdfMaxRows, type ReportsPdfService } from '../../reports/reports-pdf.service.js';
+import type { ReportsReadService } from '../../reports/reports-read.service.js';
+import type { ReportInput } from '../../reports/reports.schemas.js';
+import type { NeroDocumentDelivery } from '../documents/document-delivery.js';
+import { brDate } from '../nero-format.js';
+import { parseToolArgs, resolvePeriod } from './read-support.js';
+import { REPORT_TOOLS, reportToolParameters, reportToolSchema } from './report-tools.js';
+import type { ReadTool } from './types.js';
+
+const ENTRY = 'tool:enviar_relatorio_pdf';
+const logger = new Logger('NeroDocuments');
+
+/** O próprio domínio dos relatórios aplica a permissão por tipo e o escopo do usuário. */
+export function createReportPdfTool(reports: ReportsReadService, pdfs: ReportsPdfService, delivery: NeroDocumentDelivery): ReadTool {
+  return {
+    kind: 'READ',
+    name: 'enviar_relatorio_pdf',
+    permission: ['reports.export', 'customers.export'],
+    sendsDocument: true,
+    description: 'Gera o PDF de um relatório e o envia junto com a resposta. Aceita os mesmos tipos e períodos de relatorio. Use quando o usuário pedir o arquivo ou o PDF.',
+    parameters: reportToolParameters,
+    async run(ctx, raw) {
+      const args = parseToolArgs(reportToolSchema, raw);
+      const definition = REPORT_TOOLS[args.tipo];
+      const range = resolvePeriod(args, ctx.today, { allowNone: definition.catalog });
+      const period = range ? `${brDate(range.from)} a ${brDate(range.to)}` : 'todos os registros';
+      const input: ReportInput = {
+        limit: 25, status: 'ALL',
+        ...(range ? { from: range.from, to: range.to } : {}),
+        ...(args.busca ? { search: args.busca } : {}),
+      };
+      const refused = (motivo: string) => ({
+        output: { ok: false, relatorio: definition.label, periodo: period, motivo },
+        memory: `PDF do relatório ${definition.label} (${period}) não enviado: ${motivo}`,
+      });
+      const rows = await reports.countPdfRows(ctx.actor, definition.type, input, ENTRY);
+      if (rows === 0) return refused('sem registros');
+      const maxRows = reportsPdfMaxRows();
+      if (rows > maxRows) return refused(`O PDF aceita até ${maxRows} linhas. Reduza o período ou refine a busca.`);
+      const pdf = await pdfs.create(ctx.actor, definition.type, input, ENTRY);
+      let mediaId: string;
+      try {
+        ({ mediaId } = await delivery.upload(ctx, { bytes: pdf.buffer, fileName: pdf.filename }));
+      } catch (error) {
+        logger.warn({
+          event: 'nero_document_upload_failed', companyId: ctx.companyId, runId: ctx.runId,
+          errorType: error instanceof Error ? error.name : 'Unknown',
+          httpStatus: error instanceof Error && 'httpStatus' in error && typeof error.httpStatus === 'number' ? error.httpStatus : undefined,
+          providerCode: error instanceof Error && 'providerCode' in error && typeof error.providerCode === 'number' ? error.providerCode : undefined,
+        });
+        return refused('Não consegui gerar o arquivo agora');
+      }
+      return {
+        output: { ok: true, relatorio: definition.label, periodo: period, linhas: rows, envio: 'o arquivo segue junto com a sua resposta' },
+        memory: `PDF do relatório ${definition.label} (${period}) enviado: ${rows} linhas`,
+        documents: [{ mediaId, fileName: pdf.filename, title: `Relatório ${definition.label} — ${period}` }],
+      };
+    },
+  };
+}

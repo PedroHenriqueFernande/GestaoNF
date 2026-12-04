@@ -22,6 +22,8 @@ export type ConfirmationFacts = {
 
 const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const brl = (value: bigint) => currency.format(Number(value) / 100);
+export const installmentsSumMismatchMessage = (distributed: bigint, total: bigint) =>
+  `A soma das formas de pagamento (${brl(distributed)}) precisa ser igual ao total (${brl(total)}).`;
 
 function recalculated(item: ConfirmationFacts['items'][number]) {
   try {
@@ -66,7 +68,7 @@ export function confirmationIssues(facts: ConfirmationFacts): ConfirmationIssue[
   } else {
     const distributed = facts.installments.reduce((sum, part) => sum + cents(part.amount), 0n);
     if (distributed !== total) {
-      add('INSTALLMENTS_SUM_MISMATCH', 'installments', `A soma das formas de pagamento (${brl(distributed)}) precisa ser igual ao total (${brl(total)}).`);
+      add('INSTALLMENTS_SUM_MISMATCH', 'installments', installmentsSumMismatchMessage(distributed, total));
     }
   }
 

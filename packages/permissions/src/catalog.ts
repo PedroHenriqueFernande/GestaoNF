@@ -37,7 +37,7 @@ export const PERMISSIONS: Readonly<Record<PermissionKey, PermissionDefinition>> 
   'finance.access': { label: 'Acessar Financeiro', requires: [] },
   'finance.receive': { label: 'Dar baixa', requires: ['finance.access'] },
   'finance.reverse': { label: 'Cancelar baixa', requires: ['finance.access'] },
-  'finance.edit_dates': { label: 'Alterar data e vencimento', requires: ['finance.access'], description: 'Vale só na tela do Financeiro.' },
+  'finance.edit_dates': { label: 'Alterar data e vencimento', requires: ['finance.access'], description: 'Vale no Financeiro e no Nero.' },
   'crm.access': { label: 'Acessar Leads', requires: [] },
   'crm.create': { label: 'Cadastrar leads', requires: ['crm.access'] },
   'crm.edit': { label: 'Alterar leads e negociações', requires: ['crm.access'] },

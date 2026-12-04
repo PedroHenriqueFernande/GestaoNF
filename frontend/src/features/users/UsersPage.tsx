@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent, MouseEvent } from 'react';
+import type { FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Check, ChevronLeft, ChevronRight, CircleX, Eye, Pencil, Plus, RefreshCw, Search, ShieldCheck, X } from 'lucide-react';
 import { api, type ManagedInvitation, type ManagedUser, type User } from '../../api/client';
 import { WorkspaceLayout } from '../../components/WorkspaceLayout';
+import { openListItem } from '../../utils/open-list-item';
 import { companyRoleLabel } from '../../utils/format';
 import { canEditUserAccess, userCompanyNames, UserAccessModal, type AccessTarget } from './UserAccessModal';
 import './users.css';
@@ -54,7 +55,7 @@ function UserActions({ item, viewerId, busy, onOpen, onInviteAction }: {
   const label = editable ? 'Editar acesso' : ownProfile ? 'Editar usuário' : 'Ver detalhes';
 
   return <div className="row-actions mobile-customer__actions users-actions">
-    <button type="button" className="table-action" data-user-access aria-haspopup="dialog" aria-label={`${label} de ${item.name}`} title={label} disabled={item.type === 'INVITATION' && editable && busy} onClick={() => onOpen(item)}>
+    <button type="button" className="table-action" data-row-open aria-haspopup="dialog" aria-label={`${label} de ${item.name}`} title={label} disabled={item.type === 'INVITATION' && editable && busy} onClick={() => onOpen(item)}>
       {editable || ownProfile ? <Pencil size={16} /> : <Eye size={16} />}<span>{label}</span>
     </button>
     {item.type === 'INVITATION' && editable && <>
@@ -66,13 +67,6 @@ function UserActions({ item, viewerId, busy, onOpen, onInviteAction }: {
       </button>
     </>}
   </div>;
-}
-
-function openFromRow(event: MouseEvent<HTMLElement>) {
-  if (event.target instanceof Element && event.target.closest('button')) return;
-  const trigger = event.currentTarget.querySelector<HTMLButtonElement>('[data-user-access]:not(:disabled)');
-  trigger?.focus({ preventScroll: true });
-  trigger?.click();
 }
 
 export function UsersPage({ user }: { user: User }) {
@@ -181,7 +175,7 @@ export function UsersPage({ user }: { user: User }) {
               <div className="table-scroll">
                 <table className="customers-table users-table">
                   <thead><tr><th scope="col">PESSOA</th><th scope="col">EMPRESAS</th><th scope="col">SITUAÇÃO</th><th scope="col" className="align-right">AÇÕES</th></tr></thead>
-                  <tbody>{list.data.items.map((item) => <tr className="users-access-row" key={`${item.type}-${item.id}`} onClick={openFromRow}>
+                  <tbody>{list.data.items.map((item) => <tr className="users-access-row" key={`${item.type}-${item.id}`} onClick={openListItem}>
                     <td><div className="customer-cell"><div className="users-identity"><UserDetails item={item} /></div></div></td>
                     <td><UserCompanies item={item} /></td>
                     <td><UserStatus item={item} /><InvitationDetails item={item} /></td>
@@ -190,7 +184,7 @@ export function UsersPage({ user }: { user: User }) {
                 </table>
               </div>
               <div className="mobile-customer-list">
-                {list.data.items.map((item) => <article className="mobile-customer users-access-row" key={`${item.type}-${item.id}`} onClick={openFromRow}>
+                {list.data.items.map((item) => <article className="mobile-customer users-access-row" key={`${item.type}-${item.id}`} onClick={openListItem}>
                   <div className="mobile-customer__head"><div className="mobile-customer__identity"><UserDetails item={item} /></div><UserStatus item={item} /></div>
                   <div className="mobile-customer__details users-mobile-details">
                     <div><span>EMPRESAS</span><div><UserCompanies item={item} /></div></div>
