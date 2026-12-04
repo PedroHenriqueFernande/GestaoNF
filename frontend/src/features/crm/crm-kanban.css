@@ -1,0 +1,337 @@
+.crm-view-switch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--crm-line);
+  border-radius: 6px;
+  background: #f4f7f8;
+}
+
+.crm-view-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 31px;
+  padding-inline: 9px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #526873;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.crm-view-switch button[aria-pressed="true"] {
+  background: white;
+  color: #075e75;
+  box-shadow: 0 1px 3px #102b3b24;
+}
+
+.crm-kanban {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(182px, 1fr));
+  gap: 10px;
+  align-items: stretch;
+  overflow-x: auto;
+  padding: 14px;
+  background: #f8fafb;
+}
+
+.crm-kanban__column {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 260px;
+  flex-direction: column;
+  gap: 9px;
+  padding: 8px;
+  border: 1px solid var(--crm-line);
+  border-radius: 8px;
+  background: #eef3f6;
+}
+
+.crm-kanban__column.is-drop-target {
+  border-color: var(--crm-teal);
+  background: #e2f2f5;
+  box-shadow: inset 0 0 0 1px var(--crm-teal);
+}
+
+.crm-kanban__column-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 39px;
+  margin: -8px -8px 0;
+  padding: 7px 11px;
+  border-radius: 7px 7px 0 0;
+  background: var(--crm-stage-color);
+}
+
+.crm-kanban__column-header h3 {
+  flex: 1;
+  margin: 0;
+  color: #07111a;
+  font-family: var(--display-font);
+  font-size: 13px;
+}
+
+.crm-kanban__column-header span {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: white;
+  color: var(--crm-stage-ink);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.crm-kanban__column-header[draggable="true"],
+.crm-cadence__stages .crm-stage[draggable="true"] {
+  cursor: grab;
+}
+
+.crm-kanban__column-header:focus-visible {
+  outline: 2px solid #07111a;
+  outline-offset: -3px;
+}
+
+.crm-kanban__column-grip {
+  flex: none;
+  color: #07111a;
+}
+
+:is(.crm-stage, .crm-kanban__column).is-status-dragging {
+  opacity: .6;
+}
+
+:is(.crm-stage, .crm-kanban__column):is(.is-status-drop-before, .is-status-drop-after)::before {
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--crm-teal);
+  pointer-events: none;
+  content: "";
+}
+
+.is-status-drop-before::before {
+  inset-inline-start: 0;
+}
+
+.is-status-drop-after::before {
+  inset-inline-end: 0;
+}
+
+.crm-kanban__cards {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.crm-kanban__card {
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid #dce5e9;
+  border-radius: 6px;
+  background: white;
+  box-shadow: 0 1px 3px #102b3b0e;
+}
+
+.crm-kanban__card.is-moving {
+  opacity: .62;
+}
+
+.crm-kanban__card-top,
+.crm-kanban__open,
+.crm-kanban__card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.crm-kanban__open {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: #075e75;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.crm-kanban__open strong,
+.crm-kanban__card-details > * {
+  overflow-wrap: anywhere;
+}
+
+.crm-kanban__open svg,
+.crm-kanban__handle {
+  flex: none;
+}
+
+.crm-kanban__open:hover strong {
+  text-decoration: underline;
+}
+
+.crm-kanban__handle {
+  display: grid;
+  width: 23px;
+  height: 29px;
+  place-items: center;
+  border-radius: 4px;
+  color: #567380;
+  user-select: none;
+}
+
+.crm-kanban__handle[draggable="true"] {
+  cursor: grab;
+}
+
+.crm-kanban__handle[draggable="true"]:hover {
+  background: #eaf3f6;
+}
+
+.crm-kanban__card-details {
+  display: grid;
+  gap: 3px;
+  margin: 5px 0 8px;
+  color: #344b57;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.crm-kanban__card-details small {
+  color: #526873;
+  font-size: 10px;
+}
+
+.crm-kanban__card-footer {
+  min-height: 33px;
+  padding-top: 6px;
+  border-top: 1px solid #e8eef1;
+  color: var(--crm-ink);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.crm-kanban__move {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 64px;
+  color: #075e75;
+}
+
+.crm-kanban__move svg {
+  position: absolute;
+  left: 5px;
+  pointer-events: none;
+}
+
+.crm-kanban__move select {
+  width: 100%;
+  min-height: 30px;
+  padding: 0 5px 0 23px;
+  appearance: none;
+  border: 1px solid var(--crm-line);
+  border-radius: 4px;
+  background: white;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.crm-kanban__empty {
+  margin: 0;
+  padding: 14px 7px;
+  color: #526873;
+  font-size: 11px;
+  text-align: center;
+}
+
+.crm-kanban__pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: auto;
+  color: #526873;
+  font-size: 11px;
+}
+
+.crm-kanban__pagination button,
+.crm-kanban__empty button {
+  display: inline-grid;
+  min-width: 28px;
+  min-height: 28px;
+  place-items: center;
+  border: 1px solid var(--crm-line);
+  border-radius: 4px;
+  background: white;
+  color: #075e75;
+  font: inherit;
+  cursor: pointer;
+}
+
+.crm-kanban button:disabled,
+.crm-kanban select:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.crm-kanban__error {
+  margin: 12px 14px 0;
+  padding: 9px 12px;
+  border: 1px solid #efc8c4;
+  border-radius: 5px;
+  background: #fff4f3;
+  color: #9d2f28;
+  font-size: 12px;
+}
+
+@media (max-width: 1100px) {
+  .crm-ledger__heading {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+
+  .crm-ledger__side {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
+
+@media (max-width: 560px) {
+  .crm-kanban {
+    grid-template-columns: repeat(6, minmax(220px, 78%));
+    padding: 10px;
+  }
+
+  .crm-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .crm-view-switch button {
+    padding-inline: 6px;
+  }
+
+  .crm-kanban__move select {
+    min-height: 36px;
+  }
+}
+
+@media (pointer: coarse) {
+  .crm-kanban__handle {
+    display: none;
+  }
+}

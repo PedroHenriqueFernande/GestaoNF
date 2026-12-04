@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Building2, ChevronLeft, ChevronRight, CircleCheck, Pencil, Plus, Search, XCircle } from 'lucide-react';
 import { api, ApiError, type Service, type ServiceInput, type ServiceList, type User } from '../../api/client';
+import { countAppliedFilters, FilterButton, FilterPanel, useFilterPanel } from '../../components/FilterPanel';
 import { WorkspaceLayout } from '../../components/WorkspaceLayout';
 import { openListItem } from '../../utils/open-list-item';
 import { usePermissions } from '../permissions/usePermissions';
@@ -37,6 +38,7 @@ function MobileServiceList({ items, can, onEdit, onInactivate, onReactivate, rea
 }
 
 export function ServicesPage({ user }: { user: User }) {
+  const filterPanel = useFilterPanel();
   const queryClient = useQueryClient();
   const searchSequence = useRef(0);
   const toastSequence = useRef(0);
@@ -169,17 +171,22 @@ export function ServicesPage({ user }: { user: User }) {
       {companies.isError && <div className="notice notice--error" role="alert"><AlertCircle size={18} /> Não foi possível carregar as empresas. <button onClick={() => companies.refetch()}>Tentar novamente</button></div>}
       {companies.data?.length === 0 && <div className="empty-panel"><Building2 size={28} /><h2>Nenhuma empresa disponível</h2><p>Seu usuário ainda não possui vínculo ativo com uma empresa.</p></div>}
       {!!companyId && <section className="client-panel" aria-labelledby="service-panel-title">
-        <div className="client-panel__title"><h1 id="service-panel-title">Serviços</h1></div>
-        <div className="client-panel__rule" />
-        <form className="client-search" onSubmit={searchServices} role="search">
-          <input aria-label="Buscar serviços" value={inputSearch} onChange={(event) => setInputSearch(event.target.value)} placeholder="Pesquise por nome, código interno ou cTribNac" />
-          <button type="submit" aria-label="Pesquisar serviços" title="Pesquisar serviços"><Search size={18} strokeWidth={2.4} /></button>
-        </form>
+        <div className="client-panel__title client-panel__title--filters">
+          <h1 id="service-panel-title">Serviços</h1>
+          <FilterButton control={filterPanel} count={countAppliedFilters({ search: searchRequest?.term, status: selectedStatus }, { status: 'ACTIVE' })} />
         <div className="client-panel__actions">
           <div className="client-status-tabs" role="group" aria-label="Situação dos serviços">
             <button type="button" className={selectedStatus === 'ACTIVE' ? 'is-selected' : ''} aria-pressed={selectedStatus === 'ACTIVE'} onClick={() => changeStatus('ACTIVE')}>Ativos</button>
             <button type="button" className={selectedStatus === 'INACTIVE' ? 'is-selected' : ''} aria-pressed={selectedStatus === 'INACTIVE'} onClick={() => changeStatus('INACTIVE')}>Inativos</button>
           </div>
+        </div>
+        <div className="client-panel__rule" />
+        <FilterPanel control={filterPanel}>
+          <form className="client-search" onSubmit={searchServices} role="search">
+            <input aria-label="Buscar serviços" value={inputSearch} onChange={(event) => setInputSearch(event.target.value)} placeholder="Pesquise por nome, código interno ou cTribNac" />
+            <button type="submit" aria-label="Pesquisar serviços" title="Pesquisar serviços"><Search size={18} strokeWidth={2.4} /></button>
+          </form>
+        </FilterPanel>
           {access.can('services.create') && <button type="button" className="client-new-button" aria-label="Novo serviço" onClick={openCreate}><Plus size={16} /> Novo</button>}
         </div>
 

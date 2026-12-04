@@ -63,6 +63,17 @@
 .crm-ledger__accent{display:block;width:3px;height:35px;border-radius:2px;background:var(--crm-teal)}
 .crm-ledger__heading h2{margin:0 0 3px;color:var(--crm-ink);font-family:var(--display-font);font-size:16px}
 .crm-ledger__heading p{margin:0;color:#84939b;font-size:10px}
+.crm-ledger .crm-filters--panel {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.crm-ledger .crm-filters--panel form { padding-top: 0; }
+
 .crm-ledger__total{display:flex;align-items:baseline;gap:8px;color:#83929a;font-size:9.5px}
 .crm-ledger__total strong{color:var(--crm-ink);font-family:var(--display-font);font-size:15px}
 .crm-table-scroll{overflow-x:auto}

@@ -5,6 +5,7 @@ import { AlertCircle, ChevronLeft, ChevronRight, Copy, FileInput, Plus, Search }
 import { PERMISSION_DENIED_MESSAGE } from '@gestaonf/permissions';
 import { api, type CrmForm, type CrmFormListItem, type CrmFormStatus, type User } from '../../../api/client';
 import { confirmLeave } from '../../../components/leave-guard';
+import { countAppliedFilters, FilterButton, FilterPanel, useFilterPanel } from '../../../components/FilterPanel';
 import { WorkspaceLayout } from '../../../components/WorkspaceLayout';
 import { usePermissions } from '../../permissions/usePermissions';
 import { shortDateTime } from '../crm-utils';
@@ -38,6 +39,7 @@ function FormActions({ form, companyId, canViewLeads, canEdit, canDelete, busy, 
 }
 
 export function FormsPage({ user }: { user: User }) {
+  const filterPanel = useFilterPanel();
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const [selectedCompany, setSelectedCompany] = useState(() => sessionStorage.getItem('gestaonf.companyId') ?? '');
@@ -160,18 +162,23 @@ export function FormsPage({ user }: { user: User }) {
           : <FormBuilder key={`${companyId}:${editId ?? 'novo'}`} companyId={companyId} form={editId ? detail.data : undefined}
             canSave={editId ? access.can('forms.edit') : canCreate} onSaved={saveResult} onClose={closeBuilder} onCopy={(slug) => void copyLink(slug)} />
       ) : canList && <section className="client-panel forms-list" aria-labelledby="forms-list-title">
-        <div className="client-panel__title"><h1 id="forms-list-title">Formulários</h1></div>
-        <div className="client-panel__rule" />
-        <form className="client-search" onSubmit={searchForms} role="search">
-          <input aria-label="Buscar formulários" placeholder="Pesquise por nome ou link" maxLength={200}
-            value={typedSearch} onChange={(event) => setTypedSearch(event.target.value)} />
-          <button type="submit" aria-label="Pesquisar formulários"><Search size={18} /></button>
-        </form>
+        <div className="client-panel__title client-panel__title--filters">
+          <h1 id="forms-list-title">Formulários</h1>
+          <FilterButton control={filterPanel} count={countAppliedFilters({ search, status })} />
         <div className="client-panel__actions forms-list__toolbar">
           <div className="client-status-tabs" role="group" aria-label="Situação dos formulários">
             {statusFilters.map((filter) => <button type="button" key={filter.value} aria-pressed={status === filter.value}
               className={status === filter.value ? 'is-selected' : ''} onClick={() => { setStatus(filter.value); setPage(0); }}>{filter.label}</button>)}
           </div>
+        </div>
+        <div className="client-panel__rule" />
+        <FilterPanel control={filterPanel}>
+          <form className="client-search" onSubmit={searchForms} role="search">
+            <input aria-label="Buscar formulários" placeholder="Pesquise por nome ou link" maxLength={200}
+              value={typedSearch} onChange={(event) => setTypedSearch(event.target.value)} />
+            <button type="submit" aria-label="Pesquisar formulários"><Search size={18} /></button>
+          </form>
+        </FilterPanel>
           {canCreate && <button type="button" className="client-new-button" onClick={() => setParams({ novo: '1' })}><Plus size={16} /> Criar formulário</button>}
         </div>
         <div className="client-results">

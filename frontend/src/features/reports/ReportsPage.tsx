@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
-import { AlertCircle, ArrowLeft, ArrowRight, BarChart3, ChevronLeft, ChevronRight, Download, FileDown, Filter, RefreshCw } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, BarChart3, ChevronLeft, ChevronRight, Download, FileDown, RefreshCw } from 'lucide-react';
 import { REPORT_OPTION_PERMISSION, reportExportPermission } from '@gestaonf/permissions';
 import { usePermissions } from '../permissions/usePermissions';
 import { api, type ReportFilters, type ReportResult, type User } from '../../api/client';
+import { countAppliedFilters, FilterButton, FilterPanel, useFilterPanel } from '../../components/FilterPanel';
 import { WorkspaceLayout } from '../../components/WorkspaceLayout';
 import { money, monthPeriod, reportDate, statusLabels, visibleReports, type ReportDefinition } from './report-definitions';
 import { saveBlob, reportPdfFilename } from '../support/download';
@@ -41,6 +42,7 @@ function ReportDetail({definition:d,companyId,timezone}:{definition:ReportDefini
   const access=usePermissions(companyId);
   const canExport=access.can(reportExportPermission(d.type));
   const initial:ReportFilters={status:'ALL',...(d.catalog ? {} : monthPeriod(timezone))};
+  const filterPanel = useFilterPanel();
   const [draft,setDraft]=useState<ReportFilters>(initial),[applied,setApplied]=useState<ReportFilters>(initial);
   const [cursors,setCursors]=useState<Array<string|undefined>>([undefined]);
   const cursor=cursors.at(-1);
@@ -65,8 +67,8 @@ function ReportDetail({definition:d,companyId,timezone}:{definition:ReportDefini
   const total=Number(summary?.[d.rate ? d.type==='loss-rate' ? 'lost' : 'disqualified' : d.type==='lead-entries' ? 'entries' : d.type==='closed-services' ? 'saleCount' : d.type==='service-receipts' ? 'movementCount' : 'total']??0);
   return <>
     <Link className="reports-back" to="/relatorios"><ArrowLeft size={15}/>Todos os relatórios</Link>
-    <header className="reports-header"><div><span className="eyebrow">{d.catalog ? 'CADASTROS' : d.crm || d.type==='meetings' ? 'RELACIONAMENTO' : 'VENDAS E RECEBIMENTOS'}</span><h1>{d.title}</h1><p>{d.description}</p></div><div className="reports-actions"><button className="button button--secondary" aria-label="Atualizar relatório" disabled={result.isFetching} onClick={()=>result.refetch()}><RefreshCw size={16} className={result.isFetching ? 'is-spinning' : ''}/></button>{pdf.isError && <span role="alert" className="reports-pdf-error">{pdf.error.message}</span>}{canExport && <button className="button button--secondary" disabled={pdf.isPending || result.isPending || result.isError} onClick={()=>pdf.mutate()}><FileDown size={16}/>{pdf.isPending ? 'Gerando PDF...' : 'Exportar PDF'}</button>}{canExport && d.catalog && <button className="button button--primary" disabled={csv.isPending || result.isPending || result.isError} onClick={()=>csv.mutate()}><Download size={16}/>{csv.isPending ? 'Exportando...' : 'Exportar CSV'}</button>}</div></header>
-    <section className="reports-filters" aria-label="Filtros do relatório"><div className="reports-filters__title"><Filter size={16}/><h2>Filtrar relatório</h2>{d.catalog && <span>Período de cadastro opcional</span>}</div><form onSubmit={apply}>
+    <header className="reports-header"><div><span className="eyebrow">{d.catalog ? 'CADASTROS' : d.crm || d.type==='meetings' ? 'RELACIONAMENTO' : 'VENDAS E RECEBIMENTOS'}</span><div className="reports-title-row"><h1>{d.title}</h1><FilterButton control={filterPanel} count={countAppliedFilters(applied, initial)} /></div><p>{d.description}</p></div><div className="reports-actions"><button className="button button--secondary" aria-label="Atualizar relatório" disabled={result.isFetching} onClick={()=>result.refetch()}><RefreshCw size={16} className={result.isFetching ? 'is-spinning' : ''}/></button>{pdf.isError && <span role="alert" className="reports-pdf-error">{pdf.error.message}</span>}{canExport && <button className="button button--secondary" disabled={pdf.isPending || result.isPending || result.isError} onClick={()=>pdf.mutate()}><FileDown size={16}/>{pdf.isPending ? 'Gerando PDF...' : 'Exportar PDF'}</button>}{canExport && d.catalog && <button className="button button--primary" disabled={csv.isPending || result.isPending || result.isError} onClick={()=>csv.mutate()}><Download size={16}/>{csv.isPending ? 'Exportando...' : 'Exportar CSV'}</button>}</div></header>
+    <FilterPanel control={filterPanel} standalone><div className="reports-filters"><form onSubmit={apply}>
       <label>De<input type="date" value={draft.from??''} onChange={e=>update('from',e.target.value)} required={!d.catalog}/></label><label>Até<input type="date" value={draft.to??''} onChange={e=>update('to',e.target.value)} required={!d.catalog}/></label>
       <label className="reports-search">Buscar<input type="search" maxLength={200} placeholder={searchPlaceholder} value={draft.search??''} onChange={e=>update('search',e.target.value)}/></label>
       {(d.type==='closed-services' || d.type==='service-receipts') && access.can(REPORT_OPTION_PERMISSION.customerId) && <OptionFilter companyId={companyId} field="customerId" label="Cliente" value={draft.customerId} onChange={v=>update('customerId',v)}/>}
@@ -76,7 +78,7 @@ function ReportDetail({definition:d,companyId,timezone}:{definition:ReportDefini
       {d.type==='service-receipts' && <label>Forma de recebimento<select value={draft.paymentMethod??''} onChange={e=>update('paymentMethod',e.target.value)}><option value="">Todas</option>{['PIX','CASH','CREDIT_CARD','DEBIT_CARD','BOLETO','TRANSFER','OTHER'].map(s=><option key={s} value={s}>{statusLabels[s]}</option>)}</select></label>}
       {d.crm && <><label>Canal<select value={draft.captureKind??''} onChange={e=>update('captureKind',e.target.value)}><option value="">Todos</option>{['MANUAL','FORM','META_ADS','GOOGLE_ADS','IMPORT','NERO','API'].map(s=><option key={s} value={s}>{statusLabels[s]}</option>)}</select></label><label>Origem (UTM)<input value={draft.utmSource??''} onChange={e=>update('utmSource',e.target.value)} maxLength={200} placeholder="Ex.: instagram"/></label><label>Campanha (UTM)<input value={draft.utmCampaign??''} onChange={e=>update('utmCampaign',e.target.value)} maxLength={200}/></label><label>Referência do formulário<input value={draft.sourceFormReference??''} onChange={e=>update('sourceFormReference',e.target.value)} maxLength={200}/></label></>}
       <div className="reports-filter-actions"><button className="button button--secondary" type="button" onClick={()=>{setDraft(initial);setApplied(initial);setCursors([undefined]);setValidation('');csv.reset();}}>Limpar</button><button className="button button--primary" type="submit">Aplicar filtros</button></div>
-    </form>{validation && <p className="reports-error" role="alert">{validation}</p>}</section>
+    </form>{validation && <p className="reports-error" role="alert">{validation}</p>}</div></FilterPanel>
     {csv.isError && <p className="reports-error" role="alert">{csv.error.message}</p>}
     {result.isPending ? <div className="reports-state" role="status"><RefreshCw className="is-spinning" size={22}/>Consultando dados...</div>
       : result.isError ? <div className="reports-state" role="alert"><AlertCircle size={24}/><p>{result.error.message}</p><button className="button button--secondary" onClick={()=>result.refetch()}>Tentar novamente</button></div>

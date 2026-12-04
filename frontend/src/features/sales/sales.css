@@ -209,3 +209,4 @@
 .sales-table--multi th{width:calc(79% / 7)}
 .sales-table th.sales-actions-head{width:21%}
 .sales-customer__open{margin:0 auto;text-align:center}
+.filter-panel .sales-toolbar{padding:0;border:0}

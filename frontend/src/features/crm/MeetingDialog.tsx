@@ -24,8 +24,9 @@ function defaultTimes(timezone: string) {
   return { startsAt, endsAt };
 }
 
-export function MeetingDialog({ companyId, timezone, userId, meetingId, preset, companyChoice, fixedCompanyName, onClose, onSaved }: {
+export function MeetingDialog({ companyId, timezone, userId, meetingId, preset, rescheduleTo, companyChoice, fixedCompanyName, onClose, onSaved }: {
   companyId: string; timezone?: string; userId: string; meetingId?: string;
+  rescheduleTo?: { day: string; calendarTimezone: string };
   preset?: MeetingPreset; companyChoice?: CompanyChoice; fixedCompanyName?: string;
   onClose: () => void; onSaved: (message: string) => void;
 }) {
@@ -33,7 +34,8 @@ export function MeetingDialog({ companyId, timezone, userId, meetingId, preset, 
   const access = usePermissions(companyId);
   const manage = access.can('agenda.manage'), assign = access.can('crm.assign');
   const creationKey = useRef(crypto.randomUUID());
-  const detail = useQuery({ queryKey: ['meeting', companyId, meetingId], queryFn: () => api.meeting(companyId, meetingId!), enabled: !!companyId && !!meetingId });
+  const detail = useQuery({ queryKey: ['meeting', companyId, meetingId], queryFn: () => api.meeting(companyId, meetingId!), enabled: !!companyId && !!meetingId,
+    refetchOnMount: rescheduleTo ? 'always' : true });
   const responsibles = useQuery({ queryKey: ['meeting-responsibles', companyId], queryFn: () => api.meetingResponsibles(companyId), enabled: !!companyId });
   const [tab, setTab] = useState<'DETAIL' | 'HISTORY'>('DETAIL');
   const history = useQuery({ queryKey: ['meeting-history', companyId, meetingId], queryFn: () => api.meetingHistory(companyId, meetingId!), enabled: !!companyId && !!meetingId && tab === 'HISTORY' });
@@ -56,20 +58,29 @@ export function MeetingDialog({ companyId, timezone, userId, meetingId, preset, 
   const current = detail.data;
   const selected = current;
   const activeTimezone = current?.timezone ?? timezone;
-  const displayTimezone = activeTimezone ?? 'UTC';
+  const displayTimezone = rescheduleTo?.calendarTimezone ?? activeTimezone ?? 'UTC';
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     if (!meetingId && timezone) setForm(current => current.startsAt ? current : { ...current, ...defaultTimes(timezone) });
   }, [meetingId, timezone]);
   useEffect(() => { const timer = window.setTimeout(() => setDebouncedSearch(contactSearch.trim()), 250); return () => window.clearTimeout(timer); }, [contactSearch]);
   useEffect(() => {
-    if (!current || loaded) return;
+    if (!current || loaded || (rescheduleTo && detail.isFetching)) return;
+    let startsAt = localInZone(current.startsAt, displayTimezone);
+    let endsAt = localInZone(current.endsAt, displayTimezone);
+    if (rescheduleTo && current.status === 'SCHEDULED') {
+      startsAt = rescheduleTo.day + startsAt.slice(10);
+      const start = instantInZone(startsAt, displayTimezone);
+      const duration = Date.parse(current.endsAt) - Date.parse(current.startsAt);
+      endsAt = start ? localInZone(new Date(Date.parse(start) + duration).toISOString(), displayTimezone) : '';
+      if (!start) setError('O horário original não existe nesse dia neste fuso. Informe outro horário.');
+    }
     setForm({ contactId: current.contactId, opportunityId: current.opportunityId ?? '',
-      assignedUserId: current.assignedUserId, startsAt: localInZone(current.startsAt, current.timezone), endsAt: localInZone(current.endsAt, current.timezone),
+      assignedUserId: current.assignedUserId, startsAt, endsAt,
       meetingUrl: current.meetingUrl ?? '',
       reminderMinutes: current.reminderMinutes, participants: current.participants });
     setContactSearch(current.lead.name); setChosenContact(current.lead.name); setResult(current.outcomeNotes ?? ''); setNextSteps(current.nextSteps ?? ''); setCancelReason(current.cancellationReason ?? ''); setLoaded(true);
-  }, [current, loaded, timezone]);
+  }, [current, loaded, rescheduleTo, displayTimezone, detail.isFetching]);
   const set = <K extends keyof Form>(key: K, value: Form[K]) => { creationKey.current = crypto.randomUUID(); setForm((old) => ({ ...old, [key]: value })); setError(''); setConflicts([]); setConfirmedConflict(false); };
   const refresh = async (message: string) => {
     await Promise.all([client.invalidateQueries({ queryKey: ['meetings', companyId] }), client.invalidateQueries({ queryKey: ['meeting', companyId, meetingId] }), client.invalidateQueries({ queryKey: ['meeting-history', companyId, meetingId] }), client.invalidateQueries({ queryKey: ['crm-opportunities', companyId] }), client.invalidateQueries({ queryKey: ['crm-status-count', companyId] }), client.invalidateQueries({ queryKey: ['crm', 'overview'] })]);
@@ -77,7 +88,7 @@ export function MeetingDialog({ companyId, timezone, userId, meetingId, preset, 
   };
   const save = useMutation({ mutationFn: async () => {
     if (!companyId || !activeTimezone) throw new Error('Selecione a empresa para agendar a reunião.');
-    const startsAt = instantInZone(form.startsAt, activeTimezone), endsAt = instantInZone(form.endsAt, activeTimezone);
+    const startsAt = instantInZone(form.startsAt, displayTimezone), endsAt = instantInZone(form.endsAt, displayTimezone);
     if (!form.contactId || !form.assignedUserId) throw new Error('Informe o lead e o responsável.');
     if (!startsAt || !endsAt) throw new Error('Informe horários válidos no fuso da empresa.');
     if (endsAt <= startsAt) throw new Error('O término deve ser posterior ao início.');
@@ -102,7 +113,7 @@ export function MeetingDialog({ companyId, timezone, userId, meetingId, preset, 
     if (startsAt !== new Date(selected.startsAt).toISOString() || endsAt !== new Date(selected.endsAt).toISOString()) {
       await api.rescheduleMeeting(companyId, meetingId, { expectedVersion: version, startsAt, endsAt, timezone: activeTimezone, allowConflict: confirmedConflict });
     }
-    return 'Reunião atualizada.';
+    return rescheduleTo ? 'Reunião reagendada.' : 'Reunião atualizada.';
   }, onSuccess: refresh, onError: (reason) => {
     if (reason instanceof ApiError && reason.status === 409) detail.refetch();
     setError(reason instanceof Error ? reason.message : 'Não foi possível salvar a reunião.');
@@ -122,15 +133,15 @@ export function MeetingDialog({ companyId, timezone, userId, meetingId, preset, 
     setError(reason instanceof Error ? reason.message : 'Não foi possível alterar a situação.');
   } });
   const busy = save.isPending || changeStatus.isPending;
-  const canEdit = manage && !!companyId && !!activeTimezone && (!meetingId || selected?.status === 'SCHEDULED');
+  const canEdit = manage && !!companyId && !!activeTimezone && (!meetingId || (loaded && selected?.status === 'SCHEDULED'));
   const linkedStatus = opportunities.data?.items.find((item) => item.id === form.opportunityId)?.commercialStatus;
   const reopensOpportunity = !meetingId && meetingSettings.data?.qualifyOpportunityOnMeeting === true
     && (linkedStatus === 'LOST' || linkedStatus === 'DISQUALIFIED');
   const toggleReminder = (minutes: number) => set('reminderMinutes', form.reminderMinutes.includes(minutes) ? form.reminderMinutes.filter((item) => item !== minutes) : [...form.reminderMinutes, minutes].sort((a, b) => a - b));
   return <RegistrationDialog
     eyebrow={meetingId ? 'AGENDA COMERCIAL / COMPROMISSO' : 'AGENDA COMERCIAL'}
-    title={meetingId ? 'Detalhes da reunião' : 'Agendar reunião'}
-    description={meetingId ? current && `${current.lead.name} · ${statusText[current.status]}` : 'Escolha o lead, reserve o horário e configure os lembretes.'}
+    title={rescheduleTo ? 'Reagendar reunião' : meetingId ? 'Detalhes da reunião' : 'Agendar reunião'}
+    description={meetingId ? current && `${current.lead.name} · ${rescheduleTo ? displayTimezone : statusText[current.status]}` : 'Escolha o lead, reserve o horário e configure os lembretes.'}
     panelClassName="agenda-dialog"
     initialFocus={meetingId ? '.crm-detail-tabs [role="tab"]' : undefined}
     dismissDisabled={busy}
@@ -255,7 +266,7 @@ export function MeetingDialog({ companyId, timezone, userId, meetingId, preset, 
           <button type="button" className="button button--secondary" onClick={requestClose} disabled={busy}>{meetingId ? 'Fechar' : 'Cancelar'}</button>
           {tab === 'DETAIL' && canEdit && (
             <button type="submit" className="button button--primary" disabled={busy}>
-              {save.isPending ? 'Salvando...' : meetingId ? 'Salvar alterações' : 'Agendar reunião'}
+              {save.isPending ? 'Salvando...' : rescheduleTo ? 'Confirmar reagendamento' : meetingId ? 'Salvar alterações' : 'Agendar reunião'}
             </button>
           )}
         </footer>

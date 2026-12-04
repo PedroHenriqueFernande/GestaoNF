@@ -8,3 +8,6 @@
 @media(max-width:740px){.reports-main{padding:22px 14px 40px}.reports-header{align-items:flex-start;flex-wrap:wrap;gap:14px}.reports-header h1{font-size:24px}.reports-header p{font-size:12px}.reports-grid{grid-template-columns:1fr;gap:13px}.report-card{min-height:205px;padding:20px}.reports-filters form{grid-template-columns:repeat(2,minmax(0,1fr));padding:15px;gap:12px}.reports-search{grid-column:1/-1}.reports-filters__title{padding:15px}.reports-filters__title>span{max-width:140px;text-align:right}.reports-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.reports-metrics>div{padding:15px;min-width:0}.reports-metrics strong{font-size:20px;overflow-wrap:anywhere}.reports-pagination{padding:13px 14px}.reports-ledger__title{padding:16px}.reports-context{font-size:10px}}
 
 .reports-pdf-error{color:var(--danger);font-size:12px;align-self:center}
+.reports-title-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.filter-panel .reports-filters{margin:0;border:0;background:transparent}
+.filter-panel .reports-filters form{padding:0}

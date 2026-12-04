@@ -16,6 +16,7 @@
 .proposal-overview__intro>span{color:var(--proposal-blue)}
 .proposal-filter,.proposal-ledger{background:#fff;border:1px solid var(--proposal-line);border-radius:8px;box-shadow:0 7px 19px #102f4208;margin-bottom:20px}
 .proposal-filter{padding:19px 21px}
+.filter-panel .proposal-filter{padding:0;margin:0;border:0;background:transparent;box-shadow:none}
 .proposal-filter__title{display:flex;align-items:center;gap:9px;color:var(--proposal-blue);margin-bottom:17px}
 .proposal-filter__title h2,.proposal-ledger h2{color:var(--proposal-ink);font-size:16px;margin:0}
 .proposal-filter form{display:grid;grid-template-columns:minmax(220px,1.5fr) repeat(3,minmax(135px,1fr)) auto;gap:10px;align-items:end}
@@ -27,6 +28,7 @@
 .proposal-ledger>header{display:flex;align-items:center;padding:17px 21px;border-bottom:1px solid var(--proposal-line)}
 .proposal-ledger>header>div{display:flex;gap:12px;align-items:center}
 .proposal-ledger>header>div:first-child svg{color:var(--proposal-blue)}
+.proposal-ledger>header>div:first-child .filter-panel-toggle svg{color:inherit}
 .proposal-ledger>header p{font-size:12px;color:var(--proposal-muted);margin:2px 0 0}
 .proposal-table-wrap{overflow-x:auto}
 .proposal-table{width:100%;border-collapse:collapse;min-width:660px;text-align:left}
