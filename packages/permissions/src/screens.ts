@@ -16,7 +16,7 @@ export const SCREENS = {
   proposals: { path: '/propostas', label: 'Propostas', group: 'crm', menu: true, requires: 'proposals.access' },
   forms: { path: '/formularios', label: 'Formulários', group: 'crm', menu: true, requires: 'forms.access' },
   reports: { path: '/relatorios', label: 'Relatórios', group: null, menu: true, requires: 'reports.access' },
-  customers: { path: '/Clientes', label: 'Clientes', group: 'records', menu: true, requires: 'customers.access' },
+  customers: { path: '/Clientes', label: 'Clientes/Fornecedores', group: 'records', menu: true, requires: 'customers.access' },
   services: { path: '/servicos', label: 'Serviços', group: 'records', menu: true, requires: 'services.access' },
   company: { path: '/empresa', label: 'Empresa', group: 'records', menu: true, requires: 'company.access' },
   users: { path: '/usuarios', label: 'Usuários', group: 'records', menu: true, requires: 'ACCOUNT_OWNER' },

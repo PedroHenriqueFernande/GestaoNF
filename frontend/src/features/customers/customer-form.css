@@ -9,6 +9,76 @@
   margin-top: 0;
 }
 
+.customer-form__supplier-switch {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 11px;
+  font-weight: 620;
+  cursor: pointer;
+}
+
+.customer-form__supplier-switch > input {
+  appearance: none;
+  display: grid;
+  align-items: center;
+  width: 32px;
+  height: 18px;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--muted);
+  border-radius: 20px;
+  background: var(--surface);
+  cursor: inherit;
+}
+
+.customer-form__supplier-switch > input::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.customer-form__supplier-switch > input:checked {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+
+.customer-form__supplier-switch > input:checked::before {
+  justify-self: end;
+  background: var(--surface);
+}
+
+.customer-form__supplier-switch > input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.customer-form__supplier-switch > input:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.customer-cell .customer-name,
+.mobile-customer__identity .customer-name {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.customer-cell .customer-name > .customer-name__supplier,
+.mobile-customer__identity .customer-name__supplier {
+  flex: none;
+  color: var(--primary-dark);
+  font-size: 10px;
+  font-weight: 650;
+}
+
 .customer-form__country-control {
   position: relative;
   display: block;

@@ -16,6 +16,7 @@ const customerSchema = z.object({
   taxId: z.string(),
   email: z.union([z.literal(''), z.email('Informe um e-mail válido.')]),
   phone: z.string().max(32),
+  isSupplier: z.boolean(),
   street: z.string().max(200),
   number: z.string().max(30),
   complement: z.string().max(100),
@@ -45,6 +46,7 @@ type FieldName = keyof Values;
 function defaults(customer?: Customer): Values {
   return {
     name: customer?.name ?? '',
+    isSupplier: customer?.isSupplier ?? false,
     taxId: formatTaxId(customer?.taxId, customer?.kind), email: customer?.email ?? '', phone: formatPhone(customer?.phone),
     street: customer?.street ?? '', number: customer?.number ?? '', complement: customer?.complement ?? '',
     district: customer?.district ?? '', postalCode: formatPostalCode(customer?.postalCode),
@@ -56,13 +58,14 @@ function defaults(customer?: Customer): Values {
   };
 }
 
-function payload(values: Values): CustomerInput {
+function payload(values: Values, initialSupplier?: boolean): CustomerInput {
   const nullable = (value: string) => value.trim() || null;
   return {
     name: values.name.trim(),
     taxId: nullable(values.taxId.toUpperCase().replace(/[^A-Z0-9]/g, '')),
     email: nullable(values.email),
     phone: nullable(values.phone.replace(/\D/g, '')),
+    ...(values.isSupplier !== initialSupplier ? { isSupplier: values.isSupplier } : {}),
     notes: nullable(values.notes),
     street: nullable(values.street),
     number: nullable(values.number),
@@ -139,7 +142,8 @@ export function CustomerForm({ customer, onClose, onSave, saving, saveError }: {
   }
 
   async function submit(values: Values) {
-    try { await onSave(payload(await resolvePostalCode(values))); }
+    const initialSupplier = customer ? (customer.isSupplier ?? false) : undefined;
+    try { await onSave(payload(await resolvePostalCode(values), initialSupplier)); }
     catch (error) {
       if (error instanceof ApiError) {
         for (const issue of error.issues) {
@@ -180,6 +184,11 @@ export function CustomerForm({ customer, onClose, onSave, saving, saveError }: {
             <Field label="E-mail" error={errors.email?.message}><input type="email" placeholder="cliente@email.com" aria-invalid={!!errors.email} {...form.register('email')} /></Field>
             <Field label="Telefone / WhatsApp" error={errors.phone?.message}><Controller name="phone" control={form.control} render={({ field }) => <input value={field.value} onChange={(event) => field.onChange(formatPhone(event.target.value))} onBlur={field.onBlur} placeholder="(00) 00000-0000" inputMode="tel" aria-invalid={!!errors.phone} />} /></Field>
           </div>
+
+          <label className="customer-form__supplier-switch">
+            <input type="checkbox" role="switch" disabled={saving} {...form.register('isSupplier')} />
+            <span>Fornecedor</span>
+          </label>
 
           <div className="customer-form__address">
             <div className="form-grid form-grid--address">

@@ -480,6 +480,7 @@ export const customers = pgTable(
     phone: varchar('phone', { length: 32 }),
     notes: text('notes'),
     status: varchar('status', { length: 16 }).default('ACTIVE').notNull(),
+    isSupplier: boolean('is_supplier').default(false).notNull(),
     street: varchar('street', { length: 200 }),
     number: varchar('number', { length: 30 }),
     complement: varchar('complement', { length: 100 }),
@@ -1132,6 +1133,82 @@ export const receivableMovements = pgTable(
     check('receivable_movements_reference_chk', sql`${table.reference} IS NULL OR length(btrim(${table.reference})) > 0`),
   ],
 );
+
+export const financeManualEntries = pgTable('finance_manual_entries', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  companyId: uuid('company_id').notNull(),
+  customerId: uuid('customer_id').notNull(),
+  customerNameSnapshot: varchar('customer_name_snapshot', { length: 200 }).notNull(),
+  type: varchar('type', { length: 7, enum: ['REVENUE', 'EXPENSE'] }).notNull(),
+  totalAmount: numeric('total_amount', { precision: 15, scale: 2 }).notNull(),
+  installmentCount: integer('installment_count').notNull(),
+  postedOn: date('posted_on').notNull(),
+  notes: varchar('notes', { length: 2000 }),
+  createdByUserId: uuid('created_by_user_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [
+  unique('finance_manual_entries_company_id_id_uq').on(t.companyId, t.id),
+  foreignKey({ name: 'finance_manual_entries_customer_fk', columns: [t.companyId, t.customerId], foreignColumns: [customers.companyId, customers.id] }).onDelete('restrict'),
+  foreignKey({ name: 'finance_manual_entries_creator_fk', columns: [t.companyId, t.createdByUserId], foreignColumns: [companyUsers.companyId, companyUsers.userId] }).onDelete('restrict'),
+  index('finance_manual_entries_company_created_idx').on(t.companyId, t.createdAt, t.id),
+  check('finance_manual_entries_type_chk', sql`${t.type} IN ('REVENUE', 'EXPENSE')`),
+  check('finance_manual_entries_total_amount_chk', sql`${t.totalAmount} > 0 AND ${t.totalAmount} <> 'NaN'::numeric`),
+  check('finance_manual_entries_installment_count_chk', sql`${t.installmentCount} BETWEEN 1 AND 100`),
+]);
+
+export const financeManualInstallments = pgTable('finance_manual_installments', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  companyId: uuid('company_id').notNull(),
+  entryId: uuid('entry_id').notNull(),
+  number: integer('number').notNull(),
+  amount: numeric('amount', { precision: 15, scale: 2 }).notNull(),
+  dueOn: date('due_on').notNull(),
+}, (t) => [
+  unique('finance_manual_installments_company_id_id_uq').on(t.companyId, t.id),
+  unique('finance_manual_installments_entry_number_uq').on(t.companyId, t.entryId, t.number),
+  foreignKey({ name: 'finance_manual_installments_entry_fk', columns: [t.companyId, t.entryId], foreignColumns: [financeManualEntries.companyId, financeManualEntries.id] }).onDelete('restrict'),
+  index('finance_manual_installments_company_due_idx').on(t.companyId, t.dueOn, t.id),
+  check('finance_manual_installments_number_chk', sql`${t.number} BETWEEN 1 AND 100`),
+  check('finance_manual_installments_amount_chk', sql`${t.amount} > 0 AND ${t.amount} <> 'NaN'::numeric`),
+]);
+
+export const financeManualMovements = pgTable('finance_manual_movements', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  companyId: uuid('company_id').notNull(),
+  installmentId: uuid('installment_id').notNull(),
+  kind: varchar('kind', { length: 10, enum: ['SETTLEMENT', 'REVERSAL'] }).notNull(),
+  amount: numeric('amount', { precision: 15, scale: 2 }).notNull(),
+  effectiveOn: date('effective_on').notNull(),
+  createdByUserId: uuid('created_by_user_id').notNull(),
+  recordedAt: timestamp('recorded_at', { withTimezone: true }).defaultNow().notNull(),
+  reversesMovementId: uuid('reverses_movement_id'),
+  reason: varchar('reason', { length: 100 }),
+}, (t) => [
+  unique('finance_manual_movements_installment_id_uq').on(t.companyId, t.installmentId, t.id),
+  uniqueIndex('finance_manual_movements_reversal_uq').on(t.companyId, t.reversesMovementId).where(sql`${t.kind} = 'REVERSAL'`),
+  foreignKey({ name: 'finance_manual_movements_installment_fk', columns: [t.companyId, t.installmentId], foreignColumns: [financeManualInstallments.companyId, financeManualInstallments.id] }).onDelete('restrict'),
+  foreignKey({ name: 'finance_manual_movements_creator_fk', columns: [t.companyId, t.createdByUserId], foreignColumns: [companyUsers.companyId, companyUsers.userId] }).onDelete('restrict'),
+  foreignKey({ name: 'finance_manual_movements_original_fk', columns: [t.companyId, t.installmentId, t.reversesMovementId], foreignColumns: [t.companyId, t.installmentId, t.id] }).onDelete('restrict'),
+  index('finance_manual_movements_installment_recorded_idx').on(t.companyId, t.installmentId, t.recordedAt, t.id),
+  check('finance_manual_movements_amount_chk', sql`${t.amount} > 0 AND ${t.amount} <> 'NaN'::numeric`),
+  check('finance_manual_movements_kind_chk', sql`
+    (${t.kind} = 'SETTLEMENT' AND ${t.reversesMovementId} IS NULL AND ${t.reason} IS NULL)
+    OR (${t.kind} = 'REVERSAL' AND ${t.reversesMovementId} IS NOT NULL AND ${t.reversesMovementId} <> ${t.id}
+      AND ${t.reason} IS NOT NULL AND length(btrim(${t.reason})) BETWEEN 3 AND 100)
+  `),
+]);
+
+export const financeManualCommands = pgTable('finance_manual_commands', {
+  companyId: uuid('company_id').notNull(),
+  idempotencyKey: uuid('idempotency_key').notNull(),
+  actorUserId: uuid('actor_user_id').notNull(),
+  requestHash: char('request_hash', { length: 64 }).notNull(),
+  result: jsonb('result').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [
+  primaryKey({ name: 'finance_manual_commands_pk', columns: [t.companyId, t.idempotencyKey] }),
+  foreignKey({ name: 'finance_manual_commands_actor_fk', columns: [t.companyId, t.actorUserId], foreignColumns: [companyUsers.companyId, companyUsers.userId] }).onDelete('restrict'),
+]);
 
 export const saleStatusHistory = pgTable(
   'sale_status_history',

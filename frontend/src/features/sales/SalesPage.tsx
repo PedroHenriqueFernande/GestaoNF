@@ -150,7 +150,7 @@ export function SalesPage({ user }: { user: User }) {
   function changed(message: string, saleCompanyId: string, affectsCrm = false) {
     setToast(message);
     void queryClient.invalidateQueries({ queryKey: ['sales'] }); // lista por empresa e consolidada
-    for (const key of ['sale', 'finance-receivables', 'finance-summary', 'finance-detail']) void queryClient.invalidateQueries({ queryKey: [key, saleCompanyId] });
+    for (const key of ['sale', 'finance-receivables', 'finance-summary', 'finance-detail', 'finance-ledger', 'finance-ledger-summary']) void queryClient.invalidateQueries({ queryKey: [key, saleCompanyId] });
     if (!affectsCrm) return;
     for (const key of ['proposal', 'proposal-history', 'proposals', 'crm-opportunities', 'crm-opportunity', 'crm-status-count', 'crm-history']) {
       void queryClient.invalidateQueries({ queryKey: [key, saleCompanyId] });

@@ -4,8 +4,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Building2, CalendarDays, ChevronDown, Plus, Trash2, UsersRound, X } from 'lucide-react';
 import { PERMISSION_DENIED_MESSAGE } from '@gestaonf/permissions';
 import { followedDiscountCents } from '../../utils/reference-discount';
-import { api, ApiError, type ApiIssue, type Company, type ConfirmedSaleInput, type Customer, type CustomerInput, type PaymentMethod, type SaleDetail, type Service, type StoredFile, type TaxProfile } from '../../api/client';
+import { api, ApiError, type ApiIssue, type Company, type ConfirmedSaleInput, type CustomerInput, type PaymentMethod, type SaleDetail, type Service, type StoredFile, type TaxProfile } from '../../api/client';
 import { CustomerForm } from '../customers/CustomerForm';
+import { CustomerLookup, customerLookupKey, type CustomerChoice } from '../customers/CustomerLookup';
 import { ServiceCreateModal } from '../services/ServiceCreateModal';
 import { SaleDropdown } from './SaleDropdown';
 import { SaleAttachments } from '../files/SaleAttachments';
@@ -73,11 +74,8 @@ export function SaleEditor({ companyId, companies, draft, userId, onCompanyChang
   useEffect(() => { mainRef.current?.focus({ preventScroll: true }); }, []);
   const access = usePermissions(companyId);
   const canChangePrice = access.can('sales.change_price'), canAttach = access.can('sales.attachments_view'), canReceive = access.can('finance.receive');
-  const [customerId, setCustomerId] = useState(draft?.customerId ?? '');
-  const [customerInput, setCustomerInput] = useState(draft?.customerNameSnapshot ?? '');
-  const [customerTerm, setCustomerTerm] = useState('');
-  const [customerOpen, setCustomerOpen] = useState(false);
-  const [customerHighlight, setCustomerHighlight] = useState<number | null>(null);
+  const [selectedCustomer, setSelectedCustomer] = useState<CustomerChoice | null>(() => draft ? { id: draft.customerId, name: draft.customerNameSnapshot } : null);
+  const customerId = selectedCustomer?.id ?? '';
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [serviceInput, setServiceInput] = useState('');
   const [serviceTerm, setServiceTerm] = useState('');
@@ -108,14 +106,12 @@ export function SaleEditor({ companyId, companies, draft, userId, onCompanyChang
   const openingDiscard = useRef(false);
   const confirming = useRef(false);
   const errorRef = useRef<HTMLDivElement>(null);
-  const customerInputRef = useRef<HTMLInputElement>(null);
   const serviceInputRef = useRef<HTMLInputElement>(null);
   const serviceToggleRef = useRef<HTMLButtonElement>(null);
   const customerSavePending = useRef(false);
   const queryClient = useQueryClient();
   const nfseState = useQuery({ queryKey: ['nfse-state', companyId, draft?.id], queryFn: () => api.nfseState(companyId, draft!.id), enabled: confirmedEdit });
 
-  const customers = useQuery({ queryKey: ['sales-customers', companyId, customerTerm], queryFn: () => api.customers(companyId, { search: customerTerm, status: 'ACTIVE', page: 0, limit: 100 }), enabled: !!companyId });
   const services = useQuery({ queryKey: ['sales-services', companyId, serviceTerm], queryFn: () => api.services(companyId, { search: serviceTerm, status: 'ACTIVE', page: 0, limit: 100 }), enabled: !!companyId });
   const taxRules = useQuery({ queryKey: ['fiscal-tax', companyId], queryFn: () => api.taxProfiles(companyId), enabled: !!companyId });
   const companyProfile = useQuery({ queryKey: ['company', companyId], queryFn: () => api.company(companyId), enabled: !!companyId });
@@ -148,8 +144,6 @@ export function SaleEditor({ companyId, companies, draft, userId, onCompanyChang
     setPayments(current => current.map(line => line.key === key ? { ...line, ...patch, touched: true } : line));
   }
   const serviceOptions = services.data?.items ?? [];
-  const customerOptions = customers.data?.items ?? [];
-  const activeCustomer = customerHighlight === null ? undefined : customerOptions[customerHighlight];
   const activeService = serviceHighlight === null ? undefined : serviceOptions[serviceHighlight];
   const total = items.reduce((sum, line) => sum + lineTotalCents(line), 0) / 100;
   const paymentTotal = payments.reduce((sum, line) => sum + (money(line.amount) || 0), 0);
@@ -160,24 +154,14 @@ export function SaleEditor({ companyId, companies, draft, userId, onCompanyChang
   }, [error, issues]);
 
   useEffect(() => {
-    if (customerId) return;
-    const timeout = window.setTimeout(() => setCustomerTerm(customerInput.trim()), 250);
-    return () => window.clearTimeout(timeout);
-  }, [customerId, customerInput]);
-
-  useEffect(() => {
     if (selectedService) return;
     const timeout = window.setTimeout(() => setServiceTerm(serviceInput.trim()), 250);
     return () => window.clearTimeout(timeout);
   }, [selectedService, serviceInput]);
 
-  function chooseCustomer(customer: Customer) {
-    autosave.now();
-    setCustomerId(customer.id);
-    setCustomerInput(customer.name);
-    setCustomerTerm('');
-    setCustomerOpen(false);
-    setCustomerHighlight(null);
+  function chooseCustomer(customer: CustomerChoice | null) {
+    if (customer) autosave.now();
+    setSelectedCustomer(customer);
   }
 
   const closeCustomerModal = useCallback(() => {
@@ -193,24 +177,10 @@ export function SaleEditor({ companyId, companies, draft, userId, onCompanyChang
     onSuccess: (customer) => {
       chooseCustomer(customer);
       setCustomerModalOpen(false);
-      void queryClient.invalidateQueries({ queryKey: ['sales-customers', companyId] });
+      void queryClient.invalidateQueries({ queryKey: customerLookupKey(companyId) });
       void queryClient.invalidateQueries({ queryKey: ['customers', companyId] });
     },
   });
-
-  function handleCustomerKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === 'Escape') { setCustomerOpen(false); setCustomerHighlight(null); return; }
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      setCustomerOpen(true);
-      if (customerOptions.length) setCustomerHighlight((current) => nextLookupIndex(current, customerOptions.length, event.key === 'ArrowDown' ? 1 : -1));
-    }
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      const customer = customerOptions[customerHighlight ?? 0];
-      if (customerOpen && customer) chooseCustomer(customer);
-    }
-  }
 
   function chooseService(service: Service) {
     setSelectedService(service);
@@ -370,19 +340,9 @@ export function SaleEditor({ companyId, companies, draft, userId, onCompanyChang
           </header>
           <div className="sale-identity-grid">
             <div className="sale-field"><span><Building2 size={14} /> Empresa</span><SaleDropdown label="Empresa" value={companyId} options={companies.map((company) => ({ value: company.id, label: company.tradeName }))} onChange={changeCompany} disabled={saving || !!draft || !!savedSale} /></div>
-            <div className="sale-field sale-field--customer"><span><UsersRound size={14} /> Cliente <button type="button" className="sale-customer-new" onClick={() => { setCustomerOpen(false); customerSave.reset(); setCustomerModalOpen(true); }} disabled={saving} aria-label="Novo cliente"><Plus size={13} /> Novo</button></span>
-              <div className="sale-lookup-picker" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setCustomerOpen(false); }}>
-                <div className="sale-lookup-combobox">
-                  <input id={fieldIds.customer} ref={customerInputRef} role="combobox" aria-label="Buscar cliente" aria-autocomplete="list" aria-expanded={customerOpen} aria-controls="sale-customer-options" aria-activedescendant={customerOpen && activeCustomer ? `sale-customer-option-${activeCustomer.id}` : undefined} autoComplete="off" placeholder="Buscar ou selecionar cliente" value={customerInput} disabled={saving} onFocus={() => { setCustomerOpen(true); setCustomerHighlight(null); }} onChange={(event) => { setCustomerInput(event.target.value); setCustomerId(''); setCustomerOpen(true); setCustomerHighlight(null); }} onKeyDown={handleCustomerKeyDown} />
-                  <button type="button" aria-label="Mostrar clientes" aria-expanded={customerOpen} disabled={saving} onClick={() => { const shouldOpen = !customerOpen; customerInputRef.current?.focus(); setCustomerOpen(shouldOpen); setCustomerHighlight(null); }}><ChevronDown size={16} /></button>
-                </div>
-                {customerOpen && <div id="sale-customer-options" className="sale-lookup-options" role="listbox" aria-label="Clientes cadastrados" onPointerMove={() => { if (customerHighlight !== null) setCustomerHighlight(null); }}>
-                  {customers.isPending ? <div className="sale-lookup-message">Carregando clientes...</div> : customers.isError ? <div className="sale-lookup-message">Não foi possível carregar clientes. <button type="button" onClick={() => customers.refetch()}>Tentar novamente</button></div> : customerOptions.length ? <>
-                    {customerOptions.map((entry, index) => <button key={entry.id} id={`sale-customer-option-${entry.id}`} type="button" role="option" aria-selected={entry.id === customerId} className={`sale-lookup-option${index === customerHighlight ? ' is-highlighted' : ''}`} onClick={() => chooseCustomer(entry)}><strong>{entry.name}</strong><small>{[entry.taxId, entry.phone].filter(Boolean).join(' · ')}</small></button>)}
-                    {(customers.data?.total ?? 0) > customerOptions.length && <div className="sale-lookup-message">Digite para encontrar outros clientes.</div>}
-                  </> : <div className="sale-lookup-message">Nenhum cliente encontrado.</div>}
-                </div>}
-              </div>
+            <div className="sale-field sale-field--customer"><span><UsersRound size={14} /> Cliente <button type="button" className="sale-customer-new" onClick={() => { customerSave.reset(); setCustomerModalOpen(true); }} disabled={saving} aria-label="Novo cliente"><Plus size={13} /> Novo</button></span>
+              <CustomerLookup key={companyId} companyId={companyId} selected={selectedCustomer} onSelect={chooseCustomer}
+                label="Buscar cliente" inputId={fieldIds.customer} disabled={saving} />
             </div>
             <div className="sale-field sale-field--tax"><span>Regra de tributação</span><SaleDropdown id={fieldIds.taxRule} label="Regra de tributação" value={selectedTaxProfileId} disabled={saving || taxRules.isPending || companyProfile.isPending}
               options={[

@@ -10,12 +10,13 @@ type Props = {
   dismissDisabled?: boolean;
   closeOnSuccess?: boolean;
   overlay?: ReactNode;
+  onEscape?: () => boolean;
   onClose: () => void;
   children: (requestClose: () => void) => ReactNode;
 };
 
 export function RegistrationDialog({
-  eyebrow, title, description, panelClassName, dismissDisabled, closeOnSuccess, overlay, onClose, children,
+  eyebrow, title, description, panelClassName, dismissDisabled, closeOnSuccess, overlay, onEscape, onClose, children,
   initialFocus = '.drawer__body :is(input, select):not(:disabled)',
 }: Props) {
   const titleId = useId();
@@ -62,7 +63,10 @@ export function RegistrationDialog({
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
       onKeyDown={(event) => { if (overlay && event.key === 'Escape') event.preventDefault(); }}
-      onCancel={(event) => { event.preventDefault(); requestClose(); }}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!onEscape?.()) requestClose();
+      }}
       onMouseDown={(event) => { if (event.target === event.currentTarget) requestClose(); }}
     >
       <div ref={panelRef} className={`drawer ${panelClassName}`} inert={!!overlay}>

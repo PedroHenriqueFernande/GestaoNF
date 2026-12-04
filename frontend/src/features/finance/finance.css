@@ -279,3 +279,26 @@
 dl.finance-detail__date-fields > div { display: grid; gap: 4px; min-width: 0; }
 dl.finance-detail__date-fields dt { color: var(--finance-ink); font-size: 10px; font-weight: 700; }
 dl.finance-detail__date-fields dd { margin: 0; color: var(--finance-ink); font-size: 12px; }
+
+.finance-ledger__tools { flex-wrap: wrap; }
+.finance-ledger-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 0 20px 16px; }
+.finance-ledger-totals__card { min-width: 0; padding: 10px 12px; border: 1px solid var(--finance-line); border-radius: 6px; }
+.finance-ledger-totals__card > div { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 9px; }
+.finance-ledger-totals__card > div > span:last-child { color: var(--finance-muted); font-size: 11px; }
+.finance-ledger-totals__card dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.finance-ledger-totals__card dt { color: var(--finance-muted); font-size: 10px; }
+.finance-ledger-totals__card dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; font-weight: 700; overflow-wrap: anywhere; }
+.finance-ledger__warning { padding: 0 20px; }
+.finance-type { display: inline-block; width: fit-content; padding: 3px 7px; border-radius: 4px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.finance-type--revenue { color: #14663b; background: #e6f5ea; }
+.finance-type--expense { color: #943029; background: #faecea; }
+.finance-table__group + .finance-table__group > tr:first-child > td { border-top: 2px solid var(--finance-line); }
+.finance-ledger-toast { top: auto; bottom: 76px; display: flex; align-items: center; justify-content: space-between; gap: 7px; flex-wrap: wrap;
+  padding: 8px 10px; background: var(--surface); border-radius: 5px; box-shadow: 0 4px 18px #142f3b28; }
+.finance-ledger-toast > button { pointer-events: auto; }
+.finance-ledger-toast > .button { min-height: 30px; }
+@media (max-width: 720px) {
+  .finance-ledger-totals { grid-template-columns: 1fr; padding-inline: 12px; }
+  .finance-mobile-payment > span { flex-wrap: wrap; }
+  .finance-mobile-payment.is-context { opacity: 1; background: var(--finance-soft); }
+}

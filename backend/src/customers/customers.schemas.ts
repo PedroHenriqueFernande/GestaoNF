@@ -12,6 +12,7 @@ const fields = {
   phone: nullableText(32),
   notes: nullableText(10000),
   status: z.enum(['ACTIVE', 'INACTIVE']),
+  isSupplier: z.boolean(),
   street: nullableText(200),
   number: nullableText(30),
   complement: nullableText(100),

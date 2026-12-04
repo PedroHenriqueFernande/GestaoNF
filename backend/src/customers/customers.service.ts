@@ -37,7 +37,7 @@ export class CustomersService {
     if (kind !== 'PJ' && input.tradeName) throw new BadRequestException('Nome fantasia exige CNPJ válido');
     this.validateFiscalData(input);
     try {
-      const [customer] = await db.insert(customers).values({ ...input, kind, companyId, createdByUserId: userId }).returning();
+      const [customer] = await db.insert(customers).values({ ...input, isSupplier: input.isSupplier ?? false, kind, companyId, createdByUserId: userId }).returning();
       return customer;
     } catch (error) {
       // Dentro de uma transação Postgres o erro a aborta; quem chama deve relançar e não reutilizar o tx.
@@ -88,7 +88,14 @@ export class CustomersService {
     const merged = { ...existing, ...input, kind, tradeName };
     this.validateFiscalData(merged);
     try {
-      const [customer] = await db.update(customers).set({ ...input, kind, tradeName, updatedAt: new Date() })
+      const { isSupplier, ...fields } = input;
+      const [customer] = await db.update(customers).set({
+        ...fields,
+        ...(isSupplier !== undefined ? { isSupplier } : {}),
+        kind,
+        tradeName,
+        updatedAt: new Date(),
+      })
         .where(and(eq(customers.companyId, companyId), eq(customers.id, id))).returning();
       return { before: existing, after: customer };
     } catch (error) {

@@ -4,6 +4,7 @@ export const PERMISSION_DENIED_MESSAGE = 'Você não tem permissão para realiza
 export const PERMISSION_KEYS = [
   'sales.access', 'sales.create', 'sales.edit', 'sales.delete', 'sales.change_price', 'sales.nfse_issue', 'sales.nfse_cancel', 'sales.nfse_edit', 'sales.attachments_view',
   'finance.access', 'finance.receive', 'finance.reverse', 'finance.edit_dates',
+  'finance.manual_create', 'finance.manual_settle', 'finance.manual_reverse',
   'crm.access', 'crm.create', 'crm.edit', 'crm.archive', 'crm.assign',
   'agenda.access', 'agenda.manage', 'agenda.settings',
   'proposals.access', 'proposals.manage', 'proposals.change_price', 'proposals.convert', 'proposals.settings',
@@ -38,6 +39,9 @@ export const PERMISSIONS: Readonly<Record<PermissionKey, PermissionDefinition>> 
   'finance.receive': { label: 'Dar baixa', requires: ['finance.access'] },
   'finance.reverse': { label: 'Cancelar baixa', requires: ['finance.access'] },
   'finance.edit_dates': { label: 'Alterar data e vencimento', requires: ['finance.access'], description: 'Vale no Financeiro e no Nero.' },
+  'finance.manual_create': { label: 'Lançar valores', requires: ['finance.access', 'customers.access'] },
+  'finance.manual_settle': { label: 'Baixar lançamentos manuais', requires: ['finance.access'] },
+  'finance.manual_reverse': { label: 'Estornar baixas manuais', requires: ['finance.access'] },
   'crm.access': { label: 'Acessar Leads', requires: [] },
   'crm.create': { label: 'Cadastrar leads', requires: ['crm.access'] },
   'crm.edit': { label: 'Alterar leads e negociações', requires: ['crm.access'] },

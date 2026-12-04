@@ -421,6 +421,13 @@
       "when": 1796358146553,
       "tag": "0059_nero_media_ordinals",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1796416651516,
+      "tag": "0060_finance_manual_entries",
+      "breakpoints": true
     }
   ]
 }

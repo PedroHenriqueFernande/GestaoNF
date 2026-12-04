@@ -210,3 +210,9 @@
 .sales-table th.sales-actions-head{width:21%}
 .sales-customer__open{margin:0 auto;text-align:center}
 .filter-panel .sales-toolbar{padding:0;border:0}
+
+.sale-field--customer .customer-lookup__results {
+  position: absolute;
+  inset: 100% 0 auto;
+  z-index: 20;
+}

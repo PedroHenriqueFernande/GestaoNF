@@ -1,10 +1,12 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { companies, receivableMovements, sales } from '@gestaonf/database/schema';
+import { receivableMovements, sales } from '@gestaonf/database/schema';
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { DatabaseService } from '../database/database.module.js';
 import { amount, cents } from '../sales/sales-money.js';
+import { companyToday } from './finance-company-date.js';
+import { financeSaleBalanceRows } from './finance-sale-balances.js';
 import type { FinanceFilters, FinanceListInput } from './finance.schemas.js';
 
 type Row = Record<string, unknown>;
@@ -48,28 +50,8 @@ function asTimestamp(value: unknown): string { return value instanceof Date ? va
 export class FinanceReadService {
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService) {}
 
-  private async today(companyId: string): Promise<string> {
-    const [company] = await this.database.db.select({ timezone: companies.timezone }).from(companies)
-      .where(eq(companies.id, companyId)).limit(1);
-    return new Intl.DateTimeFormat('sv-SE', { timeZone: company?.timezone ?? 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-  }
-
-  // One company and confirmed sales only. Movements remain the source of truth after receipts and reversals.
   private balances(companyId: string): SQL {
-    return sql`WITH balances AS (
-      SELECT r.id AS receivable_id, r.sale_id, p.id AS installment_id, p.number,
-        p.paycode, p.payment_method, r.original_amount, r.due_on, p.initial_received_on,
-        movement.paid_amount, r.original_amount - movement.paid_amount AS remaining_amount
-      FROM receivables r
-      JOIN sale_installments p ON p.company_id = r.company_id AND p.sale_id = r.sale_id AND p.id = r.sale_installment_id
-      JOIN sales confirmed_sale ON confirmed_sale.company_id = r.company_id AND confirmed_sale.id = r.sale_id
-        AND confirmed_sale.status = 'CONFIRMED'
-      CROSS JOIN LATERAL (
-        SELECT COALESCE(SUM(CASE WHEN m.kind = 'RECEIPT' THEN m.amount ELSE -m.amount END), 0)::numeric(15,2) AS paid_amount
-        FROM receivable_movements m WHERE m.company_id = r.company_id AND m.receivable_id = r.id
-      ) movement
-      WHERE r.company_id = ${companyId}::uuid
-    )`;
+    return sql`WITH balances AS (${financeSaleBalanceRows(companyId)})`;
   }
 
   private conditions(input: FinanceFilters, today: string): SQL {
@@ -175,7 +157,7 @@ export class FinanceReadService {
 
   async list(companyId: string, input: FinanceListInput) {
     const { cursor, limit, ...filters } = input;
-    const today = await this.today(companyId);
+    const today = await companyToday(this.database.db, companyId);
     const where = this.conditions(filters, today);
     const hash = this.hash(companyId, filters);
     const position = cursor ? this.decodeCursor(cursor, hash) : null;
@@ -200,7 +182,7 @@ export class FinanceReadService {
   }
 
   async summary(companyId: string, input: FinanceFilters) {
-    const today = await this.today(companyId);
+    const today = await companyToday(this.database.db, companyId);
     const where = this.conditions(input, today);
     const [row] = await this.database.db.execute(sql`${this.balances(companyId)}
       SELECT count(*)::integer AS payment_count, count(DISTINCT b.sale_id)::integer AS sale_count,
@@ -221,7 +203,7 @@ export class FinanceReadService {
     const [sale] = await this.database.db.select({ id: sales.id }).from(sales)
       .where(and(eq(sales.companyId, companyId), eq(sales.id, saleId), eq(sales.status, 'CONFIRMED'))).limit(1);
     if (!sale) throw new NotFoundException('Venda confirmada não encontrada no Financeiro');
-    const today = await this.today(companyId);
+    const today = await companyToday(this.database.db, companyId);
     const [group] = this.group(await this.paymentRows(companyId, [saleId], today), today);
     if (!group) throw new NotFoundException('Recebimentos não encontrados');
     const movements = await this.database.db.select({

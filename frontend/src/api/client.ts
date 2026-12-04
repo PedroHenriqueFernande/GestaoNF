@@ -1,3 +1,4 @@
+import type { FinanceLedgerFilters, FinanceLedgerList, FinanceLedgerSummary, ManualEntryInput, ManualEntryResult, ManualInstallment, ManualMovementResult } from './finance-manual.types';
 import type { PermissionKey, RoleLabel } from '@gestaonf/permissions';
 import type { NfseCancelInput, NfseCancellation, NfseEmission, NfsePreview, NfsePreviewInput, NfseSaleState, NfseSubstitutionInput } from './nfse.types';
 const API_URL = (import.meta.env.VITE_API_URL ?? `${window.location.protocol}//${window.location.hostname}:4030`).replace(/\/$/, '');
@@ -48,6 +49,7 @@ export type Customer = {
   phone: string | null;
   notes: string | null;
   status: 'ACTIVE' | 'INACTIVE';
+  isSupplier: boolean;
   street: string | null;
   number: string | null;
   complement: string | null;
@@ -64,7 +66,7 @@ export type Customer = {
   createdAt: string;
   updatedAt: string;
 };
-export type CustomerInput = Pick<Customer, 'name' | 'taxId' | 'email' | 'phone' | 'notes' | 'street' | 'number' | 'complement' | 'district' | 'postalCode' | 'cityName' | 'cityIbgeCode' | 'stateCode' | 'countryCode'> & Partial<Pick<Customer, 'foreignTaxId' | 'noForeignTaxIdReason' | 'foreignPostalCode' | 'foreignStateProvince'>>;
+export type CustomerInput = Pick<Customer, 'name' | 'taxId' | 'email' | 'phone' | 'notes' | 'street' | 'number' | 'complement' | 'district' | 'postalCode' | 'cityName' | 'cityIbgeCode' | 'stateCode' | 'countryCode'> & Partial<Pick<Customer, 'foreignTaxId' | 'noForeignTaxIdReason' | 'foreignPostalCode' | 'foreignStateProvince' | 'isSupplier'>>;
 export type CustomerList = { items: Customer[]; total: number; limit: number; offset: number };
 export type Service = {
   id: string;
@@ -341,8 +343,8 @@ async function request<T>(path: string, init: RequestInit = {}, options: { retry
     if (response.status === 401 && options.retryAuth !== false) {
       try {
         await refreshSession();
-        response = await execute();
       } catch { throw await readError(response); }
+      response = await execute();
     }
   } catch (error) {
     if (error instanceof ApiError || init.signal?.aborted) throw error;
@@ -513,10 +515,10 @@ export const api = {
     return request<FiscalCertificate>('/fiscal/certificate', { method: 'POST', body }, { companyId });
   },
   disableFiscalCertificate: (companyId: string) => request<{ disabled: true }>('/fiscal/certificate', { method: 'DELETE' }, { companyId }),
-  customers: (companyId: string, params: { search: string; status: 'ACTIVE' | 'INACTIVE' | 'ALL'; page: number; limit: number }) => {
+  customers: (companyId: string, params: { search: string; status: 'ACTIVE' | 'INACTIVE' | 'ALL'; page: number; limit: number }, signal?: AbortSignal) => {
     const query = new URLSearchParams({ status: params.status, offset: String(params.page * params.limit), limit: String(params.limit) });
     if (params.search) query.set('search', params.search);
-    return request<CustomerList>(`/customers?${query}`, {}, { companyId });
+    return request<CustomerList>(`/customers?${query}`, { signal }, { companyId });
   },
   customer: (companyId: string, id: string) => request<Customer>(`/customers/${id}`, {}, { companyId }),
   createCustomer: (companyId: string, input: CustomerInput) => request<Customer>('/customers', { method: 'POST', body: json(input) }, { companyId }),
@@ -562,6 +564,25 @@ export const api = {
     request<SaleDetail>(`/sales/${saleId}/installments/${installmentId}/receipts`, { method: 'POST', headers: { 'Idempotency-Key': key }, body: json(input) }, { companyId }),
   reverseSaleReceipt: (companyId: string, saleId: string, movementId: string, reason: string, key: string) =>
     request<SaleDetail>(`/sales/${saleId}/receipts/${movementId}/reverse`, { method: 'POST', headers: { 'Idempotency-Key': key }, body: json({ reason }) }, { companyId }),
+  financeLedger: (companyId: string, filters: FinanceLedgerFilters, cursor: string | null, limit = 20) => {
+    const query = new URLSearchParams({ limit: String(limit) });
+    for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value);
+    if (cursor) query.set('cursor', cursor);
+    return request<FinanceLedgerList>(`/finance/ledger?${query}`, {}, { companyId });
+  },
+  financeLedgerSummary: (companyId: string, filters: FinanceLedgerFilters) => {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value);
+    return request<FinanceLedgerSummary>(`/finance/ledger/summary?${query}`, {}, { companyId });
+  },
+  createManualEntry: (companyId: string, input: ManualEntryInput, key: string) =>
+    request<ManualEntryResult>('/finance/manual-entries', { method: 'POST', headers: { 'Idempotency-Key': key }, body: json(input) }, { companyId }),
+  manualInstallment: (companyId: string, installmentId: string) =>
+    request<ManualInstallment>(`/finance/manual-installments/${installmentId}`, {}, { companyId }),
+  settleManualInstallment: (companyId: string, installmentId: string, effectiveOn: string, key: string) =>
+    request<ManualMovementResult>(`/finance/manual-installments/${installmentId}/settlements`, { method: 'POST', headers: { 'Idempotency-Key': key }, body: json({ effectiveOn }) }, { companyId }),
+  reverseManualSettlement: (companyId: string, installmentId: string, movementId: string, reason: string, key: string) =>
+    request<ManualMovementResult>(`/finance/manual-installments/${installmentId}/reversals`, { method: 'POST', headers: { 'Idempotency-Key': key }, body: json({ movementId, reason }) }, { companyId }),
   financeReceivables: (companyId: string, filters: FinanceFilters, cursor: string | null, limit = 20) => {
     const query = new URLSearchParams({ limit: String(limit) });
     for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value);
