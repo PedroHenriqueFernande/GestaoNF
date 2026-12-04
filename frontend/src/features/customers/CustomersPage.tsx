@@ -6,7 +6,6 @@ import { AlertCircle, Building2, ChevronLeft, ChevronRight, CircleCheck, FileTex
 import { canProposeFromCustomer } from '../crm/proposal-permissions';
 import { usePermissions } from '../permissions/usePermissions';
 import { api, ApiError, type Customer, type CustomerInput, type CustomerList, type User } from '../../api/client';
-import { countAppliedFilters, FilterButton, FilterPanel, useFilterPanel } from '../../components/FilterPanel';
 import { WorkspaceLayout } from '../../components/WorkspaceLayout';
 import { openListItem } from '../../utils/open-list-item';
 import { formatPhone, formatTaxId } from '../../utils/format';
@@ -37,7 +36,6 @@ function MobileCustomerList({ items, can, onEdit, onInactivate, onReactivate, on
 }
 
 export function CustomersPage({ user }: { user: User }) {
-  const filterPanel = useFilterPanel();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -162,22 +160,17 @@ export function CustomersPage({ user }: { user: User }) {
       {companies.data?.length === 0 && <div className="empty-panel"><Building2 size={28} /><h2>Nenhuma empresa disponível</h2><p>Seu usuário ainda não possui vínculo ativo com uma empresa.</p></div>}
 
       {!!companyId && <section className="client-panel" aria-labelledby="client-panel-title">
-        <div className="client-panel__title client-panel__title--filters">
-          <h1 id="client-panel-title">Clientes</h1>
-          <FilterButton control={filterPanel} count={countAppliedFilters({ search: searchRequest?.term, status: selectedStatus }, { status: 'ACTIVE' })} />
+        <div className="client-panel__title"><h1 id="client-panel-title">Clientes</h1></div>
+        <div className="client-panel__rule" />
+        <form className="client-search" onSubmit={searchCustomers} role="search">
+          <input aria-label="Buscar clientes" value={inputSearch} onChange={(event) => setInputSearch(event.target.value)} placeholder="Pesquise por nome, CPF/CNPJ ou telefone" />
+          <button type="submit" aria-label="Pesquisar clientes" title="Pesquisar clientes"><Search size={18} strokeWidth={2.4} /></button>
+        </form>
         <div className="client-panel__actions">
           <div className="client-status-tabs" role="group" aria-label="Situação dos clientes">
             <button type="button" className={selectedStatus === 'ACTIVE' ? 'is-selected' : ''} aria-pressed={selectedStatus === 'ACTIVE'} onClick={() => changeStatus('ACTIVE')}>Ativos</button>
             <button type="button" className={selectedStatus === 'INACTIVE' ? 'is-selected' : ''} aria-pressed={selectedStatus === 'INACTIVE'} onClick={() => changeStatus('INACTIVE')}>Inativos</button>
           </div>
-        </div>
-        <div className="client-panel__rule" />
-        <FilterPanel control={filterPanel}>
-          <form className="client-search" onSubmit={searchCustomers} role="search">
-            <input aria-label="Buscar clientes" value={inputSearch} onChange={(event) => setInputSearch(event.target.value)} placeholder="Pesquise por nome, CPF/CNPJ ou telefone" />
-            <button type="submit" aria-label="Pesquisar clientes" title="Pesquisar clientes"><Search size={18} strokeWidth={2.4} /></button>
-          </form>
-        </FilterPanel>
           {canCreate && <button type="button" className="client-new-button" aria-label="Novo cliente" onClick={openCreate}><Plus size={16} /> Novo</button>}
         </div>
 

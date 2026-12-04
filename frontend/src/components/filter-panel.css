@@ -55,35 +55,6 @@
   border-radius: 7px;
 }
 
-.client-panel__title.client-panel__title--filters {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  height: auto;
-  padding: 0 6px 10px;
-}
-
-.client-panel__title--filters h1 {
-  padding: 0;
-  background: transparent;
-  color: var(--text);
-  font-size: 16px;
-}
-
-.client-panel__title--filters .client-panel__actions {
-  margin-inline-start: auto;
-  padding: 0;
-  flex-wrap: wrap;
-}
-
-.filter-panel .client-status-tabs { justify-self: start; }
-
-.filter-panel .client-search {
-  max-width: 620px;
-  margin: 0;
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .filter-panel { transition: grid-template-rows 220ms cubic-bezier(.2,.7,.3,1); }
   .filter-panel__body { transition: opacity 160ms ease-out; }

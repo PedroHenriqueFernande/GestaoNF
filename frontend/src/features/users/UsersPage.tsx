@@ -3,7 +3,6 @@ import type { FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Check, ChevronLeft, ChevronRight, CircleX, Eye, Pencil, Plus, RefreshCw, Search, ShieldCheck, X } from 'lucide-react';
 import { api, type ManagedInvitation, type ManagedUser, type User } from '../../api/client';
-import { countAppliedFilters, FilterButton, FilterPanel, useFilterPanel } from '../../components/FilterPanel';
 import { WorkspaceLayout } from '../../components/WorkspaceLayout';
 import { openListItem } from '../../utils/open-list-item';
 import { companyRoleLabel } from '../../utils/format';
@@ -71,7 +70,6 @@ function UserActions({ item, viewerId, busy, onOpen, onInviteAction }: {
 }
 
 export function UsersPage({ user }: { user: User }) {
-  const filterPanel = useFilterPanel();
   const client = useQueryClient();
   const [companyId, setCompanyId] = useState(() => sessionStorage.getItem('gestaonf.companyId') ?? '');
   const [searchInput, setSearchInput] = useState('');
@@ -102,10 +100,9 @@ export function UsersPage({ user }: { user: User }) {
   useEffect(() => {
     if (!editor && focusSearch.current) {
       focusSearch.current = false;
-      if (filterPanel.open) searchRef.current?.focus({ preventScroll: true });
-      else filterPanel.setOpen(true);
+      searchRef.current?.focus();
     }
-  }, [editor, filterPanel.open, filterPanel.setOpen]);
+  }, [editor]);
   useEffect(() => { setEditor(null); }, [accountId]);
   const rows = capacity.data ?? [];
   const pending = list.data?.items.filter((item) => item.type === 'INVITATION' && item.status === 'PENDING').length ?? 0;
@@ -142,25 +139,18 @@ export function UsersPage({ user }: { user: User }) {
   return <WorkspaceLayout user={user} companies={companies.data} companyId={companyId} onCompanyChange={chooseCompany} onLogout={() => logout.mutate()} loggingOut={logout.isPending}>
     <main id="workspace-main" className="client-workspace__main" tabIndex={-1}>
       <section className="client-panel" aria-labelledby="users-panel-title">
-        <div className="client-panel__title client-panel__title--filters">
-          <h1 id="users-panel-title">Usuários</h1>
-          {accountId && <>
-            <FilterButton control={filterPanel} count={countAppliedFilters({ search })} />
-            <div className="client-panel__actions">
-              <button type="button" className="client-new-button" onClick={() => void refresh()} aria-label="Atualizar lista"><RefreshCw size={15} /> Atualizar</button>
-              <button type="button" className="client-new-button" disabled={account?.status !== 'ACTIVE' || !rows.length} aria-label="Novo usuário" onClick={openInvite}><Plus size={16} /> Novo</button>
-            </div>
-          </>}
-        </div>
+        <div className="client-panel__title"><h1 id="users-panel-title">Usuários</h1></div>
         <div className="client-panel__rule" />
-        {accountId && (
-          <FilterPanel control={filterPanel}>
-            <form className="client-search" role="search" onSubmit={searchUsers}>
-              <input ref={searchRef} value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="Pesquise por nome ou e-mail" aria-label="Buscar usuários" />
-              <button type="submit" aria-label="Pesquisar usuários" title="Pesquisar usuários"><Search size={18} strokeWidth={2.4} /></button>
-            </form>
-          </FilterPanel>
-        )}
+        {accountId && <>
+          <form className="client-search" role="search" onSubmit={searchUsers}>
+            <input ref={searchRef} value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="Pesquise por nome ou e-mail" aria-label="Buscar usuários" />
+            <button type="submit" aria-label="Pesquisar usuários" title="Pesquisar usuários"><Search size={18} strokeWidth={2.4} /></button>
+          </form>
+          <div className="client-panel__actions">
+            <button type="button" className="client-new-button" onClick={() => void refresh()} aria-label="Atualizar lista"><RefreshCw size={15} /> Atualizar</button>
+            <button type="button" className="client-new-button" disabled={account?.status !== 'ACTIVE' || !rows.length} aria-label="Novo usuário" onClick={openInvite}><Plus size={16} /> Novo</button>
+          </div>
+        </>}
         {notice && <div className="notice notice--success" role="status"><Check size={16} /><span>{notice}</span><button type="button" onClick={() => setNotice('')} aria-label="Fechar aviso"><X size={15} /></button></div>}
         {error && !editor && <div className="notice notice--error" role="alert"><AlertCircle size={16} /><span>{error}</span><button type="button" onClick={() => setError('')} aria-label="Fechar erro"><X size={15} /></button></div>}
         {companies.isError ? <div className="empty-panel" role="alert">
