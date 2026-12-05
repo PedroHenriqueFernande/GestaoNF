@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
+import { WorkspaceAccessRevoked } from '../features/permissions/usePermissions';
 
 type Props = {
   eyebrow: string;
@@ -23,6 +24,7 @@ export function RegistrationDialog({
   const descriptionId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const accessRevoked = useContext(WorkspaceAccessRevoked);
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
@@ -75,8 +77,9 @@ export function RegistrationDialog({
             <p className="eyebrow">{eyebrow}</p>
             <h2 id={titleId}>{title}</h2>
             {description && <p id={descriptionId}>{description}</p>}
+            {accessRevoked && <p role="alert">O acesso a esta empresa foi alterado. Os dados preenchidos foram preservados. Feche esta operação para continuar.</p>}
           </div>
-          <button type="button" className="icon-button" onClick={requestClose} disabled={dismissDisabled} aria-label="Fechar"><X size={20} /></button>
+          <button data-workspace-close type="button" className="icon-button" onClick={requestClose} disabled={dismissDisabled} aria-label="Fechar"><X size={20} /></button>
         </header>
         {children(requestClose)}
       </div>

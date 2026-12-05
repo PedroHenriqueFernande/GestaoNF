@@ -11,12 +11,12 @@ import { SupportActionsService } from './support-actions.service.js';
 import { SupportChatService } from './support-chat.service.js';
 import { SUPPORT_CONFIG, supportConfig, type SupportConfig } from './support-config.js';
 import { SupportConversationsService } from './support-conversations.service.js';
-import { SupportController } from './support.controller.js';
+import { SupportController, SupportHelpGeneralController } from './support.controller.js';
 import { SupportToolRegistry } from './tools/tool-registry.js';
 
 @Module({
   imports: [AuthModule, CustomersModule, ServicesModule, SalesModule, ReportsModule],
-  controllers: [SupportController],
+  controllers: [SupportController, SupportHelpGeneralController],
   providers: [
     { provide: SUPPORT_CONFIG, useFactory: () => supportConfig() },
     { provide: SUPPORT_LLM, inject: [SUPPORT_CONFIG], useFactory: (config: SupportConfig) => (config.enabled ? new OpenAiSupportLlmClient(config) : null) },

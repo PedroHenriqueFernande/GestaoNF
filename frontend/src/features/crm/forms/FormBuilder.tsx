@@ -5,6 +5,7 @@ import { ArrowLeft, Copy, Eye, Lock, PenLine, Plus, Save } from 'lucide-react';
 import { api, ApiError, type CrmForm, type FormFieldKind } from '../../../api/client';
 import { confirmLeave, setLeaveGuard } from '../../../components/leave-guard';
 import { FormFieldEditor } from './FormFieldEditor';
+import { usePermissions } from '../../permissions/usePermissions';
 import { PublicFormView, type FormValues } from './PublicFormView';
 import {
   draftProblems, draftReducer, FIELD_KINDS, FIXED_FIELD_COUNT, initialDraft, KIND_LABELS, MAX_CUSTOM_FIELDS, privacyLink, toInput,
@@ -73,7 +74,8 @@ export function FormBuilder({ companyId, form, canSave, onSaved, onClose, onCopy
   const saveKey = useRef<string | null>(null);
   const saving = useRef(false);
   const typeMenu = useId();
-  const context = useQuery({ queryKey: ['crm-form-preview', companyId], queryFn: () => api.crmFormPreviewContext(companyId) });
+  const access = usePermissions(companyId);
+  const context = useQuery({ queryKey: ['crm-form-preview', companyId], queryFn: () => api.crmFormPreviewContext(companyId), enabled: access.can('forms.access') });
 
   const source = form ? '' : (draft.slugTouched ? draft.slug : draft.name).trim();
   const debounced = useDebouncedValue(source);
@@ -112,6 +114,7 @@ export function FormBuilder({ companyId, form, canSave, onSaved, onClose, onCopy
 
   const save = useMutation({
     mutationFn: () => {
+      if (!canSave || !access.can('forms.access') || !access.can(form ? 'forms.edit' : 'forms.create')) throw new Error('O acesso a este formulário foi alterado.');
       const input = toInput(draft, displayedSlug, Boolean(form));
       if (form) return api.updateCrmForm(companyId, form.id, { ...input, expectedVersion: baseline.version ?? form.version });
       return api.createCrmForm(companyId, input, saveKey.current ??= crypto.randomUUID());
@@ -171,7 +174,7 @@ export function FormBuilder({ companyId, form, canSave, onSaved, onClose, onCopy
     <header className="form-builder__header">
       <h1 className="sr-only">{form ? 'Editar formulário' : 'Novo formulário'}</h1>
       <div className="form-builder__header-side">
-        <button type="button" className="button button--secondary form-builder__header-start" onClick={onClose} disabled={save.isPending}><ArrowLeft size={16} /> Voltar</button>
+        <button type="button" className="button button--secondary form-builder__header-start" data-workspace-close onClick={onClose} disabled={save.isPending}><ArrowLeft size={16} /> Voltar</button>
         {!narrow && <span className="form-builder__panel-label" aria-hidden="true"><PenLine size={16} /> Edição</span>}
       </div>
       <div className="form-builder__header-side">
@@ -268,7 +271,7 @@ export function FormBuilder({ companyId, form, canSave, onSaved, onClose, onCopy
       <p>Depois de salvo, este link não poderá ser alterado.</p>
       <p className="forms-dialog__url">{origin}{displayedSlug}</p>
       <div className="confirm-card__actions">
-        <button type="button" className="button button--secondary" disabled={save.isPending} onClick={() => setConfirming(false)}>Cancelar</button>
+        <button type="button" className="button button--secondary" disabled={save.isPending} data-workspace-close onClick={() => setConfirming(false)}>Cancelar</button>
         <button type="button" className="button button--primary" disabled={!allowSave} onClick={persist}>{save.isPending ? 'Publicando…' : 'Publicar'}</button>
       </div>
     </dialog>

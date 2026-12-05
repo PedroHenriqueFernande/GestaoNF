@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent, RefObject } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Building2, CalendarDays, ChevronDown, Plus, Trash2, UsersRound, X } from 'lucide-react';
@@ -11,7 +11,7 @@ import { ServiceCreateModal } from '../services/ServiceCreateModal';
 import { SaleDropdown } from './SaleDropdown';
 import { SaleAttachments } from '../files/SaleAttachments';
 import { NfseSaleActions } from '../fiscal/NfseSaleActions';
-import { usePermissions } from '../permissions/usePermissions';
+import { usePermissions, WorkspaceAccessRevoked } from '../permissions/usePermissions';
 import { blockSignKeys, discountCents, discountPercent, fieldIds, fixed, grossCents, lineTotalCents, money, serverFieldId, today, toDraftRequest, unsigned, type DraftRequest, type ItemLine, type PaymentLine } from './sale-draft';
 import { SaleDiscardDialog } from './SaleDiscardDialog';
 import { saleActions } from './sale-permissions';
@@ -69,6 +69,7 @@ export function SaleEditor({ companyId, companies, draft, userId, onCompanyChang
   onDiscarded: (sale: { orderCode: string; companyId: string }) => void;
 }) {
   const confirmedEdit = draft?.status === 'CONFIRMED';
+  const accessRevoked = useContext(WorkspaceAccessRevoked);
   const mainRef = useRef<HTMLElement>(null);
   /** Abrir o editor (menu, linha ou ?editar=) leva o foco a ele (Spec D15); o painel/menu que o abriu já foi desmontado. */
   useEffect(() => { mainRef.current?.focus({ preventScroll: true }); }, []);
@@ -304,6 +305,7 @@ export function SaleEditor({ companyId, companies, draft, userId, onCompanyChang
   }
 
   async function leave() {
+    if (accessRevoked) { autosave.stop(); onClose(); return; }
     if (confirmedEdit) { onClose(); return; }
     const { saved, active } = await autosave.flush();
     if (!active || (!saved && !window.confirm(LEAVE_MESSAGE))) return;
@@ -329,7 +331,7 @@ export function SaleEditor({ companyId, companies, draft, userId, onCompanyChang
   return <main ref={mainRef} id="workspace-main" className="sale-editor-page" tabIndex={-1}>
     <header className="sale-editor-header">
       <h1 className="sr-only">{confirmedEdit ? `Editar venda #${draft.orderCode}` : savedSale ? `Continuar pedido #${savedSale.orderCode}` : 'Nova venda de serviço'}</h1>
-      <button type="button" className="sale-back" onClick={() => void leave()} disabled={saving || uploading}><ArrowLeft size={16} aria-hidden="true" /> Portal de Serviços</button>
+      <button data-workspace-close type="button" className="sale-back" onClick={() => void leave()} disabled={saving || uploading}><ArrowLeft size={16} aria-hidden="true" /> Portal de Serviços</button>
       {confirmedEdit && nfseState.data?.lockReason && <p className="sale-field-hint" role="status">{nfseState.data.lockReason}</p>}
     </header>
     <form onSubmit={submit} onBlur={confirmedEdit ? undefined : autosave.blur} className="sale-editor-form">
@@ -538,7 +540,7 @@ function SaleServiceModal({ service, line, canChangePrice, draftMode, onChange, 
 
   return <div className="sale-service-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <div ref={dialogRef} className="sale-service-modal" role="dialog" aria-modal="true" aria-labelledby="sale-service-modal-title">
-      <header className="sale-service-modal__header"><div><span>ADICIONAR SERVIÇO</span><h2 id="sale-service-modal-title">{service.name}</h2><p>Defina os valores deste item antes de incluir na venda.</p></div><button type="button" onClick={onClose} aria-label="Fechar janela"><X size={19} /></button></header>
+      <header className="sale-service-modal__header"><div><span>ADICIONAR SERVIÇO</span><h2 id="sale-service-modal-title">{service.name}</h2><p>Defina os valores deste item antes de incluir na venda.</p></div><button type="button" data-workspace-close onClick={onClose} aria-label="Fechar janela"><X size={19} /></button></header>
       <form onSubmit={submitItem}>
         <div className="sale-service-modal__fields">
           <label className="sale-field"><span>Quantidade</span><input onKeyDown={draftMode ? blockSignKeys : undefined} type="number" min="0.0001" step="any" value={line.quantity} onChange={(event) => { setError(''); onChange('quantity', event.target.value); }} required /></label>
@@ -549,7 +551,7 @@ function SaleServiceModal({ service, line, canChangePrice, draftMode, onChange, 
         {!canChangePrice && <p id="sale-service-price-hint" className="sale-field-hint">{PERMISSION_DENIED_MESSAGE}</p>}
         <div className="sale-service-modal__summary"><div><span>Valor bruto</span><strong>{brl(grossCents(line) / 100)}</strong></div><div><span>Desconto</span><strong>{brl((discountCents(line.discountAmount) || 0) / 100)}</strong></div><div><span>Total do item</span><strong>{brl(lineTotalCents(line) / 100)}</strong></div></div>
         {error && <p className="sale-service-modal__error" role="alert">{error}</p>}
-        <footer className="sale-service-modal__footer"><button type="button" className="button button--secondary" onClick={onClose}>Cancelar</button><button type="submit" className="button button--primary">Salvar serviço</button></footer>
+        <footer className="sale-service-modal__footer"><button type="button" className="button button--secondary" data-workspace-close onClick={onClose}>Cancelar</button><button type="submit" className="button button--primary">Salvar serviço</button></footer>
       </form>
     </div>
   </div>;

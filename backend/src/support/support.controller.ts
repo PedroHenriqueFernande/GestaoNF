@@ -75,3 +75,27 @@ export class SupportController {
     return { id: article.id, titulo: article.titulo, to, conteudo: article.conteudo };
   }
 }
+
+/**
+ * Ajuda estática sem empresa: só catálogo e artigos, para quem está em Todas, sem alvo ou sem vínculo.
+ * Conversa, ações e dados operacionais ficam no SupportController, sob CompanyGuard.
+ */
+@ApiTags('Assistente de suporte')
+@ApiBearerAuth()
+@UseGuards(AccessGuard)
+@Controller('support/general-help')
+export class SupportHelpGeneralController {
+  constructor(@Inject(SupportHelpCatalog) private readonly catalog: SupportHelpCatalog) {}
+
+  @Get()
+  @ApiOperation({ summary: 'Tópicos de ajuda, sem contexto de empresa' })
+  list() { return this.catalog.list(); }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Artigo de ajuda, sem destino por permissão' })
+  article(@Param('id') id: string) {
+    const article = this.catalog.get(parseInput(helpIdSchema, id));
+    if (!article) throw new NotFoundException('Artigo de ajuda não encontrado');
+    return { id: article.id, titulo: article.titulo, to: null, conteudo: article.conteudo };
+  }
+}

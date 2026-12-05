@@ -22,6 +22,9 @@ export type FinanceLedgerGroup = (LedgerGroup & FinanceSale & { kind: 'SALE'; ty
 export type FinanceLedgerList = { items: FinanceLedgerGroup[]; nextCursor: string | null; limit: number };
 export type FinanceLedgerTotals = Omit<FinanceSummary, 'saleCount'>;
 export type FinanceLedgerSummary = { revenue: FinanceLedgerTotals; expense: FinanceLedgerTotals };
+export type FinanceOverviewGroup = FinanceLedgerGroup & { companyId: string; companyToday: string };
+export type FinanceLedgerOverviewList = Omit<FinanceLedgerList, 'items'> & { items: FinanceOverviewGroup[]; companyIds: string[] };
+export type FinanceLedgerOverviewSummary = FinanceLedgerSummary & { companyIds: string[] };
 
 export type ManualEntryInput = {
   customerId: string; type: ManualEntryType; totalAmount: string; installmentCount: number;

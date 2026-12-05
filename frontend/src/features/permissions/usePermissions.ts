@@ -1,6 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { canOpenScreen, type PermissionKey, type ScreenViewer } from '@gestaonf/permissions';
+import { createContext } from 'react';
+import { canOpenScreen, closure, type PermissionKey, type ScreenId, type ScreenViewer } from '@gestaonf/permissions';
 import { api, type Company } from '../../api/client';
+
+/** Bloqueia interação com operações preservadas após revogação do contexto legado. */
+export const WorkspaceAccessRevoked = createContext(false);
 
 export type PermissionView = Readonly<{
   accountOwner: boolean;
@@ -26,10 +30,30 @@ export function usePermissions(companyId: string | undefined): PermissionView {
   return permissionView(companies.data, companyId);
 }
 
-/** Empresa ativa guardada na aba, se ainda pertence à lista; senão a primeira (mesma regra das páginas). */
-export function storedCompanyId(companies: readonly Company[]): string {
-  const stored = sessionStorage.getItem('gestaonf.companyId');
-  return companies.some((item) => item.id === stored) ? stored! : companies[0]?.id ?? '';
+export function anyCompanyCanOpen(companies: readonly Company[], screen: ScreenId) {
+  return companies.some(company => canOpenScreen(permissionView(companies, company.id).viewer, screen));
+}
+
+export function companiesWithPermissions(companies: readonly Company[], permissions: readonly PermissionKey[]) {
+  return companies.filter(company => permissions.every(key => company.permissions.includes(key)));
+}
+
+export function quickActionCompanies(companies: readonly Company[], screen: ScreenId, requires: PermissionKey) {
+  return companiesWithPermissions(companies, [...closure([requires])])
+    .filter(company => canOpenScreen(permissionView(companies, company.id).viewer, screen));
+}
+
+const SHORTCUT_PERMISSIONS: Partial<Record<ScreenId, PermissionKey>> = {
+  sales: 'sales.create', customers: 'customers.create', proposals: 'proposals.manage',
+};
+
+/** Um alvo explícito de criação nunca usa o fallback da lista. */
+export function creationShortcutTarget(params: URLSearchParams, companies: readonly Company[], screen: ScreenId):
+  { kind: 'none' } | { kind: 'unavailable' } | { kind: 'company'; companyId: string } {
+  if (params.get('novo') !== '1' || params.get('origem') !== 'atalho') return { kind: 'none' };
+  const requires = SHORTCUT_PERMISSIONS[screen];
+  const target = requires ? quickActionCompanies(companies, screen, requires).find(company => company.id === params.get('empresa')) : undefined;
+  return target ? { kind: 'company', companyId: target.id } : { kind: 'unavailable' };
 }
 
 const UUID = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;

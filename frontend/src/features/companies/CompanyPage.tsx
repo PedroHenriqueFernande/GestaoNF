@@ -46,7 +46,6 @@ function toInput(form: FormState): CompanyInput {
 
 export function CompanyPage({ user }: { user: User }) {
   const queryClient = useQueryClient();
-  const [companyId, setCompanyId] = useState(() => sessionStorage.getItem('gestaonf.companyId') ?? '');
   const [modal, setModal] = useState<Modal>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [postalFeedback, setPostalFeedback] = useState('');
@@ -60,10 +59,6 @@ export function CompanyPage({ user }: { user: User }) {
   const postalLookupVersion = useRef(0);
   const companies = useQuery({ queryKey: ['companies'], queryFn: api.companies });
 
-  useEffect(() => {
-    if (companies.data && !companies.data.some((company) => company.id === companyId)) setCompanyId(companies.data[0]?.id ?? '');
-  }, [companies.data, companyId]);
-  useEffect(() => { if (companyId) sessionStorage.setItem('gestaonf.companyId', companyId); else sessionStorage.removeItem('gestaonf.companyId'); }, [companyId]);
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(''), 5000);
@@ -105,7 +100,6 @@ export function CompanyPage({ user }: { user: User }) {
           item.id === result.id ? { ...item, tradeName: result.tradeName, logoId: result.logoId } : item));
       }
       await queryClient.invalidateQueries({ queryKey: ['companies'] });
-      if (target.mode === 'create') setCompanyId(result.id);
       if (target.mode === 'create' && logoSelection) {
         // A foto escolhida no cadastro sobe logo após criar; o modal continua aberto, agora em edição.
         setAutoLogo(logoSelection);
@@ -124,7 +118,7 @@ export function CompanyPage({ user }: { user: User }) {
   savePendingRef.current = save.isPending || postalSubmitting || certificateBusy;
   const logout = useMutation({
     mutationFn: api.logout,
-    onSuccess: () => { sessionStorage.removeItem('gestaonf.companyId'); queryClient.clear(); window.location.assign('/Clientes'); },
+    onSuccess: () => { queryClient.clear(); window.location.assign('/Clientes'); },
   });
 
   const editable = modal?.mode === 'create' || access.can('company.edit');
@@ -189,7 +183,7 @@ export function CompanyPage({ user }: { user: User }) {
   function openCompany(id: string, opener: HTMLElement) { postalLookupVersion.current += 1; setPostalFeedback(''); openerRef.current = opener; setModal({ mode: 'edit', companyId: id }); setForm(emptyForm); setLogoSelection(null); setAutoLogo(null); save.reset(); setToast(''); }
   function closeModal() { if (!savePendingRef.current) { postalLookupVersion.current += 1; setModal(null); setLogoSelection(null); setAutoLogo(null); save.reset(); } }
 
-  return <WorkspaceLayout user={user} companies={companies.data} companyId={companyId} onboarding={companies.data?.length === 0} onCompanyChange={(id) => { setCompanyId(id); setToast(''); }} onLogout={() => logout.mutate()} loggingOut={logout.isPending}>
+  return <WorkspaceLayout user={user} companies={companies.data} operationCompanyId={editingId} onboarding={companies.data?.length === 0} supportCompanyId={editingId || undefined} onLogout={() => logout.mutate()} loggingOut={logout.isPending}>
     <main id="workspace-main" className="client-workspace__main company-main" tabIndex={-1}>
       <section className="client-panel company-list-panel" aria-labelledby="company-panel-title">
         <div className="client-panel__title"><h1 id="company-panel-title">Empresas</h1></div>
@@ -202,8 +196,8 @@ export function CompanyPage({ user }: { user: User }) {
           {companies.isSuccess && companies.data.length === 0 && <div className="client-results__empty company-onboarding"><Building2 size={25} /><p>Cadastre sua primeira empresa</p><span>Esse cadastro é necessário para acessar Clientes, Serviços e as demais funcionalidades.</span><button type="button" className="button button--primary" onClick={(event) => newCompany(event.currentTarget)}><Plus size={15} /> Criar empresa</button></div>}
           {companies.isSuccess && companies.data.length > 0 && <>
             <div className="company-list__head"><span>EMPRESA</span><span>SEU ACESSO</span><span>AÇÃO</span></div>
-            {companies.data.map((item) => <button key={item.id} type="button" className={`company-list__item${item.id === companyId ? ' is-current' : ''}`} onClick={(event) => openCompany(item.id, event.currentTarget)} aria-label={`Abrir cadastro de ${item.tradeName}`}>
-              <span className="company-list__identity-row"><CompanyLogo company={item} className="company-list__logo" /><span className="company-list__identity"><strong>{item.tradeName}</strong><small>{item.id === companyId ? 'Empresa selecionada' : 'Clique para abrir o cadastro'}</small></span></span>
+            {companies.data.map((item) => <button key={item.id} type="button" className="company-list__item" onClick={(event) => openCompany(item.id, event.currentTarget)} aria-label={`Abrir cadastro de ${item.tradeName}`}>
+              <span className="company-list__identity-row"><CompanyLogo company={item} className="company-list__logo" /><span className="company-list__identity"><strong>{item.tradeName}</strong><small>Clique para abrir o cadastro</small></span></span>
               <span className="company-list__role">{companyRoleOf(item)}</span>
               <span className="company-list__action">Abrir cadastro <ChevronRight size={16} /></span>
             </button>)}
@@ -214,7 +208,7 @@ export function CompanyPage({ user }: { user: User }) {
 
     {modal && <div className="modal-backdrop company-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) closeModal(); }}>
       <div ref={dialogRef} className="company-modal" role="dialog" aria-modal="true" aria-label={modal.mode === 'create' ? 'Nova empresa' : `Cadastro de ${companies.data?.find((item) => item.id === editingId)?.tradeName ?? 'empresa'}`}>
-        <header className="company-modal__header"><div><span>{modal.mode === 'create' ? 'NOVA EMPRESA' : 'CADASTRO DA EMPRESA'}</span></div><button type="button" className="company-modal__close" onClick={closeModal} aria-label="Fechar cadastro" disabled={save.isPending || postalSubmitting}><X size={19} /></button></header>
+        <header className="company-modal__header"><div><span>{modal.mode === 'create' ? 'NOVA EMPRESA' : 'CADASTRO DA EMPRESA'}</span></div><button type="button" className="company-modal__close" data-workspace-close onClick={closeModal} aria-label="Fechar cadastro" disabled={save.isPending || postalSubmitting}><X size={19} /></button></header>
         {modal.mode === 'edit' && company.isPending && <div className="company-modal__message">Carregando dados da empresa...</div>}
         {modal.mode === 'edit' && company.isError && <div className="company-modal__message" role="alert"><AlertCircle size={18} /> Não foi possível carregar os dados. <button type="button" onClick={() => company.refetch()}>Tentar novamente</button></div>}
         {(modal.mode === 'create' || company.isSuccess) && <form className="company-form" onSubmit={submit}>
@@ -246,7 +240,7 @@ export function CompanyPage({ user }: { user: User }) {
         </section>
         {save.isError && <div className="inline-error" role="alert">{save.error instanceof Error ? save.error.message : 'Não foi possível salvar a empresa.'}</div>}
         </div>
-        <div className="company-form__footer"><span>{modal.mode === 'create' ? 'Clientes e serviços serão independentes por empresa.' : company.data ? `Atualizado em ${new Intl.DateTimeFormat('pt-BR').format(new Date(company.data.updatedAt))}` : ''}</span><div className="company-form__footer-actions"><button className="button button--secondary" type="button" onClick={closeModal} disabled={save.isPending || postalSubmitting}>Fechar</button>{editable && <button className="button button--primary" type="submit" disabled={save.isPending || postalSubmitting}><Save size={16} /> {save.isPending ? 'Salvando...' : postalSubmitting ? 'Consultando CEP...' : modal.mode === 'create' ? 'Cadastrar empresa' : 'Salvar alterações'}</button>}</div></div>
+        <div className="company-form__footer"><span>{modal.mode === 'create' ? 'Clientes e serviços serão independentes por empresa.' : company.data ? `Atualizado em ${new Intl.DateTimeFormat('pt-BR').format(new Date(company.data.updatedAt))}` : ''}</span><div className="company-form__footer-actions"><button className="button button--secondary" type="button" data-workspace-close onClick={closeModal} disabled={save.isPending || postalSubmitting}>Fechar</button>{editable && <button className="button button--primary" type="submit" disabled={save.isPending || postalSubmitting}><Save size={16} /> {save.isPending ? 'Salvando...' : postalSubmitting ? 'Consultando CEP...' : modal.mode === 'create' ? 'Cadastrar empresa' : 'Salvar alterações'}</button>}</div></div>
       </form>}
       </div>
     </div>}

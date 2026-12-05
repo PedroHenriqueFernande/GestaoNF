@@ -1,6 +1,7 @@
 import { Banknote, CalendarDays, ClipboardList, ReceiptText, TrendingDown, UserMinus, UsersRound, ContactRound } from 'lucide-react';
 import { REPORT_PERMISSIONS, reportExportPermission, type PermissionKey } from '@gestaonf/permissions';
-import type { ReportType } from '../../api/client';
+import type { Company, ReportType } from '../../api/client';
+import { companiesWithPermissions } from '../permissions/usePermissions';
 
 export type ReportDefinition = { type: ReportType; slug: string; title: string; description: string; icon: typeof Banknote; catalog?: boolean; crm?: boolean; rate?: boolean; columns: Array<{ key: string; label: string; format?: 'money' | 'date' | 'instant' | 'status' | 'items' }> };
 export const reports: ReportDefinition[] = [
@@ -18,6 +19,14 @@ type Can = (key: PermissionKey) => boolean;
 export const visibleReports = (can: Can) => reports.filter((report) => can(REPORT_PERMISSIONS[report.type]));
 /** Relatórios que o usuário pode exportar: módulo de origem + exportação do tipo (D18). */
 export const exportableReports = (can: Can) => visibleReports(can).filter((report) => can(reportExportPermission(report.type)));
+/** Empresas em que o assunto abre: `reports.access` e o módulo de origem, sempre na mesma empresa. */
+export const reportEligibleCompanies = (companies: readonly Company[], type: ReportType) =>
+  companiesWithPermissions(companies, ['reports.access', REPORT_PERMISSIONS[type]]);
+/** Assuntos disponíveis quando alguma empresa reúne as duas permissões. */
+export const visibleReportsIn = (companies: readonly Company[]) => reports.filter((report) => reportEligibleCompanies(companies, report.type).length > 0);
+/** Validade da preferência do módulo: empresas elegíveis a pelo menos um assunto. */
+export const reportPreferenceCompanyIds = (companies: readonly Company[]) =>
+  new Set(reports.flatMap((report) => reportEligibleCompanies(companies, report.type).map((company) => company.id)));
 export const statusLabels: Record<string,string>={ACTIVE:'Ativo',INACTIVE:'Inativo',SCHEDULED:'Agendada',COMPLETED:'Realizada',CANCELED:'Cancelada',NO_SHOW:'Não compareceu',RECEIPT:'Recebimento',REVERSAL:'Estorno',MANUAL:'Manual',FORM:'Formulário',META_ADS:'Meta Ads',GOOGLE_ADS:'Google Ads',IMPORT:'Importação',NERO:'Nero',API:'Integração',NEW:'Novo',CONTACTING:'Em contato',QUALIFIED:'Qualificado',DISQUALIFIED:'Desqualificado',LOST:'Perdido',WON:'Ganho',PF:'Pessoa física',PJ:'Pessoa jurídica',PIX:'Pix',CASH:'Dinheiro',CREDIT_CARD:'Cartão de crédito',DEBIT_CARD:'Cartão de débito',BOLETO:'Boleto',TRANSFER:'Transferência',OTHER:'Outro'};
 export function money(value:unknown) { return new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number(value??0)); }
 export function reportDate(value:unknown,timezone:string,instant=false) {

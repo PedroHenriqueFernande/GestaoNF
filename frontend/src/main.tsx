@@ -3,15 +3,15 @@ import '@fontsource-variable/space-grotesk';
 import { lazy, StrictMode, Suspense, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { createBrowserRouter, createRoutesFromElements, Navigate, Route, RouterProvider, useSearchParams } from 'react-router';
+import { createBrowserRouter, createRoutesFromElements, Navigate, Route, RouterProvider, useLocation } from 'react-router';
 import { RefreshCw } from 'lucide-react';
-import { canOpenScreen, type ScreenId } from '@gestaonf/permissions';
+import { type ScreenId } from '@gestaonf/permissions';
 import { api, ApiError } from './api/client';
 import { Brand } from './components/Brand';
-import { storedCrmOverviewCompany } from './components/company-scope';
 import { installLockedFieldGuard } from './components/locked-fields';
 import { landingPath } from './features/permissions/screens';
-import { crmFormTarget, permissionView, salesReviewTarget, storedCompanyId } from './features/permissions/usePermissions';
+import { anyCompanyCanOpen } from './features/permissions/usePermissions';
+import { refreshCompanyAccess } from './components/company-access-refresh';
 import './styles.css';
 
 const AuthScreen = lazy(() => import('./features/auth/AuthScreen').then((module) => ({ default: module.AuthScreen })));
@@ -34,11 +34,11 @@ const ProfilePage = lazy(() => import('./features/profile/ProfilePage').then((mo
 const AcceptInvitationPage = lazy(() => import('./features/users/AcceptInvitationPage').then((module) => ({ default: module.AcceptInvitationPage })));
 
 /** Spec 8.3: negação de acesso recarrega as permissões efetivas; a tela se reajusta pelo SessionGate/WorkspaceLayout. */
-let accessRefresh: Promise<void> | undefined;
 const refreshAccess = (error: unknown) => {
-  if (accessRefresh || !(error instanceof ApiError) || (error.code !== 'PERMISSION_DENIED' && error.code !== 'ACCOUNT_OWNER_REQUIRED')) return;
-  // Substitui consultas iniciadas antes da negação e agrupa os 403 até a recarga terminar.
-  accessRefresh = queryClient.invalidateQueries({ queryKey: ['companies'] }).finally(() => { accessRefresh = undefined; });
+  if (!(error instanceof ApiError) || (error.code !== 'PERMISSION_DENIED' && error.code !== 'ACCOUNT_OWNER_REQUIRED')) return;
+  // A mesma falha pode ser tratada também pelo filtro local; a fronteira comum
+  // compartilha a recarga, inclusive quando o efeito local executar mais tarde.
+  void refreshCompanyAccess(queryClient, error).catch(() => { /* SessionGate apresenta o erro de companies com tentativa explícita. */ });
 };
 const queryClient = new QueryClient({
   queryCache: new QueryCache({ onError: (error, query) => { if (query.queryKey[0] !== 'public-form') refreshAccess(error); } }),
@@ -49,10 +49,12 @@ const queryClient = new QueryClient({
 });
 queryClient.setQueryDefaults(['companies'], { refetchOnWindowFocus: true });
 
+/** `/nilo` é o endereço antigo do Nero: preserva a empresa pedida (`?empresa=`). */
+function NiloRedirect() { return <Navigate to={`/nero${useLocation().search}`} replace />; }
+
 type GatePage = ScreenId | 'no-access' | 'home';
 
 function SessionGate({ page }: { page: GatePage }) {
-  const [params] = useSearchParams();
   useEffect(() => { document.title = `GestãoNF · ${page === 'profile' ? 'Meu perfil' : page === 'fiscal-series' ? 'Séries fiscais' : page === 'fiscal-tax' ? 'Tributação' : page === 'services' ? 'Serviços' : page === 'company' ? 'Empresa' : page === 'sales' ? 'Portal de Serviços' : page === 'finance' ? 'Financeiro' : page === 'reports' ? 'Relatórios' : page === 'crm' ? 'CRM' : page === 'agenda' ? 'Agenda' : page === 'proposals' ? 'Propostas' : page === 'forms' ? 'Formulários' : page === 'nero' ? 'Nero' : page === 'no-access' ? 'Sem acesso' : page === 'users' ? 'Usuários' : 'Clientes'}`; }, [page]);
   const session = useQuery({ queryKey: ['me'], queryFn: api.me });
   const companies = useQuery({ queryKey: ['companies'], queryFn: api.companies, enabled: session.isSuccess });
@@ -66,13 +68,8 @@ function SessionGate({ page }: { page: GatePage }) {
   if (companies.isError) return <div className="startup"><Brand /><p>Não foi possível carregar suas empresas.</p><button className="button button--primary" onClick={() => companies.refetch()}><RefreshCw size={16} /> Tentar novamente</button></div>;
   if (page !== 'company' && companies.data.length === 0) return <Navigate to="/empresa" replace />;
   if (companies.data.length > 0 && page !== 'no-access') {
-    const review = page === 'sales' ? salesReviewTarget(params, companies.data) : null;
-    const form = page === 'crm' ? crmFormTarget(params, companies.data) : null;
-    const activeCompany = storedCompanyId(companies.data);
-    const overviewCompany = page === 'crm' && !permissionView(companies.data, activeCompany).can('crm.access')
-      ? storedCrmOverviewCompany(session.data.id, companies.data) : undefined;
-    const viewer = permissionView(companies.data, review?.companyId ?? form?.companyId ?? overviewCompany ?? activeCompany).viewer;
-    if (page === 'home' || !canOpenScreen(viewer, page)) return <Navigate to={landingPath(viewer)} replace />;
+    const canOpen = (screen: ScreenId) => anyCompanyCanOpen(companies.data, screen);
+    if (page === 'home' || !canOpen(page)) return <Navigate to={landingPath(canOpen)} replace />;
   }
   return <Suspense fallback={<div className="startup"><Brand /><div className="loading-line" /><p>Carregando sua área de trabalho...</p></div>}>
     {page === 'fiscal-series' || page === 'fiscal-tax' ? <FiscalPage user={session.data} mode={page === 'fiscal-series' ? 'series' : 'tax'} /> : page === 'services' ? <ServicesPage user={session.data} /> : page === 'company' ? <CompanyPage user={session.data} /> : page === 'sales' ? <SalesPage user={session.data} /> : page === 'finance' ? <FinancePage user={session.data} /> : page === 'reports' ? <ReportsPage user={session.data} /> : page === 'crm' ? <CrmPage user={session.data} /> : page === 'agenda' ? <AgendaPage user={session.data} /> : page === 'proposals' ? <ProposalsPage user={session.data} /> : page === 'forms' ? <FormsPage user={session.data} /> : page === 'no-access' ? <NoAccessPage user={session.data} /> : page === 'nero' ? <NiloPage user={session.data} /> : page === 'users' ? <UsersPage user={session.data} /> : <CustomersPage user={session.data} />}
@@ -103,7 +100,7 @@ const router = createBrowserRouter(createRoutesFromElements(
     <Route path="/usuarios" element={<SessionGate page="users" />} />
     <Route path="/aceitar-convite" element={<Suspense fallback={<div className="startup"><Brand /><div className="loading-line" /></div>}><AcceptInvitationPage /></Suspense>} />
     <Route path="/f/:slug" element={<Suspense fallback={<main className="startup" role="status" style={{ fontFamily: 'system-ui, sans-serif' }}>Carregando formulário…</main>}><PublicFormPage /></Suspense>} />
-    <Route path="/nilo" element={<Navigate to="/nero" replace />} />
+    <Route path="/nilo" element={<NiloRedirect />} />
     <Route path="*" element={<SessionGate page="home" />} />
   </>,
 ));

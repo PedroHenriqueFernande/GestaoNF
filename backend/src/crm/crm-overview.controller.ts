@@ -9,6 +9,7 @@ import { can } from '../permissions/actor.js';
 import { RequireAnyPermission, RequirePermission } from '../permissions/permission.decorators.js';
 import { listOverviewSchema } from './crm.schemas.js';
 import { FormsService } from './forms.service.js';
+import { formListOverviewSchema } from './form.schemas.js';
 import { LeadsService } from './leads.service.js';
 import { meetingListOverviewSchema } from './meeting.schemas.js';
 import { MeetingsService } from './meetings.service.js';
@@ -48,6 +49,13 @@ export class CrmOverviewController {
     return consolidated(reply, companyIds, this.forms.options(companyIds));
   }
 
+  @Get('managed-forms') @RequirePermission('forms.access') @scopeDoc()
+  @ApiOperation({ summary: 'Gestão de formulários disponíveis de várias empresas (somente leitura)' })
+  managedForms(@Req() request: RequestContext, @Query() query: unknown, @Res({ passthrough: true }) reply: FastifyReply) {
+    const companyIds = request.companyIds!;
+    return consolidated(reply, companyIds, this.forms.listForCompanies(companyIds, parseInput(formListOverviewSchema, query ?? {})));
+  }
+
   @Get('leads') @RequirePermission('crm.access') @scopeDoc()
   @ApiOperation({ summary: 'Leads de várias empresas (somente leitura)' })
   listLeads(@Req() request: RequestContext, @Query() query: unknown, @Res({ passthrough: true }) reply: FastifyReply) {
@@ -75,6 +83,14 @@ export class CrmOverviewController {
   listProposals(@Req() request: RequestContext, @Query() query: unknown, @Res({ passthrough: true }) reply: FastifyReply) {
     const companyIds = request.companyIds!;
     return consolidated(reply, companyIds, this.proposals.overview(companyIds, parseInput(proposalListOverviewSchema, query ?? {})));
+  }
+
+  @Get('meetings/responsibles') @RequirePermission('agenda.access') @scopeDoc()
+  @ApiOperation({ summary: 'Responsáveis ativos das empresas autorizadas na Agenda (somente leitura)' })
+  listMeetingResponsibles(@Req() request: RequestContext, @Query() query: unknown, @Res({ passthrough: true }) reply: FastifyReply) {
+    parseInput(scopeOnlySchema, query ?? {});
+    const companyIds = request.companyIds!;
+    return consolidated(reply, companyIds, this.meetings.overviewResponsibles(companyIds));
   }
 
   @Get('responsibles') @RequireAnyPermission(['crm.access', 'agenda.access', 'proposals.access']) @scopeDoc()

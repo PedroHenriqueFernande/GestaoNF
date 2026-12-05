@@ -5,7 +5,8 @@ import './support.css';
 
 const EXIT_MS = 180;
 
-export function SupportWidget({ companyId, userId }: { companyId: string; userId: string }) {
+/** `companyId` é só o contexto da tela (empresa única). Sem ele a ajuda segue disponível e a empresa da conversa é escolhida no painel. */
+export function SupportWidget({ companyId, userId }: { companyId?: string; userId: string }) {
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const fabRef = useRef<HTMLButtonElement>(null);
@@ -28,7 +29,7 @@ export function SupportWidget({ companyId, userId }: { companyId: string; userId
   }
 
   return <>
-    {mounted && <SupportPanel key={`${userId}:${companyId}`} userId={userId} companyId={companyId} closing={!open} onClose={close} />}
+    {mounted && <SupportPanel key={userId} userId={userId} companyId={companyId} closing={!open} onClose={close} />}
     <button ref={fabRef} type="button" className="support-fab" data-open={open} aria-label={open ? 'Fechar ajuda' : 'Abrir ajuda'} aria-expanded={open} aria-controls={mounted ? 'support-panel' : undefined} title={open ? 'Fechar ajuda' : 'Ajuda'} onKeyDown={onFabKeyDown} onClick={() => setOpen((value) => !value)}>
       <LifeBuoy className="support-fab__icon support-fab__icon--open" size={24} aria-hidden="true" />
       <X className="support-fab__icon support-fab__icon--close" size={24} aria-hidden="true" />

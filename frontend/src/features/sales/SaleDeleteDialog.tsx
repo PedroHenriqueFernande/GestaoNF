@@ -27,7 +27,7 @@ export function SaleDeleteDialog({ companyId, sale, onClose, onDeleted }: {
       <p id="sale-delete-text">A venda ficará no histórico como Excluída. Recebimentos ou NFS-e ativos impedem a exclusão.</p>
       <label className="field"><span>Motivo <b>*</b></span><textarea autoFocus required minLength={3} maxLength={500} value={reason} onChange={(event) => { setReason(event.target.value); setError(''); }} /></label>
       {error && <p className="inline-error" role="alert">{error}</p>}
-      <footer><button type="button" className="button button--secondary" onClick={cancel}>Voltar</button>
+      <footer><button type="button" className="button button--secondary" data-workspace-close onClick={cancel}>Voltar</button>
         <button type="submit" className="button button--danger" disabled={remove.isPending}>{remove.isPending ? 'Excluindo...' : 'Excluir venda'}</button></footer>
     </form>
   </dialog>;

@@ -3,15 +3,16 @@ import { sql, type SQL } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 import { DatabaseService } from '../database/database.module.js';
 import { amount, cents } from '../sales/sales-money.js';
-import { companyToday } from './finance-company-date.js';
 import {
-  financeLedgerCursorSchema, type FinanceLedgerCursor, type FinanceLedgerFilters, type FinanceLedgerListInput,
+  financeLedgerCursorSchema, financeLedgerOverviewCursorSchema, type FinanceLedgerFilters, type FinanceLedgerListInput,
 } from './finance-ledger.schemas.js';
 import { financeManualLiveSettlement } from './finance-manual-movements.js';
 import { financeSaleBalanceRows } from './finance-sale-balances.js';
 
 type Direction = 'REVENUE' | 'EXPENSE';
 type LedgerRow = {
+  company_id: string;
+  company_today: string;
   group_id: string;
   cursor_at: string;
   posted_on: string;
@@ -57,7 +58,7 @@ const emptySummary: Summary = {
   paymentCount: 0, originalAmount: '0.00', paidAmount: '0.00', remainingAmount: '0.00', overdueAmount: '0.00',
 };
 
-function projection(companyId: string): SQL {
+function projection(companyIds: readonly string[]): SQL {
   return sql`
     SELECT s.company_id, 'SALE'::text AS kind, 'REVENUE'::text AS type, s.id AS group_id,
       s.confirmed_at AS entered_at, s.sold_on AS posted_on, s.customer_id, s.customer_name_snapshot AS customer_name,
@@ -65,8 +66,8 @@ function projection(companyId: string): SQL {
       b.installment_id, b.number, b.original_amount, b.paid_amount, b.remaining_amount, b.due_on,
       b.receivable_id, b.paycode, b.payment_method, b.initial_received_on,
       NULL::uuid AS live_movement_id, NULL::date AS live_on
-    FROM (${financeSaleBalanceRows(companyId)}) b
-    JOIN sales s ON s.company_id = ${companyId}::uuid AND s.id = b.sale_id
+    FROM (${financeSaleBalanceRows(companyIds)}) b
+    JOIN sales s ON s.company_id = b.company_id AND s.id = b.sale_id
     UNION ALL
     SELECT e.company_id, 'MANUAL'::text, e.type::text, e.id, e.created_at, e.posted_on, e.customer_id, e.customer_name_snapshot,
       e.total_amount, NULL::integer, NULL::text, NULL::text, e.installment_count,
@@ -80,7 +81,7 @@ function projection(companyId: string): SQL {
       WHERE company_id = p.company_id AND installment_id = p.id AND ${financeManualLiveSettlement()}
       LIMIT 1
     ) live ON TRUE
-    WHERE p.company_id = ${companyId}::uuid
+    WHERE p.company_id IN (${sql.join(companyIds.map(id => sql`${id}::uuid`), sql`, `)})
   `;
 }
 
@@ -128,23 +129,25 @@ function conditions(filters: FinanceLedgerFilters, overdue: SQL): SQL {
   return terms.length ? sql.join(terms.map((term) => sql`(${term})`), sql` AND `) : sql`TRUE`;
 }
 
-function candidates(companyId: string, filters: FinanceLedgerFilters, today: string): SQL {
-  const overdue = sql`p.remaining_amount > 0 AND p.due_on IS NOT NULL AND p.due_on < ${today}::date`;
-  return sql`WITH projection AS (${projection(companyId)}),
+function candidates(companyIds: readonly string[], filters: FinanceLedgerFilters, now: Date): SQL {
+  const today = sql`(${now.toISOString()}::timestamptz AT TIME ZONE COALESCE(company.timezone, 'America/Sao_Paulo'))::date`;
+  const overdue = sql`p.remaining_amount > 0 AND p.due_on IS NOT NULL AND p.due_on < ${today}`;
+  return sql`WITH projection AS (${projection(companyIds)}),
     candidates AS (
-      SELECT p.*, (${overdue}) AS is_overdue, COALESCE((${conditions(filters, overdue)}), FALSE) AS matches_filter
-      FROM projection p
+      SELECT p.*, to_char(${today}, 'YYYY-MM-DD') AS company_today, (${overdue}) AS is_overdue, COALESCE((${conditions(filters, overdue)}), FALSE) AS matches_filter
+      FROM projection p JOIN companies company ON company.id = p.company_id
     )`;
 }
 
-function decodeCursor(cursor: string, hash: string): FinanceLedgerCursor {
+function decodeCursor(cursor: string, hash: string, overview: boolean) {
   try {
     const bytes = Buffer.from(cursor, 'base64url');
     if (bytes.toString('base64url') !== cursor) throw new Error('Codificação de cursor inválida');
-    const record = financeLedgerCursorSchema.parse(JSON.parse(bytes.toString('utf8')));
+    const record = (overview ? financeLedgerOverviewCursorSchema : financeLedgerCursorSchema).parse(JSON.parse(bytes.toString('utf8')));
     if (record.hash !== hash) throw new Error('Filtros alterados');
     return record;
   } catch {
+    if (overview) throw new BadRequestException({ statusCode: 400, code: 'FINANCE_OVERVIEW_CURSOR_INVALID', message: 'Cursor inválido para estes filtros' });
     throw new BadRequestException('Cursor inválido para estes filtros');
   }
 }
@@ -173,9 +176,10 @@ function manualInstallment(row: ManualRow) {
   return { ...payment(row), dueOn: row.due_on, settlement, liveMovementId: row.live_movement_id, settledOn: row.live_on };
 }
 
-function group(rows: LedgerRow[]) {
+function group(rows: LedgerRow[], overview: boolean) {
   const first = rows[0];
   const common = {
+    ...(overview ? { companyId: first.company_id, companyToday: first.company_today } : {}),
     groupId: first.group_id, enteredAt: first.cursor_at, postedOn: first.posted_on,
     customerId: first.customer_id, customerName: first.customer_name, totalAmount: first.total_amount,
     paidAmount: amount(rows.reduce((total, row) => total + cents(row.paid_amount), 0n)),
@@ -198,44 +202,57 @@ function group(rows: LedgerRow[]) {
 export class FinanceLedgerService {
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService) {}
 
-  async list(companyId: string, input: FinanceLedgerListInput) {
+  list(companyId: string, input: FinanceLedgerListInput) {
+    return this.readList([companyId], input, false);
+  }
+
+  listForCompanies(companyIds: readonly string[], input: FinanceLedgerListInput) {
+    return this.readList([...companyIds].sort(), input, true);
+  }
+
+  private async readList(companyIds: readonly string[], input: FinanceLedgerListInput, overview: boolean) {
     const { cursor, limit, ...filters } = input;
-    const hash = createHash('sha256').update(JSON.stringify({ companyId, filters })).digest('hex');
-    const position = cursor ? decodeCursor(cursor, hash) : null;
-    const today = await companyToday(this.database.db, companyId);
-    const after = position
-      ? sql`AND (entered_at, kind, group_id) < (${position.at}::timestamptz, ${position.kind}::text, ${position.id}::uuid)`
-      : sql``;
-    const rows = await this.database.db.execute<LedgerRow>(sql`${candidates(companyId, filters, today)},
+    const hash = createHash('sha256').update(JSON.stringify(overview ? { companyIds, filters } : { companyId: companyIds[0], filters })).digest('hex');
+    const position = cursor ? decodeCursor(cursor, hash, overview) : null;
+    const now = new Date();
+    const after = !position ? sql`` : overview && 'companyId' in position
+      ? sql`AND (entered_at, kind, group_id, company_id) < (${position.at}::timestamptz, ${position.kind}::text, ${position.id}::uuid, ${position.companyId}::uuid)`
+      : sql`AND (entered_at, kind, group_id) < (${position.at}::timestamptz, ${position.kind}::text, ${position.id}::uuid)`;
+    const rows = await this.database.db.execute<LedgerRow>(sql`${candidates(companyIds, filters, now)},
       group_page AS (
-        SELECT entered_at, kind, group_id FROM candidates
+        SELECT entered_at, kind, group_id, company_id FROM candidates
         WHERE matches_filter ${after}
-        GROUP BY entered_at, kind, group_id
-        ORDER BY entered_at DESC, kind DESC, group_id DESC
+        GROUP BY entered_at, kind, group_id, company_id
+        ORDER BY entered_at DESC, kind DESC, group_id DESC, company_id DESC
         LIMIT ${limit + 1}
       )
       SELECT c.*, to_char(c.entered_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at
-      FROM candidates c JOIN group_page g USING (entered_at, kind, group_id)
-      ORDER BY c.entered_at DESC, c.kind DESC, c.group_id DESC, c.number ASC
+      FROM candidates c JOIN group_page g USING (entered_at, kind, group_id, company_id)
+      ORDER BY c.entered_at DESC, c.kind DESC, c.group_id DESC, c.company_id DESC, c.number DESC
     `);
     const groups = new Map<string, LedgerRow[]>();
     for (const row of rows) {
-      const key = row.kind + ':' + row.group_id;
+      const key = row.kind + ':' + row.group_id + ':' + row.company_id;
       const existing = groups.get(key);
       if (existing) existing.push(row);
       else groups.set(key, [row]);
     }
-    const items = [...groups.values()].slice(0, limit).map(group);
-    const last = items.at(-1);
+    const selected = [...groups.values()].slice(0, limit);
+    const items = selected.map(rows => group(rows, overview));
+    const last = selected.at(-1)?.[0];
     const nextCursor = last && groups.size > limit
-      ? Buffer.from(JSON.stringify({ at: last.enteredAt, kind: last.kind, id: last.groupId, hash })).toString('base64url')
-      : null;
+      ? Buffer.from(JSON.stringify({ at: last.cursor_at, kind: last.kind, id: last.group_id,
+        ...(overview ? { companyId: last.company_id } : {}), hash })).toString('base64url') : null;
     return { items, nextCursor, limit };
   }
 
-  async summary(companyId: string, filters: FinanceLedgerFilters) {
-    const today = await companyToday(this.database.db, companyId);
-    const rows = await this.database.db.execute<Summary & { type: Direction }>(sql`${candidates(companyId, filters, today)}
+  summary(companyId: string, filters: FinanceLedgerFilters) {
+    return this.summaryForCompanies([companyId], filters);
+  }
+
+  async summaryForCompanies(companyIds: readonly string[], filters: FinanceLedgerFilters) {
+    const now = new Date();
+    const rows = await this.database.db.execute<Summary & { type: Direction }>(sql`${candidates(companyIds, filters, now)}
       SELECT type, count(*)::integer AS "paymentCount", COALESCE(sum(original_amount), 0.00)::text AS "originalAmount",
         COALESCE(sum(paid_amount), 0.00)::text AS "paidAmount", COALESCE(sum(remaining_amount), 0.00)::text AS "remainingAmount",
         COALESCE(sum(remaining_amount) FILTER (WHERE is_overdue), 0.00)::text AS "overdueAmount"

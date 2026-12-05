@@ -69,3 +69,9 @@
   .mobile-customer .users-actions { flex-wrap: wrap; }
   .mobile-customer .users-actions button { width: auto; padding: 0 8px; white-space: nowrap; }
 }
+.users-accounts{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 18px}
+.users-accounts__item{display:grid;gap:3px;min-width:200px;max-width:340px;padding:11px 14px;border:1px solid #cbdce4;border-radius:8px;background:#fff;color:#173242;text-decoration:none}
+.users-accounts__item small{color:#566d7c;font-size:12px}
+.users-accounts__item:hover{border-color:#2c91aa}
+.users-accounts__item[aria-current=page]{border-color:#075d78;box-shadow:inset 0 0 0 1px #075d78}
+.users-accounts__item:focus-visible{outline:2px solid #2c91aa;outline-offset:2px}

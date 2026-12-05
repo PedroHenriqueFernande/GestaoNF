@@ -2,7 +2,7 @@ import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { PassThrough } from 'node:stream';
 import type { Actor } from '../permissions/actor.js';
 import { requireReportExport } from './report-access.js';
-import { ReportsReadService } from './reports-read.service.js';
+import { ReportsReadService, type ReportRow } from './reports-read.service.js';
 import type { CatalogReport, ReportInput } from './reports.schemas.js';
 
 // Quoting alone does not stop spreadsheet formula evaluation.
@@ -21,9 +21,18 @@ export class ReportsCsvService {
   async create(actor:Actor,type:CatalogReport,input:ReportInput,entry:string) {
     // A negação precisa ocorrer antes de entregar o stream ao chamador.
     requireReportExport(actor,type,entry);
+    return this.stream(type,()=>this.reader.read(actor,type,{...input,limit:1,cursor:undefined},entry).then(preflight=>Number(preflight.summary.total)),
+      (maxRows,onRows)=>this.reader.exportRows(actor,type,input,maxRows,onRows,entry));
+  }
+  /** Exporta o catálogo consolidado: mesma consulta, mesmas empresas e a versão que a tela recebeu. */
+  async createOverview(actors:readonly Actor[],mode:'all'|'explicit',type:CatalogReport,input:ReportInput,scopeVersion:string,entry:string) {
+    const exportActors=this.reader.authorizeOverviewExport(actors,mode,type,input,scopeVersion,entry);
+    return this.stream(type,()=>this.reader.countRowsFor(exportActors,true,type,input),
+      (maxRows,onRows)=>this.reader.exportRowsFor(exportActors,true,type,input,maxRows,onRows));
+  }
+  private async stream(type:CatalogReport,count:()=>Promise<number>,run:(maxRows:number,onRows:(rows:ReportRow[])=>Promise<void>)=>Promise<void>) {
     const maxRows=50_000;
-    const preflight=await this.reader.read(actor,type,{...input,limit:1,cursor:undefined},entry);
-    if(Number(preflight.summary.total)>maxRows) throw new BadRequestException(`A exportação aceita até ${maxRows} registros. Refine os filtros.`);
+    if(await count()>maxRows) throw new BadRequestException(`A exportação aceita até ${maxRows} registros. Refine os filtros.`);
     const stream=new PassThrough();
     const write=async(text:string)=>{
       if(stream.destroyed) throw new Error('Exportação interrompida');
@@ -36,12 +45,12 @@ export class ReportsCsvService {
       });
     };
     queueMicrotask(()=>{
-      void this.reader.exportRows(actor,type,input,maxRows,async(rows)=>{
+      void run(maxRows,async(rows)=>{
         for(const row of rows) await write(columns[type].map(([field,,identifier])=>{
           const value=field==='status' ? row[field]==='ACTIVE' ? 'Ativo' : 'Inativo' : field==='suggestedUnitPrice' && row[field] ? String(row[field]).replace('.',',') : row[field];
           return csvCell(value,identifier);
         }).join(';')+'\r\n');
-      },entry).then(()=>stream.end()).catch((error:unknown)=>stream.destroy(error instanceof Error ? error : new Error('Falha na exportação')));
+      }).then(()=>stream.end()).catch((error:unknown)=>stream.destroy(error instanceof Error ? error : new Error('Falha na exportação')));
       stream.write('\uFEFF'+columns[type].map(([,label])=>csvCell(label)).join(';')+'\r\n');
     });
     return stream;

@@ -4,8 +4,9 @@ import { useNavigate } from 'react-router';
 import { api } from '../../api/client';
 import { SupportText } from './SupportText';
 
-export function HelpTopics({ companyId, onBack, onOpen }: { companyId: string; onBack?: () => void; onOpen: (id: string) => void }) {
-  const topics = useQuery({ queryKey: ['support-help'], queryFn: () => api.supportHelpList(companyId), staleTime: 3600_000 });
+/** Sem `companyId` usa a ajuda genérica (sem empresa); com ele, a ajuda da empresa, cujos artigos podem indicar a tela permitida nela. */
+export function HelpTopics({ userId, companyId, onBack, onOpen }: { userId: string; companyId?: string; onBack?: () => void; onOpen: (id: string) => void }) {
+  const topics = useQuery({ queryKey: ['support-help', userId, companyId ?? 'general'], queryFn: () => companyId ? api.supportHelpList(companyId) : api.supportGeneralHelpList(), staleTime: 3600_000 });
   return <div className="support-help">
     {onBack && <button type="button" className="support-back" onClick={onBack}><ArrowLeft size={14} />Voltar</button>}
     <div className="support-form__head"><h3>Como fazer...</h3><p className="support-muted">Escolha um assunto para ver o passo a passo.</p></div>
@@ -15,9 +16,9 @@ export function HelpTopics({ companyId, onBack, onOpen }: { companyId: string; o
   </div>;
 }
 
-export function HelpArticleView({ companyId, id, onBack }: { companyId: string; id: string; onBack: () => void }) {
+export function HelpArticleView({ userId, companyId, id, onBack }: { userId: string; companyId?: string; id: string; onBack: () => void }) {
   const navigate = useNavigate();
-  const article = useQuery({ queryKey: ['support-help', id], queryFn: () => api.supportHelp(companyId, id), staleTime: 3600_000 });
+  const article = useQuery({ queryKey: ['support-help', userId, companyId ?? 'general', id], queryFn: () => companyId ? api.supportHelp(companyId, id) : api.supportGeneralHelp(id), staleTime: 3600_000 });
   return <div className="support-help">
     <button type="button" className="support-back" onClick={onBack}><ArrowLeft size={14} />Voltar</button>
     {article.isPending && <p className="support-muted">Carregando...</p>}

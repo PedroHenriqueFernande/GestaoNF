@@ -111,7 +111,7 @@ export function CrmLeadModal({ companyId, companyChoice, onClose, onCreated }: {
         </div>
         {(validation || create.isError) && <div className="drawer__save-feedback" role="alert">{validation || (create.error instanceof ApiError ? create.error.message : 'Não foi possível criar o lead.')}</div>}
         <footer className="drawer__footer">
-          <button type="button" className="button button--secondary" onClick={requestClose} disabled={busy}>Cancelar</button>
+          <button type="button" className="button button--secondary" data-workspace-close onClick={requestClose} disabled={busy}>Cancelar</button>
           <button type="submit" className="button button--primary" disabled={busy || !companyId}>{busy ? 'Adicionando...' : 'Adicionar lead'}</button>
         </footer>
       </form>

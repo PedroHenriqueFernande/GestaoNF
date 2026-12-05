@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { financeFiltersSchema } from './finance.schemas.js';
+import { scopeQueryFields } from '../auth/company-scope.guard.js';
 
 const civilDate = z.iso.date().refine((date) => !date.startsWith('0000-'));
 
@@ -21,6 +22,12 @@ export const financeLedgerListSchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(100).default(20),
   cursor: z.string().min(1).max(512).optional(),
 }).refine(orderedDates, dateError);
+export const financeLedgerOverviewFiltersSchema = z.strictObject({ ...filters, ...scopeQueryFields }).refine(orderedDates, dateError);
+export const financeLedgerOverviewListSchema = z.strictObject({
+  ...filters, ...scopeQueryFields,
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  cursor: z.string().min(1).max(512).optional(),
+}).refine(orderedDates, dateError);
 
 export const financeLedgerCursorSchema = z.strictObject({
   at: z.iso.datetime({ precision: 6 }).refine((date) => !date.startsWith('0000-')),
@@ -28,6 +35,7 @@ export const financeLedgerCursorSchema = z.strictObject({
   id: z.uuid(),
   hash: z.string().regex(/^[a-f0-9]{64}$/),
 });
+export const financeLedgerOverviewCursorSchema = financeLedgerCursorSchema.extend({ companyId: z.uuid() });
 
 export type FinanceLedgerFilters = z.output<typeof financeLedgerFiltersSchema>;
 export type FinanceLedgerListInput = z.output<typeof financeLedgerListSchema>;

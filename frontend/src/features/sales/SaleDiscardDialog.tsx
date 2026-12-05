@@ -27,7 +27,7 @@ export function SaleDiscardDialog({ companyId, sale, onClose, onDiscarded }: {
       <h2 id="sale-discard-title">Descartar rascunho #{sale.orderCode}</h2>
       <p id="sale-discard-text">O rascunho e os anexos serão apagados.</p>
       {error && <p className="inline-error" role="alert">{error}</p>}
-      <footer><button type="button" className="button button--secondary" onClick={cancel}>Voltar</button>
+      <footer><button type="button" className="button button--secondary" data-workspace-close onClick={cancel}>Voltar</button>
         <button type="submit" className="button button--danger" disabled={discard.isPending}>{discard.isPending ? 'Descartando...' : 'Descartar rascunho'}</button></footer>
     </form>
   </dialog>;

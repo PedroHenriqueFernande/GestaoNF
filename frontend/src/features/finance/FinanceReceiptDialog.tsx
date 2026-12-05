@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowDownToLine, ChevronDown, X } from 'lucide-react';
-import { api, type FinancePayment, type FinanceSale, type PaymentMethod } from '../../api/client';
+import { api, ApiError, type FinancePayment, type FinanceSale, type PaymentMethod } from '../../api/client';
+import { usePermissions } from '../permissions/usePermissions';
 import { currency, methodOptions, moneyCents, normalizeMoney, today } from './finance-utils';
 
 /** Atalho "Baixar" da lista: só os dados da baixa, preenchidos com o saldo em aberto e a forma prevista. */
@@ -10,6 +11,8 @@ export function FinanceReceiptDialog({ companyId, sale, payment, onClose, onDone
   companyId: string; sale: FinanceSale; payment: FinancePayment; onClose: () => void; onDone: (message: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const access = usePermissions(companyId);
+  const canReceive = access.can('finance.access') && access.can('finance.receive');
   const modalRef = useRef<HTMLElement>(null);
   const amountRef = useRef<HTMLInputElement>(null);
   const [amount, setAmount] = useState(() => payment.remainingAmount.replace('.', ','));
@@ -22,7 +25,10 @@ export function FinanceReceiptDialog({ companyId, sale, payment, onClose, onDone
   const change = <T,>(set: (value: T) => void) => (value: T) => { set(value); setKey(crypto.randomUUID()); };
 
   const receipt = useMutation({
-    mutationFn: (value: string) => api.receiveSaleInstallment(companyId, sale.saleId, payment.installmentId, { amount: value, paymentMethod: method, receivedOn, reference: reference.trim() || null }, key),
+    mutationFn: (value: string) => {
+      if (!canReceive) throw new ApiError(403, 'O acesso à baixa desta empresa foi alterado.');
+      return api.receiveSaleInstallment(companyId, sale.saleId, payment.installmentId, { amount: value, paymentMethod: method, receivedOn, reference: reference.trim() || null }, key);
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['finance-detail', companyId, sale.saleId] });
       void queryClient.invalidateQueries({ queryKey: ['sales', companyId] });
@@ -71,19 +77,19 @@ export function FinanceReceiptDialog({ companyId, sale, payment, onClose, onDone
     <section ref={modalRef} className="finance-detail finance-detail--receipt" role="dialog" aria-modal="true" aria-labelledby="finance-receipt-dialog-title">
       <header className="finance-detail__header">
         <div><span>REGISTRAR BAIXA · PEDIDO #{sale.orderCode}</span><h2 id="finance-receipt-dialog-title">{title}</h2><p>{sale.customerName} · Código do pagamento {payment.paycode} · {currency(payment.remainingAmount)} em aberto</p></div>
-        <button type="button" aria-label="Fechar baixa" onClick={onClose} disabled={receipt.isPending}><X size={20} /></button>
+        <button type="button" aria-label="Fechar baixa" data-workspace-close onClick={onClose} disabled={receipt.isPending}><X size={20} /></button>
       </header>
       <form className="finance-detail__scroll finance-receipt-form" onSubmit={submit}>
         <div className="finance-receipt-form__fields">
-          <label>Valor recebido<input ref={amountRef} type="text" inputMode="decimal" value={amount} onChange={(event) => change(setAmount)(event.target.value)} disabled={receipt.isPending} required /></label>
-          <label>Forma de pagamento<span className="finance-native-select"><select value={method} onChange={(event) => change(setMethod)(event.target.value as PaymentMethod)} disabled={receipt.isPending}>{methodOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select><ChevronDown size={15} aria-hidden="true" /></span></label>
-          <label>Data da baixa<input type="date" value={receivedOn} onChange={(event) => change(setReceivedOn)(event.target.value)} disabled={receipt.isPending} required /></label>
-          <label>Referência opcional<input type="text" value={reference} maxLength={100} onChange={(event) => change(setReference)(event.target.value)} placeholder="Ex.: comprovante, transação" disabled={receipt.isPending} /></label>
+          <label>Valor recebido<input ref={amountRef} type="text" inputMode="decimal" value={amount} onChange={(event) => change(setAmount)(event.target.value)} disabled={receipt.isPending || !canReceive} required /></label>
+          <label>Forma de pagamento<span className="finance-native-select"><select value={method} onChange={(event) => change(setMethod)(event.target.value as PaymentMethod)} disabled={receipt.isPending || !canReceive}>{methodOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select><ChevronDown size={15} aria-hidden="true" /></span></label>
+          <label>Data da baixa<input type="date" value={receivedOn} onChange={(event) => change(setReceivedOn)(event.target.value)} disabled={receipt.isPending || !canReceive} required /></label>
+          <label>Referência opcional<input type="text" value={reference} maxLength={100} onChange={(event) => change(setReference)(event.target.value)} placeholder="Ex.: comprovante, transação" disabled={receipt.isPending || !canReceive} /></label>
         </div>
         {error && <p className="finance-detail__error" role="alert">{error}</p>}
         <footer className="finance-receipt-form__actions">
-          <button type="button" className="button button--secondary" onClick={onClose} disabled={receipt.isPending}>Cancelar</button>
-          <button type="submit" className="button button--primary" disabled={receipt.isPending}><ArrowDownToLine size={15} /> {receipt.isPending ? 'Registrando...' : 'Confirmar baixa'}</button>
+          <button type="button" className="button button--secondary" data-workspace-close onClick={onClose} disabled={receipt.isPending}>Cancelar</button>
+          <button type="submit" className="button button--primary" disabled={receipt.isPending || !canReceive}><ArrowDownToLine size={15} /> {receipt.isPending ? 'Registrando...' : 'Confirmar baixa'}</button>
         </footer>
       </form>
     </section>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LifeBuoy, MessageCircleQuestion, RotateCcw, Send, X } from 'lucide-react';
-import { api, type SupportMessage } from '../../api/client';
+import { ChevronRight, LifeBuoy, MessageCircleQuestion, RotateCcw, Send, X } from 'lucide-react';
+import { api, type Company, type SupportMessage } from '../../api/client';
 import { exportableReports } from '../reports/report-definitions';
 import { usePermissions } from '../permissions/usePermissions';
 import { QuickActions } from './QuickActions';
@@ -12,16 +12,29 @@ import { SupportText } from './SupportText';
 
 type View = 'chat' | 'report' | 'topics' | { article: string };
 
-export function SupportPanel({ companyId, userId, closing, onClose }: { companyId: string; userId: string; closing: boolean; onClose: () => void }) {
+/**
+ * A ajuda é estática e não depende de empresa. Conversa, relatório e ações só existem para uma empresa identificada:
+ * a do contexto da tela (única), a única que oferece o assistente, ou a escolhida aqui. A empresa fica até fechar o painel
+ * ou até outra escolha explícita; mudanças de filtro da página não redirecionam uma conversa aberta.
+ */
+export function SupportPanel({ companyId, userId, closing, onClose }: { companyId?: string; userId: string; closing: boolean; onClose: () => void }) {
   const queryClient = useQueryClient();
-  const key = ['support-conversation', userId, companyId];
-  const access = usePermissions(companyId);
-  const assistant = access.can('support.assistant');
-  const canReport = exportableReports(access.can).length > 0;
+  const companies = useQuery({ queryKey: ['companies'], queryFn: api.companies });
+  const assistantCompanies: Company[] = companies.data?.filter(item => item.permissions.includes('support.assistant')) ?? [];
+  // undefined: sem escolha (uma única empresa com assistente vale como alvo); null: a pessoa pediu para trocar.
+  const [chosen, setChosen] = useState<string | null | undefined>(companyId);
+  const active = chosen === null ? undefined : chosen ?? (assistantCompanies.length === 1 ? assistantCompanies[0].id : undefined);
+  const key = ['support-conversation', userId, active];
+  const access = usePermissions(active);
+  const assistant = !!active && access.can('support.assistant');
+  const needsTarget = !active && assistantCompanies.length > 0;
+  const canSwitch = assistantCompanies.some(item => item.id !== active);
+  const activeName = companies.data?.find(item => item.id === active)?.tradeName;
+  const canReport = !!active && exportableReports(access.can).length > 0;
   // Sem a chave, a conversa não é pedida (o servidor negaria) e o painel mostra só tópicos e artigos.
-  const conversation = useQuery({ queryKey: key, queryFn: () => api.supportConversation(companyId), enabled: assistant });
+  const conversation = useQuery({ queryKey: key, queryFn: () => api.supportConversation(active!), enabled: assistant });
   const [view, setView] = useState<View>('chat');
-  const shown: View = !assistant && (view === 'chat' || view === 'report') ? 'topics' : view;
+  const shown: View = needsTarget ? (view === 'report' ? 'chat' : view) : !assistant && (view === 'chat' || view === 'report') ? 'topics' : view;
   /** Uma query desabilitada fica `isPending` para sempre: só há carregamento quando ela está ativa. */
   const loading = assistant && conversation.isPending;
   const [text, setText] = useState('');
@@ -39,8 +52,8 @@ export function SupportPanel({ companyId, userId, closing, onClose }: { companyI
     if (preferInput && inputRef.current && !inputRef.current.disabled) inputRef.current.focus();
     else panelRef.current?.focus();
   });
-  const send = useMutation({ mutationFn: (value: string) => api.supportSend(companyId, value), onSuccess: (result) => { setText(''); setAnnouncement(announce(result.messages)); return refresh(); }, onSettled: () => restoreFocus(true) });
-  const reset = useMutation({ mutationFn: () => api.supportReset(companyId), onSuccess: () => { send.reset(); setText(''); setView('chat'); setAnnouncement(''); return refresh(); } });
+  const send = useMutation({ mutationFn: (value: string) => api.supportSend(active!, value), onSuccess: (result) => { setText(''); setAnnouncement(announce(result.messages)); return refresh(); }, onSettled: () => restoreFocus(true) });
+  const reset = useMutation({ mutationFn: () => api.supportReset(active!), onSuccess: () => { send.reset(); setText(''); setView('chat'); setAnnouncement(''); return refresh(); } });
   const messages = conversation.data?.conversation?.messages ?? [];
   const aiEnabled = conversation.data?.aiEnabled ?? false;
   const empty = !loading && !messages.length && !send.isPending;
@@ -85,9 +98,19 @@ export function SupportPanel({ companyId, userId, closing, onClose }: { companyI
       </div>
     </header>
     <div className="support-sr" role="status" aria-live="polite">{announcement}</div>
-    {shown === 'report' ? <div className="support-body"><ReportPdfForm companyId={companyId} onBack={() => setView('chat')} /></div>
-      : shown === 'topics' ? <div className="support-body"><HelpTopics companyId={companyId} onBack={assistant ? () => setView('chat') : undefined} onOpen={(id) => setView({ article: id })} /></div>
-      : typeof shown === 'object' ? <div className="support-body"><HelpArticleView companyId={companyId} id={shown.article} onBack={() => setView('topics')} /></div>
+    {assistant && <div className="support-target"><span>Empresa: <strong>{activeName}</strong></span>{canSwitch && <button type="button" className="support-link" disabled={send.isPending || reset.isPending} onClick={() => { setChosen(null); setView('chat'); }}>Trocar empresa</button>}</div>}
+    {shown === 'report' && active ? <div className="support-body"><ReportPdfForm companyId={active} onBack={() => setView('chat')} /></div>
+      : shown === 'topics' ? <div className="support-body"><HelpTopics userId={userId} companyId={active} onBack={assistant || needsTarget ? () => setView('chat') : undefined} onOpen={(id) => setView({ article: id })} /></div>
+      : typeof shown === 'object' ? <div className="support-body"><HelpArticleView userId={userId} companyId={active} id={shown.article} onBack={() => setView('topics')} /></div>
+      : needsTarget ? <div className="support-body support-target-choice">
+        <div className="support-empty">
+          <span className="support-empty__icon" aria-hidden="true"><MessageCircleQuestion size={26} /></span>
+          <h3>Em qual empresa?</h3>
+          <p>As conversas e ações do assistente pertencem a uma empresa. Escolha onde deseja continuar; a ajuda abaixo vale para todas.</p>
+          <ul>{assistantCompanies.map(item => <li key={item.id}><button type="button" className="support-topic" aria-label={`Conversar com o assistente em ${item.tradeName}`} onClick={() => setChosen(item.id)}><span>{item.tradeName}</span><ChevronRight size={15} aria-hidden="true" /></button></li>)}</ul>
+        </div>
+        {shortcuts('list')}
+      </div>
       : <>
         <div className="support-messages support-body" ref={listRef}>
           {loading && <p className="support-muted">Carregando...</p>}
@@ -99,7 +122,7 @@ export function SupportPanel({ companyId, userId, closing, onClose }: { companyI
             {shortcuts('list')}
           </div>}
           {messages.map((message) => <div key={message.id} className={`support-message support-message--${message.role}`}>
-            <SupportBlocks companyId={companyId} blocks={message.blocks} onActionSettled={() => refresh().finally(() => restoreFocus())} />
+            <SupportBlocks companyId={active!} blocks={message.blocks} onActionSettled={() => refresh().finally(() => restoreFocus())} />
           </div>)}
           {send.isPending && <>
             <div className="support-message support-message--user"><SupportText text={send.variables ?? ''} /></div>

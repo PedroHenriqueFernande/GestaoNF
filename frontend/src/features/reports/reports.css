@@ -11,3 +11,4 @@
 .reports-title-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .filter-panel .reports-filters{margin:0;border:0;background:transparent}
 .filter-panel .reports-filters form{padding:0}
+.reports-export-note{color:#7a5a1f;font-size:12px;align-self:center;max-width:340px;line-height:1.4}

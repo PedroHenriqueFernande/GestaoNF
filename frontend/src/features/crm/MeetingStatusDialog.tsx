@@ -41,7 +41,7 @@ export function MeetingStatusDialog({ action, busy, error, conflicts, confirmedC
     {confirmedConflict && conflicts.length > 0 && <p className="agenda-conflict-accepted">Sobreposição confirmada. Clique em “{confirm}” para continuar.</p>}
     {error && !(conflicts.length > 0 && !confirmedConflict) && <p className="inline-error" role="alert">{error}</p>}
     <footer>
-      <button type="button" className="button button--secondary" onClick={back} disabled={busy}>Voltar</button>
+      <button data-workspace-close type="button" className="button button--secondary" onClick={back} disabled={busy}>Voltar</button>
       <button type="button" className="button button--primary" onClick={onConfirm} disabled={busy || (conflicts.length > 0 && !confirmedConflict)}>{busy ? 'Salvando...' : confirm}</button>
     </footer>
   </dialog>;

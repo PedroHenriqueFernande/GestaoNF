@@ -6,7 +6,8 @@ import { api, ApiError, type Company } from '../../api/client';
 import type { ManualEntryInput, ManualEntryResult, ManualEntryType } from '../../api/finance-manual.types';
 import { RegistrationDialog } from '../../components/RegistrationDialog';
 import { CustomerLookup, type CustomerChoice } from '../customers/CustomerLookup';
-import { companyToday, currency, isCivilDate, normalizeMoney, shortDate } from './finance-utils';
+import '../customers/customer-form.css';
+import { companyToday, currency, isCivilDate, normalizeMoney } from './finance-utils';
 import { useFinanceCommand } from './useFinanceCommand';
 import './finance-manual.css';
 
@@ -38,8 +39,8 @@ function SettlementControl({ multiple, checked, disabled, onChange, ref }: {
   }), []);
   return <div className="finance-manual__settle-control" data-tooltip-dismissed={dismissed || undefined}
     onPointerLeave={() => setDismissed(false)}>
-    <label><input type="checkbox" role="switch" checked={checked} disabled={disabled}
-      onChange={(event) => onChange(event.target.checked)} /> Baixar agora</label>
+    <label className="customer-form__supplier-switch"><input type="checkbox" role="switch" checked={checked} disabled={disabled}
+      onChange={(event) => onChange(event.target.checked)} /><span>Baixar agora</span></label>
     {multiple && <div className="finance-manual__help" data-tooltip-open={visible || undefined}>
       <button type="button" aria-label="Como baixar parcelas" aria-describedby={id}
         onPointerDown={(event) => { touch.current = event.pointerType === 'touch'; }}
@@ -53,9 +54,10 @@ function SettlementControl({ multiple, checked, disabled, onChange, ref }: {
   </div>;
 }
 
-export function FinanceManualEntryDialog({ companies, activeCompanyId, onClose, onCreated }: {
+export function FinanceManualEntryDialog({ companies, initialCompanyId, onDestinationChange, onClose, onCreated }: {
   companies: readonly Company[];
-  activeCompanyId: string;
+  initialCompanyId: string;
+  onDestinationChange: (companyId: string) => void;
   onClose: () => void;
   onCreated: (companyId: string, installmentId: string) => void;
 }) {
@@ -64,7 +66,7 @@ export function FinanceManualEntryDialog({ companies, activeCompanyId, onClose, 
   const formRef = useRef<HTMLFormElement>(null);
   const settlementHelp = useRef<SettlementHelp>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
-  const [companyId, setCompanyId] = useState(() => companies.some((company) => company.id === activeCompanyId) ? activeCompanyId : companies[0]?.id ?? '');
+  const [companyId, setCompanyId] = useState(initialCompanyId);
   const [customer, setCustomer] = useState<CustomerChoice | null>(null);
   const [type, setType] = useState<ManualEntryType | ''>('');
   const [total, setTotal] = useState('');
@@ -74,13 +76,17 @@ export function FinanceManualEntryDialog({ companies, activeCompanyId, onClose, 
   const [settleNow, setSettleNow] = useState(false);
   const [issue, setIssue] = useState<Issue | null>(null);
   const [completed, setCompleted] = useState<{ companyId: string; result: ManualEntryResult } | null>(null);
-  const profile = useQuery({ queryKey: ['company', companyId], queryFn: () => api.company(companyId), enabled: !!companyId });
+  const company = companies.find((item) => item.id === companyId && canCreateManualEntry(item));
+  const validCompany = !!company;
+  const profile = useQuery({ queryKey: ['company', companyId], queryFn: () => api.company(companyId), enabled: validCompany });
   const command = useFinanceCommand<Intent, ManualEntryResult>(
-    ({ companyId: target, entry }, key) => api.createManualEntry(target, entry, key),
+    ({ companyId: target, entry }, key) => {
+      if (!companies.some(company => company.id === target && canCreateManualEntry(company))) throw new ApiError(403, 'A empresa selecionada está indisponível para este lançamento.');
+      return api.createManualEntry(target, entry, key);
+    },
     (result, input) => setCompleted({ result, companyId: input.companyId }),
   );
-  const company = companies.find((item) => item.id === companyId);
-  const today = profile.data ? companyToday(profile.data.timezone) : '';
+  const today = validCompany && profile.data ? companyToday(profile.data.timezone) : '';
   const postedOn = dates.postedOn ?? today;
   const firstDueOn = dates.firstDueOn ?? today;
   const settledOn = dates.settledOn ?? today;
@@ -106,6 +112,7 @@ export function FinanceManualEntryDialog({ companies, activeCompanyId, onClose, 
 
   function changeCompany(next: string) {
     setCompanyId(next);
+    onDestinationChange(next);
     setCustomer(null);
     setDates({});
     setSettleNow(false);
@@ -145,10 +152,12 @@ export function FinanceManualEntryDialog({ companies, activeCompanyId, onClose, 
       <div className="drawer__body finance-manual__body">
         <fieldset className="finance-manual__fields" disabled={locked} onChange={() => { if (issue) setIssue(null); command.clearError(); }}>
           <label className="field">Empresa
-            <select id={fieldId('companyId')} value={companyId} onChange={(event) => changeCompany(event.target.value)}>
+            <select id={fieldId('companyId')} value={validCompany ? companyId : ''} onChange={(event) => changeCompany(event.target.value)}>
+              <option value="">Selecione uma empresa</option>
               {companies.map((item) => <option key={item.id} value={item.id}>{item.tradeName}</option>)}
             </select>
           </label>
+          {companyId && !validCompany && <p role="alert" className="finance-manual__message">A empresa selecionada está indisponível para este lançamento. Selecione outro destino ou feche a operação. Os dados preenchidos foram preservados.</p>}
           {profile.isFetching && !profile.data && <p role="status" className="finance-manual__message">Carregando dados da empresa...</p>}
           {profile.isError && <p role="alert" className="finance-manual__message">Não foi possível carregar a empresa. <button type="button" onClick={() => void profile.refetch()}>Tentar novamente</button></p>}
           <label className="field">Tipo
@@ -159,7 +168,7 @@ export function FinanceManualEntryDialog({ companies, activeCompanyId, onClose, 
           <div className="finance-manual__customer">
             <label htmlFor={fieldId('customerId')}>Cliente/Recebedor</label>
             <CustomerLookup key={companyId} companyId={companyId} selected={customer} onSelect={(choice) => { setCustomer(choice); if (issue) setIssue(null); command.clearError(); }}
-              label="Cliente/Recebedor" inputId={fieldId('customerId')} disabled={locked || !companyId} invalid={errorField === 'customerId'} />
+              label="Cliente/Recebedor" inputId={fieldId('customerId')} disabled={locked || !validCompany} invalid={errorField === 'customerId'} />
           </div>
           <div className="finance-manual__pair">
             <label className="field">Valor total
@@ -184,29 +193,27 @@ export function FinanceManualEntryDialog({ companies, activeCompanyId, onClose, 
                 onChange={(event) => setDates({ ...dates, firstDueOn: event.target.value })} />
             </label>
           </div>
-          <SettlementControl ref={settlementHelp} key={companyId + String(multiple)} multiple={multiple} checked={settleNow && canSettle && installmentCount === 1}
-            disabled={!canSettle || installmentCount !== 1 || !profile.data} onChange={(checked) => {
-              setSettleNow(checked);
-              setDates({ ...dates, settledOn: undefined });
-            }} />
-          {settleNow && canSettle && installmentCount === 1 && <label className="field">Data da baixa
-            <input id={fieldId('settledOn')} type="date" max={today} value={settledOn}
-              onChange={(event) => setDates({ ...dates, settledOn: event.target.value })} />
-          </label>}
+          <div className="finance-manual__settlement-row">
+            <SettlementControl ref={settlementHelp} key={companyId + String(multiple)} multiple={multiple} checked={settleNow && canSettle && installmentCount === 1}
+              disabled={!canSettle || installmentCount !== 1 || !profile.data || !validCompany} onChange={(checked) => {
+                setSettleNow(checked);
+                setDates({ ...dates, settledOn: undefined });
+              }} />
+            {settleNow && canSettle && installmentCount === 1 && <label className="field">Data da baixa
+              <input id={fieldId('settledOn')} type="date" max={today} value={settledOn}
+                onChange={(event) => setDates({ ...dates, settledOn: event.target.value })} />
+            </label>}
+          </div>
           <label className="field">Observação
             <textarea id={fieldId('notes')} rows={3} maxLength={2000} value={notes} onChange={(event) => setNotes(event.target.value)} />
           </label>
         </fieldset>
-        {schedule?.ok && <section aria-label="Prévia das parcelas" className="finance-manual__preview">
-          <h3>Prévia das parcelas</h3>
-          <ol>{schedule.items.map((item) => <li key={item.number}><span>Parcela {item.number}/{installmentCount}</span><time dateTime={item.dueOn}>{shortDate(item.dueOn)}</time><strong>{currency(item.amount)}</strong></li>)}</ol>
-        </section>}
         {command.pending && <p className="finance-manual__message" role="status">Salvando lançamento...</p>}
         {!!error && <p ref={errorRef} tabIndex={-1} className="finance-manual__error" role="alert">{error}</p>}
       </div>
       <footer className="drawer__footer">
-        <button type="button" className="button button--secondary" disabled={locked} onClick={requestClose}>Cancelar</button>
-        <button type="submit" className="button button--primary" disabled={command.pending || !!completed || (!profile.data && !command.uncertain)}>
+        <button type="button" className="button button--secondary" disabled={locked} data-workspace-close onClick={requestClose}>Cancelar</button>
+        <button type="submit" className="button button--primary" disabled={command.pending || !!completed || !validCompany || (!profile.data && !command.uncertain)}>
           <Save size={16} aria-hidden="true" /> {command.pending ? 'Salvando...' : command.uncertain ? 'Tentar novamente' : 'Salvar lançamento'}
         </button>
       </footer>

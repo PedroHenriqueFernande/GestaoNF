@@ -3,10 +3,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { AlertCircle, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
 import { canOpenScreen, PERMISSION_DENIED_MESSAGE } from '@gestaonf/permissions';
-import { api, type FiscalSeries, type TaxProfile, type TaxRevisionInput, type User } from '../../api/client';
+import { api, ApiError, type FiscalSeries, type TaxProfile, type TaxRevisionInput, type User } from '../../api/client';
+import { CompanyFilter } from '../../components/CompanyFilter';
+import { useCompanyFilter, type CompanySelection } from '../../components/company-filter';
 import { WorkspaceLayout } from '../../components/WorkspaceLayout';
 import { openListItem } from '../../utils/open-list-item';
-import { usePermissions } from '../permissions/usePermissions';
+import { anyCompanyCanOpen, permissionView, usePermissions } from '../permissions/usePermissions';
 import { SeriesEditDialog } from './SeriesEditDialog';
 import './fiscal.css';
 
@@ -21,7 +23,7 @@ const rateFields: Array<[keyof TaxRevisionInput, string]> = [
 
 export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' }) {
   const queryClient = useQueryClient();
-  const [companyId, setCompanyId] = useState(() => sessionStorage.getItem('gestaonf.companyId') ?? '');
+  const screen = mode === 'series' ? 'fiscal-series' : 'fiscal-tax';
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -36,10 +38,19 @@ export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' 
   const [revision, setRevision] = useState<TaxRevisionInput>(blankRevision);
   const [editingProfile, setEditingProfile] = useState<TaxProfile | null>(null);
 
+  const [touched, setTouched] = useState(false);
   const companies = useQuery({ queryKey: ['companies'], queryFn: api.companies });
-  useEffect(() => { if (companies.data && !companies.data.some(row => row.id === companyId)) setCompanyId(companies.data[0]?.id ?? ''); }, [companies.data, companyId]);
-  useEffect(() => { if (companyId) sessionStorage.setItem('gestaonf.companyId', companyId); }, [companyId]);
-  useEffect(() => { setError(''); setMessage(''); setEditingProfile(null); setEditingSeries(null); }, [companyId, mode]);
+  // Fiscal sempre opera sobre uma empresa: só as que abrem esta tela, sem a opção Todas.
+  const eligible = companies.data?.filter(item => canOpenScreen(permissionView(companies.data, item.id).viewer, screen));
+  const companyFilter = useCompanyFilter(user.id, screen, eligible, 'single');
+  const filterScope = companyFilter.scope;
+  const companyId = filterScope.kind === 'single' ? filterScope.companyId : '';
+  /** Troca de empresa (ou perda de acesso) descarta rascunhos e modais da empresa anterior: nada segue para outro destino. */
+  useEffect(() => {
+    setError(''); setMessage(''); setEditingProfile(null); setTouched(false);
+    setSeriesForm({ environment: 'HOMOLOGATION', seriesNumber: '1', nextNumber: '1', isDefault: true });
+    setName(''); setScope('COMPANY'); setServiceId(''); setServiceSearch(''); setMunicipality(''); setIsDefault(true); setRevision(blankRevision());
+  }, [companyId, mode]);
   const access = usePermissions(companyId);
   /** A tela inteira já exige a chave do modo (Etapa 10); aqui ela libera as ações. */
   const canManage = access.can(mode === 'series' ? 'fiscal.series' : 'fiscal.tax');
@@ -55,12 +66,20 @@ export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' 
   const selectedSeriesId = availableSeries.length === 1 ? availableSeries[0].id : defaults.length === 1 ? defaults[0].id : null;
   const rules = useQuery({ queryKey: ['fiscal-tax', companyId], queryFn: () => api.taxProfiles(companyId), enabled: !!companyId && mode === 'tax' });
   const services = useQuery({ queryKey: ['fiscal-services', companyId, serviceSearch], queryFn: () => api.services(companyId, { status: 'ACTIVE', search: serviceSearch, page: 0, limit: 100 }), enabled: !!companyId && mode === 'tax' && canListServices });
-  const logout = useMutation({ mutationFn: api.logout, onSuccess: () => { sessionStorage.removeItem('gestaonf.companyId'); queryClient.clear(); window.location.assign('/Clientes'); } });
+  const logout = useMutation({ mutationFn: api.logout, onSuccess: () => { queryClient.clear(); window.location.assign('/Clientes'); } });
+  const accessError = [profile.error, series.error, rules.error].find(cause => cause instanceof ApiError && cause.status === 403);
+  useEffect(() => { if (accessError) companyFilter.revokeSelection(accessError); }, [accessError, companyFilter.revokeSelection]);
+  function changeCompany(next: CompanySelection) {
+    if (busy || (next !== 'ALL' && next.companyId === companyId)) return;
+    if (touched && !window.confirm('Há dados preenchidos que ainda não foram salvos. Trocar de empresa descarta esse rascunho. Continuar?')) return;
+    companyFilter.setSelection(next);
+  }
 
   async function run(action: () => Promise<unknown>, success: string) {
     setBusy(true); setError(''); setMessage('');
     try {
       await action();
+      setTouched(false);
       await Promise.all([queryClient.invalidateQueries({ queryKey: ['fiscal-series', companyId] }),
         queryClient.invalidateQueries({ queryKey: ['fiscal-tax', companyId] })]);
       setMessage(success);
@@ -101,6 +120,11 @@ export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' 
     }, editingProfile ? 'Nova revisão tributária registrada.' : 'Regra tributária cadastrada.');
   }
 
+  /** Cancelar devolve o formulário ao estado de nova regra: sem nome, escopo ou valores herdados e sem rascunho a proteger. */
+  function cancelRevision() {
+    setEditingProfile(null); setName(''); setScope('COMPANY'); setServiceId(''); setServiceSearch(''); setMunicipality(''); setIsDefault(true); setRevision(blankRevision()); setTouched(false);
+  }
+
   function editRule(rule: TaxProfile) {
     const current = rule.revisions[0];
     const dayAfterCurrent = new Date(`${current.effectiveFrom}T00:00:00Z`);
@@ -117,17 +141,21 @@ export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' 
     document.getElementById('fiscal-rule-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
-  return <WorkspaceLayout user={user} companies={companies.data} companyId={companyId} onCompanyChange={setCompanyId}
-    onLogout={() => logout.mutate()} loggingOut={logout.isPending} className="fiscal-workspace">
+  return <WorkspaceLayout user={user} companies={companies.data} operationCompanyId={companyId}
+    supportCompanyId={companyId || undefined} onLogout={() => logout.mutate()} loggingOut={logout.isPending} className="fiscal-workspace">
     <main id="workspace-main" className="fiscal-page" tabIndex={-1}>
       <h1 className="sr-only">{mode === 'series' ? 'Séries e numeração' : 'Controle de tributação'}</h1>
-      <nav className="fiscal-tabs" aria-label="Seções fiscais">{canOpenScreen(access.viewer, 'fiscal-series') && <Link to="/fiscal/series" aria-current={mode === 'series' ? 'page' : undefined}>Séries e numeração</Link>}{canOpenScreen(access.viewer, 'fiscal-tax') && <Link to="/fiscal/tributacao" aria-current={mode === 'tax' ? 'page' : undefined}>Controle de tributação</Link>}</nav>
+      <nav className="fiscal-tabs" aria-label="Seções fiscais">{anyCompanyCanOpen(companies.data ?? [], 'fiscal-series') && <Link to="/fiscal/series" aria-current={mode === 'series' ? 'page' : undefined}>Séries e numeração</Link>}{anyCompanyCanOpen(companies.data ?? [], 'fiscal-tax') && <Link to="/fiscal/tributacao" aria-current={mode === 'tax' ? 'page' : undefined}>Controle de tributação</Link>}</nav>
+      {companyFilter.announcement && <p role="status">{companyFilter.announcement}</p>}
+      {companies.isError && <p className="fiscal-alert fiscal-alert--error" role="alert"><AlertCircle size={17} />Não foi possível carregar as empresas. <button type="button" onClick={() => companies.refetch()}>Tentar novamente</button></p>}
+      <div className="fiscal-company"><CompanyFilter mode="single" companies={eligible ?? []} value={companyFilter.filterSelection} onChange={changeCompany} disabled={busy || !eligible?.length} /></div>
+      {companyFilter.revalidationBlocked && <p className="fiscal-alert fiscal-alert--error" role="alert"><AlertCircle size={17} />Não foi possível validar o acesso das empresas. <button type="button" onClick={companyFilter.retryScope}>Tentar novamente</button></p>}
       {error && <p className="fiscal-alert fiscal-alert--error" role="alert"><AlertCircle size={17} />{error}</p>}
       {message && <p className="fiscal-alert fiscal-alert--success" role="status"><ShieldCheck size={17} />{message}</p>}
       {mode === 'series' ? <>
         {canManage && <section className="fiscal-card"><h2><Plus size={18} /> Nova série</h2>
           <p>A empresa precisa ter CPF/CNPJ e município preenchidos. Use uma série exclusiva deste sistema.</p>
-          <form className="fiscal-form" onSubmit={createSeries}>
+          <form className="fiscal-form" onSubmit={createSeries} onChange={() => setTouched(true)}>
             <label>Ambiente<select value={seriesForm.environment} onChange={event => setSeriesForm(value => ({ ...value, environment: event.target.value as FiscalSeries['environment'] }))}><option value="HOMOLOGATION">Homologação</option><option value="PRODUCTION">Produção</option></select></label>
             <label>Série<input type="number" min="1" max="49999" required value={seriesForm.seriesNumber} onChange={event => setSeriesForm(value => ({ ...value, seriesNumber: event.target.value }))} /></label>
             <label>Próximo número da DPS<input type="text" inputMode="numeric" pattern="[1-9][0-9]{0,14}" required value={seriesForm.nextNumber} onChange={event => setSeriesForm(value => ({ ...value, nextNumber: event.target.value }))} /></label>
@@ -150,17 +178,18 @@ export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' 
             </div>}
           </article>)}</div>}
         </section>
-        {canManage && editingSeries?.companyId === companyId && <SeriesEditDialog companyId={companyId} seriesId={editingSeries.id}
+        {editingSeries && <SeriesEditDialog companyId={editingSeries.companyId} seriesId={editingSeries.id}
           onClose={() => setEditingSeries(null)} onSaved={() => {
+            const origin = editingSeries.companyId;
             setEditingSeries(null);
             setError('');
             setMessage('Série atualizada.');
-            void queryClient.invalidateQueries({ queryKey: ['fiscal-series', companyId] });
+            void queryClient.invalidateQueries({ queryKey: ['fiscal-series', origin] });
           }} />}
       </> : <>
         <div className="fiscal-note"><strong>Preenchimento sugerido.</strong> Os percentuais aplicados à venda ficam registrados nela. Na emissão, município, regime, retenções e dados oficiais precisarão ser conferidos.</div>
         {canManage && <section className="fiscal-card" id="fiscal-rule-form"><h2>{editingProfile ? `Nova revisão de ${editingProfile.name}` : 'Nova regra tributária'}</h2>
-          <form className="fiscal-form fiscal-form--tax" onSubmit={saveRule}>
+          <form className="fiscal-form fiscal-form--tax" onSubmit={saveRule} onChange={() => setTouched(true)}>
             {!editingProfile && <><label>Nome da regra<input required maxLength={160} value={name} onChange={event => setName(event.target.value)} placeholder="Ex.: Serviços da empresa" /></label>
               <label>Aplicar a<select value={scope} onChange={event => { setScope(event.target.value as TaxProfile['scope']); setServiceId(''); setMunicipality(''); }}><option value="COMPANY">Todos os serviços da empresa</option><option value="SERVICE" disabled={!canListServices}>Um serviço</option><option value="SERVICE_MUNICIPALITY" disabled={!canListServices}>Um serviço em um município</option></select></label>{!canListServices && <small className="field-hint">{PERMISSION_DENIED_MESSAGE}</small>}
               {scope !== 'COMPANY' && <label>Serviço<input value={serviceSearch} onChange={event => setServiceSearch(event.target.value)} placeholder="Buscar serviço" /><select required value={serviceId} disabled={!canListServices} onChange={event => setServiceId(event.target.value)}>{canListServices ? <><option value="">Selecione</option>{services.data?.items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</> : <option value={serviceId}>Serviço desta regra</option>}</select></label>}
@@ -171,7 +200,7 @@ export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' 
             <div className="fiscal-form__rates">{rateFields.map(([key, label]) => <label key={key}>{label}<input type="number" min="0" max={key === 'issRatePercent' ? '5' : '100'} step="0.0001" value={revision[key] as string ?? ''} onChange={event => setRevision(value => ({ ...value, [key]: event.target.value || null }))} placeholder="Não sugerir" /></label>)}</div>
             <label>Retenção do ISS<select value={revision.issWithholdingSuggestion === null ? '' : revision.issWithholdingSuggestion ? 'yes' : 'no'} onChange={event => setRevision(value => ({ ...value, issWithholdingSuggestion: event.target.value === '' ? null : event.target.value === 'yes' }))}><option value="">Não sugerir</option><option value="yes">Sugerir ISS retido</option><option value="no">Sugerir sem retenção</option></select></label>
             <label>Observação<textarea maxLength={2000} rows={2} value={revision.notes ?? ''} onChange={event => setRevision(value => ({ ...value, notes: event.target.value || null }))} /></label>
-            <div className="fiscal-form__actions">{editingProfile && <button type="button" className="button button--secondary" onClick={() => { setEditingProfile(null); setRevision(blankRevision()); }}>Cancelar revisão</button>}<button className="button button--primary" disabled={busy}>{editingProfile ? 'Salvar nova revisão' : 'Cadastrar regra'}</button></div>
+            <div className="fiscal-form__actions">{editingProfile && <button type="button" className="button button--secondary" data-workspace-close onClick={cancelRevision}>Cancelar revisão</button>}<button className="button button--primary" disabled={busy}>{editingProfile ? 'Salvar nova revisão' : 'Cadastrar regra'}</button></div>
           </form>
         </section>}
         <section className="fiscal-card"><div className="fiscal-card__head"><h2>Regras cadastradas</h2><button type="button" onClick={() => rules.refetch()} aria-label="Atualizar regras"><RefreshCw size={16} /></button></div>

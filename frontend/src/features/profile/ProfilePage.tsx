@@ -13,7 +13,6 @@ type Ready = { key: string; id: string; expiresAt: string };
 
 export function ProfilePage({ user, companies }: { user: User; companies?: Company[] }) {
   const client = useQueryClient();
-  const [companyId, setCompanyId] = useState(() => sessionStorage.getItem('gestaonf.companyId') ?? '');
   const [base, setBase] = useState(user);
   const [name, setName] = useState(user.name);
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -29,10 +28,8 @@ export function ProfilePage({ user, companies }: { user: User; companies?: Compa
   const busyRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const uploadRef = useRef<{ key: string; session: AvatarUpload } | null>(null);
-  const logout = useMutation({ mutationFn: api.logout, onSuccess: () => { sessionStorage.removeItem('gestaonf.companyId'); client.clear(); window.location.assign('/Clientes'); }, onError: (cause) => { setError(cause instanceof Error ? cause.message : 'Não foi possível sair. Tente novamente.'); } });
+  const logout = useMutation({ mutationFn: api.logout, onSuccess: () => { client.clear(); window.location.assign('/Clientes'); }, onError: (cause) => { setError(cause instanceof Error ? cause.message : 'Não foi possível sair. Tente novamente.'); } });
 
-  useEffect(() => { if (companyId) sessionStorage.setItem('gestaonf.companyId', companyId); }, [companyId]);
-  useEffect(() => { if (companies && !companies.some((item) => item.id === companyId)) setCompanyId(companies[0]?.id ?? ''); }, [companies, companyId]);
   useEffect(() => { return () => { abortRef.current?.abort(); }; }, []);
   const preview = selection?.preview;
   useEffect(() => { return () => { if (preview) URL.revokeObjectURL(preview); }; }, [preview]);
@@ -146,7 +143,8 @@ export function ProfilePage({ user, companies }: { user: User; companies?: Compa
     } finally { setPhase(''); busyRef.current = false; abortRef.current = null; }
   }
 
-  return <WorkspaceLayout user={user} companies={companies} companyId={companyId} onCompanyChange={setCompanyId} onLogout={() => logout.mutate()} loggingOut={logout.isPending} onboarding={!companies?.length}>
+  // Nome e foto são do usuário: nenhuma empresa é escolhida nem guardada aqui.
+  return <WorkspaceLayout user={user} companies={companies} onLogout={() => logout.mutate()} loggingOut={logout.isPending} onboarding={!companies?.length}>
     <main id="workspace-main" className="profile-main">
       <h1 className="sr-only">Meu perfil</h1>
       <form className="profile-card" onSubmit={(event) => { void save(event); }}>

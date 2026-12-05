@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDownToLine, CalendarDays, Check, ChevronDown, RotateCcw, Save, X } from 'lucide-react';
-import { api, type FinancePayment, type PaymentMethod } from '../../api/client';
+import { api, ApiError, type FinancePayment, type PaymentMethod } from '../../api/client';
 import { usePermissions } from '../permissions/usePermissions';
 import { currency, methodName, methodOptions, moneyCents, normalizeMoney, shortDate, today } from './finance-utils';
 
@@ -71,9 +71,10 @@ export function FinancePaymentModal({ companyId, saleId, installmentId, onClose,
   }
 
   const datesMutation = useMutation({
-    mutationFn: () => api.updateFinanceDates(companyId, saleId, installmentId, {
-      expectedVersion: sale!.version, soldOn, dueOn: payment!.initialReceivedOn ? null : dueOn,
-    }),
+    mutationFn: () => {
+      if (!access.can('finance.access') || !access.can('finance.edit_dates')) throw new ApiError(403, 'Acesso alterado.');
+      return api.updateFinanceDates(companyId, saleId, installmentId, { expectedVersion: sale!.version, soldOn, dueOn: payment!.initialReceivedOn ? null : dueOn });
+    },
     onSuccess: (updated) => {
       queryClient.setQueryData(['finance-detail', companyId, saleId], updated);
       refresh('Datas do lançamento atualizadas.');
@@ -81,14 +82,18 @@ export function FinancePaymentModal({ companyId, saleId, installmentId, onClose,
     onError: (cause) => setError(cause instanceof Error ? cause.message : 'Não foi possível atualizar as datas.'),
   });
   const receiptMutation = useMutation({
-    mutationFn: ({ amount }: { amount: string }) => api.receiveSaleInstallment(companyId, saleId, installmentId, {
-      amount, paymentMethod: receiptMethod, receivedOn: receiptDate, reference: receiptReference.trim() || null,
-    }, receiptKey),
+    mutationFn: ({ amount }: { amount: string }) => {
+      if (!access.can('finance.access') || !access.can('finance.receive')) throw new ApiError(403, 'Acesso alterado.');
+      return api.receiveSaleInstallment(companyId, saleId, installmentId, { amount, paymentMethod: receiptMethod, receivedOn: receiptDate, reference: receiptReference.trim() || null }, receiptKey);
+    },
     onSuccess: () => refresh('Baixa registrada no financeiro.'),
     onError: (cause) => setError(cause instanceof Error ? cause.message : 'Não foi possível registrar a baixa.'),
   });
   const reverseMutation = useMutation({
-    mutationFn: () => api.reverseSaleReceipt(companyId, saleId, reverseId!, reverseReason.trim(), reverseKey),
+    mutationFn: () => {
+      if (!access.can('finance.access') || !access.can('finance.reverse')) throw new ApiError(403, 'Acesso alterado.');
+      return api.reverseSaleReceipt(companyId, saleId, reverseId!, reverseReason.trim(), reverseKey);
+    },
     onSuccess: () => refresh('Recebimento estornado.'),
     onError: (cause) => setError(cause instanceof Error ? cause.message : 'Não foi possível estornar o recebimento.'),
   });
@@ -134,7 +139,7 @@ export function FinancePaymentModal({ companyId, saleId, installmentId, onClose,
     <section ref={modalRef} className="finance-detail" role="dialog" aria-modal="true" aria-labelledby="finance-detail-title">
       <header className="finance-detail__header">
         <div><span>FINANCEIRO · {sale ? `PEDIDO #${sale.orderCode}` : 'RECEBIMENTO'}</span><h2 id="finance-detail-title">{payment ? payment.number === 1 ? 'Recebimento' : `Recebimento ${payment.number}` : 'Carregando recebimento'}</h2><p>{sale?.customerName ?? 'Detalhes da parcela'}{payment && ` · Código do pagamento ${payment.paycode}`}</p></div>
-        <button type="button" aria-label="Fechar detalhes" onClick={onClose}><X size={20} /></button>
+        <button type="button" aria-label="Fechar detalhes" data-workspace-close onClick={onClose}><X size={20} /></button>
       </header>
       {detail.isPending ? <div className="finance-detail__state">Carregando recebimento...</div> : detail.isError ? <div className="finance-detail__state" role="alert">Não foi possível carregar o recebimento. <button type="button" onClick={() => detail.refetch()}>Tentar novamente</button></div> : !sale || !payment ? <div className="finance-detail__state" role="alert">Este recebimento não foi encontrado no pedido.</div> : <div className="finance-detail__scroll">
         <div className="finance-detail__payment-summary"><div><span className="finance-detail__payment-number">{String(payment.number).padStart(2, '0')}</span><div><strong>{methodName(payment.paymentMethod)}</strong><small>Código do pagamento {payment.paycode}</small></div></div><span className={`finance-status finance-status--${payment.isOverdue ? 'overdue' : payment.settlement.toLowerCase()}`}>{paymentLabel(payment)}</span></div>
@@ -173,7 +178,7 @@ export function FinancePaymentModal({ companyId, saleId, installmentId, onClose,
           const reversed = movement.kind === 'RECEIPT' && payment.movements.some((entry) => entry.reversesMovementId === movement.id);
           return <div key={movement.id} className={`finance-detail__movement${movement.kind === 'REVERSAL' ? ' is-reversal' : ''}`}><span className="finance-detail__movement-icon">{movement.kind === 'RECEIPT' ? <Check size={13} /> : <RotateCcw size={13} />}</span><div><strong>{movement.kind === 'RECEIPT' ? 'Baixa' : 'Estorno'} de {currency(movement.amount)}</strong><span>{shortDate(movement.effectiveOn)}{movement.kind === 'RECEIPT' && movement.paymentMethod ? ` · ${methodName(movement.paymentMethod)}` : ''}{movement.reference ? ` · ${movement.reference}` : ''}</span></div>{reversed ? <span className="finance-detail__reversed">Estornado</span> : movement.kind === 'RECEIPT' && access.can('finance.reverse') ? <button type="button" aria-label={`Estornar baixa de ${currency(movement.amount)}`} title="Estornar baixa" onClick={() => { setReverseId(movement.id); setReverseReason(''); setReverseKey(crypto.randomUUID()); setShowReceipt(false); setError(''); }}><RotateCcw size={15} /></button> : null}</div>;
         })}</section>}
-        {reverseId && payment.movements.some((movement) => movement.id === reverseId) && <form className="finance-detail__reverse-form" onSubmit={(event) => { event.preventDefault(); if (reverseReason.trim().length >= 3) reverseMutation.mutate(); }}><label>Motivo do estorno<input value={reverseReason} onChange={(event) => { setReverseReason(event.target.value); setReverseKey(crypto.randomUUID()); }} minLength={3} maxLength={100} required placeholder="Descreva a correção" /></label><div><button type="button" className="button button--secondary" onClick={() => setReverseId(null)}>Cancelar</button><button type="submit" className="button button--danger" disabled={reverseMutation.isPending}>{reverseMutation.isPending ? 'Estornando...' : 'Confirmar estorno'}</button></div></form>}
+        {reverseId && payment.movements.some((movement) => movement.id === reverseId) && <form className="finance-detail__reverse-form" onSubmit={(event) => { event.preventDefault(); if (reverseReason.trim().length >= 3) reverseMutation.mutate(); }}><label>Motivo do estorno<input value={reverseReason} onChange={(event) => { setReverseReason(event.target.value); setReverseKey(crypto.randomUUID()); }} minLength={3} maxLength={100} required placeholder="Descreva a correção" /></label><div><button type="button" className="button button--secondary" data-workspace-close onClick={() => setReverseId(null)}>Cancelar</button><button type="submit" className="button button--danger" disabled={reverseMutation.isPending}>{reverseMutation.isPending ? 'Estornando...' : 'Confirmar estorno'}</button></div></form>}
       </div>}
     </section>
   </div>;

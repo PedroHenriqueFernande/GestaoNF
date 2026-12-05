@@ -33,4 +33,4 @@ Sem nenhuma permissão, a pessoa vê só **Meu perfil** e **Sair**. Veja também
 - Aparece **Recarregar dados**: outra pessoa alterou este acesso ao mesmo tempo. Recarregue e refaça a alteração.
 - O botão **Novo usuário** está desativado ou a empresa não tem vagas: as 5 vagas adicionais da empresa já estão em uso. Cancele um convite pendente ou remova o acesso de alguém.
 - A pessoa não recebeu o e-mail: veja a situação do envio na lista (por exemplo, "Falha no envio") e use **Reenviar**. O convite vale por 24 horas.
-- Aparece "Selecione uma empresa sua": troque a empresa no seletor do alto da tela por uma da qual você é titular.
+- Aparece "Escolha uma contratação": você administra mais de uma contratação. Selecione uma delas na lista no alto da página para ver seus usuários e convites.

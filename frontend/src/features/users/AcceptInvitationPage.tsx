@@ -36,7 +36,6 @@ export function AcceptInvitationPage() {
     onSuccess: async () => {
       setDone(true);
       window.history.replaceState(null, '', '/aceitar-convite');
-      if (preview?.companies[0]) sessionStorage.setItem('gestaonf.companyId', preview.companies[0].id);
       client.clear();
       await client.invalidateQueries({ queryKey: ['me'] });
     },

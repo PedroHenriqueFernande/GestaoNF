@@ -117,7 +117,7 @@ export function CrmOpportunityModal({ companyId, opportunity, onClose, onChanged
     onCancel={(event) => { event.preventDefault(); requestClose(); }}
     onMouseDown={(event) => { if (event.target === event.currentTarget) requestClose(); }}>
     <section className="drawer crm-opportunity-modal">
-      <header className="drawer__header"><div><p className="eyebrow">NEGOCIAÇÃO COMERCIAL</p><h2 id="crm-detail-title">{current?.lead.name ?? opportunity.lead.name}</h2><p>{current?.title ?? opportunity.title}</p></div><button type="button" className="icon-button" onClick={requestClose} disabled={busy} aria-label="Fechar"><X size={20} /></button></header>
+      <header className="drawer__header"><div><p className="eyebrow">NEGOCIAÇÃO COMERCIAL</p><h2 id="crm-detail-title">{current?.lead.name ?? opportunity.lead.name}</h2><p>{current?.title ?? opportunity.title}</p></div><button type="button" className="icon-button" data-workspace-close onClick={requestClose} disabled={busy} aria-label="Fechar"><X size={20} /></button></header>
       <div className="crm-detail-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={visibleTab === 'DETAIL'} className={visibleTab === 'DETAIL' ? 'is-active' : ''} onClick={() => setTab('DETAIL')}>Dados da negociação</button>
         <button type="button" role="tab" aria-selected={visibleTab === 'HISTORY'} className={visibleTab === 'HISTORY' ? 'is-active' : ''} onClick={() => setTab('HISTORY')}>Histórico</button>
@@ -193,7 +193,7 @@ export function CrmOpportunityModal({ companyId, opportunity, onClose, onChanged
             <button type="button" className="button button--secondary" onClick={() => { setEdit(false); setForm(null); setError(''); }} disabled={save.isPending}>Cancelar</button>
             <button form="crm-edit-form" type="submit" className="button button--primary" disabled={save.isPending}>{save.isPending ? 'Salvando...' : 'Salvar alterações'}</button>
           </>}
-          <button type="button" className="button button--secondary" onClick={requestClose} disabled={busy}>Fechar</button>
+          <button type="button" className="button button--secondary" data-workspace-close onClick={requestClose} disabled={busy}>Fechar</button>
         </div>
       </footer>
     </section>

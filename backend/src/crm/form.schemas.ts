@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { pageFields } from './crm.schemas.js';
+import { scopeQueryFields } from '../auth/company-scope.guard.js';
 
 export const FIELD_KINDS = ['SHORT_TEXT', 'LONG_TEXT', 'EMAIL', 'PHONE', 'NUMBER', 'DATE', 'SELECT', 'MULTI_SELECT'] as const;
 export const SYSTEM_FIELD_IDS = ['name', 'phone', 'email'] as const;
@@ -77,6 +78,7 @@ export const formListSchema = z.strictObject({
   search: z.string().trim().min(1).max(200).optional(),
   status: z.enum(['ACTIVE', 'INACTIVE', 'ALL']).default('ALL'),
 });
+export const formListOverviewSchema = formListSchema.extend(scopeQueryFields);
 export const slugSuggestionSchema = z.strictObject({ source: z.string().trim().min(1).max(200) });
 
 export type CreateForm = z.output<typeof createFormSchema>;

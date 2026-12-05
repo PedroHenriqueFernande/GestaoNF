@@ -3,12 +3,13 @@ import type { FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Bell, CalendarDays, ChevronLeft, ChevronRight, Plus, RefreshCw, Settings2, X } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router';
-import { api, type Meeting, type MeetingFilters, type MeetingSettings, type MeetingStatus, type User } from '../../api/client';
-import { isOverviewForbidden, useCompanyScope, useOverviewFallback } from '../../components/company-scope';
+import { api, ApiError, type Company, type Meeting, type MeetingFilters, type MeetingSettings, type MeetingStatus, type User } from '../../api/client';
+import { CompanyFilter } from '../../components/CompanyFilter';
+import { possibleCreationCompanies, useCompanyFilter, type CompanySelection } from '../../components/company-filter';
 import { countAppliedFilters, FilterButton, FilterPanel, useFilterPanel } from '../../components/FilterPanel';
 import { WorkspaceLayout } from '../../components/WorkspaceLayout';
-import { permissionView, usePermissions } from '../permissions/usePermissions';
-import { creationOptions } from './CompanyField';
+import { companiesWithPermissions, permissionView } from '../permissions/usePermissions';
+
 import { MeetingDialog, type MeetingPreset } from './MeetingDialog';
 import { dateInZone, formatMeetingTime, instantInZone, shiftDate, weekStart } from './meeting-time';
 import './crm.css';
@@ -26,16 +27,18 @@ type AgendaDialog = { kind: 'create'; preset?: MeetingPreset; companyId?: string
 export function AgendaPage({ user }: { user: User }) {
   const client = useQueryClient();
   const [url, setUrl] = useSearchParams();
-  const [companyId, setCompanyId] = useState(() => sessionStorage.getItem('gestaonf.companyId') ?? '');
   const companies = useQuery({ queryKey: ['companies'], queryFn: api.companies });
-  useEffect(() => { if (companies.data && !companies.data.some((item) => item.id === companyId)) setCompanyId(companies.data[0]?.id ?? ''); }, [companies.data, companyId]);
-  useEffect(() => { if (companyId) sessionStorage.setItem('gestaonf.companyId', companyId); }, [companyId]);
-  const access = usePermissions(companyId);
-  const scope = useCompanyScope(user, companies.data, 'crm', 'agenda.access');
-  const multiple = scope.multiple;
+  const eligible = companies.data && companiesWithPermissions(companies.data, ['agenda.access']);
+  const companyFilter = useCompanyFilter(user.id, 'agenda', eligible, 'consolidated');
+  const { scope } = companyFilter;
+  const companyId = scope.kind === 'single' ? scope.companyId : '';
+  const scopeKey = scope.kind === 'none' ? 'none' : scope.key;
+  const multiple = scope.kind === 'all';
+  const [draftCompany, setDraftCompany] = useState<CompanySelection>();
   const companyById = useMemo(() => new Map((companies.data ?? []).map(company => [company.id, company])), [companies.data]);
-  const meetingOptions = multiple ? creationOptions(companies.data, multiple.ids, id => permissionView(companies.data, id).can('agenda.manage')) : null;
-  const canManage = meetingOptions ? meetingOptions.length > 0 : access.can('agenda.manage');
+  const meetingOptions = possibleCreationCompanies(companies.data ?? [], scope, ['agenda.access', 'agenda.manage']);
+  const canManage = meetingOptions.length > 0;
+  const [createChoices, setCreateChoices] = useState<Company[]>([]);
   const [createCompanyId, setCreateCompanyId] = useState('');
   const profile = useQuery({ queryKey: ['company', companyId], queryFn: () => api.company(companyId), enabled: !!companyId });
   const timezone = profile.data?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -48,56 +51,66 @@ export function AgendaPage({ user }: { user: User }) {
   const draggedMeeting = useRef<Meeting | null>(null);
   const [draggedMeetingId, setDraggedMeetingId] = useState<string>();
   const [dropDay, setDropDay] = useState<string>();
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsCompanyId, setSettingsCompanyId] = useState('');
+  const settingsOpen = !!settingsCompanyId;
+  const settingsAccess = permissionView(companies.data, settingsCompanyId);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [message, setMessage] = useState('');
-  const dialogCompanyId = dialog?.companyId ?? (meetingOptions ? meetingOptions.find(company => company.id === createCompanyId)?.id ?? (meetingOptions.length === 1 ? meetingOptions[0].id : '') : companyId);
-  const dialogAccess = permissionView(companies.data, dialogCompanyId);
-  const mayOpenDialog = dialog?.kind === 'open' ? dialogAccess.can('agenda.access') : dialog?.companyId ? dialogAccess.can('agenda.manage') : canManage;
+  const dialogCompanyId = dialog?.companyId ?? createCompanyId;
+  const mayOpenDialog = !!dialog;
   const dialogCompany = useQuery({ queryKey: ['company', dialogCompanyId], queryFn: () => api.company(dialogCompanyId),
     enabled: dialog?.kind === 'create' && mayOpenDialog && !!dialogCompanyId && dialogCompanyId !== companyId });
   const dialogZone = dialog?.kind === 'open' ? timezone : dialogCompanyId === companyId ? profile.data?.timezone : dialogCompany.data?.timezone;
   // A empresa do atalho é a da negociação. O formulário mantém esse vínculo.
   useEffect(() => {
     const contactId = url.get('contactId'), opportunityId = url.get('opportunityId');
-    if (!contactId || !opportunityId || !companyId || !companies.data) return;
-    const target = url.get('companyId') ?? companyId;
-    if (permissionView(companies.data, target).can('agenda.manage')) {
+    if ((!contactId && !opportunityId) || !companies.data) return;
+    const target = url.get('empresa') ?? url.get('companyId') ?? companyId;
+    if (contactId && opportunityId && /^[a-f0-9-]{36}$/i.test(contactId) && /^[a-f0-9-]{36}$/i.test(opportunityId) && permissionView(companies.data, target).can('agenda.access') && permissionView(companies.data, target).can('agenda.manage')) {
       setDialog({ kind: 'create', companyId: target, preset: { contactId, opportunityId, name: url.get('name') ?? '', opportunityTitle: url.get('title') ?? '' } });
     }
+    else setMessage('O destino deste agendamento está indisponível.');
     const next = new URLSearchParams(url);
-    for (const key of ['contactId', 'opportunityId', 'companyId', 'name', 'title']) next.delete(key);
+    for (const key of ['contactId', 'opportunityId', 'companyId', 'empresa', 'name', 'title']) next.delete(key);
     setUrl(next, { replace: true });
   }, [url, setUrl, companies.data, companyId]);
-  useEffect(() => { if (profile.data) setWeek(weekStart(dateInZone(new Date(), profile.data.timezone))); }, [profile.data?.timezone, companyId]);
+
   useEffect(() => { if (!message) return; const id = window.setTimeout(() => setMessage(''), 4500); return () => window.clearTimeout(id); }, [message]);
-  useEffect(() => setPage(0), [multiple?.scopeKey]);
+  const [resolvedScopeKey, setResolvedScopeKey] = useState(scopeKey);
+  if (resolvedScopeKey !== scopeKey) { setResolvedScopeKey(scopeKey); setPage(0); }
   const first = week, last = shiftDate(first, 6);
   const windowFrom = instantInZone(`${first}T00:00`, timezone);
   const windowTo = instantInZone(`${shiftDate(first, 7)}T00:00`, timezone);
   const params: MeetingFilters | null = windowFrom && windowTo ? { from: windowFrom, to: windowTo,
     ...(filters.search ? { search: filters.search } : {}), ...(filters.status ? { status: filters.status } : {}),
     ...(filters.assignedUserId ? { assignedUserId: filters.assignedUserId } : {}) } : null;
-  const canList = !!companyId && access.can('agenda.access');
-  const list = useQuery({ queryKey: multiple ? ['crm', 'overview', 'meetings', multiple.scopeKey, first, filters, page, timezone] : ['meetings', companyId, first, filters, page, timezone],
-    queryFn: () => multiple ? api.crmOverviewMeetings(multiple.param, params!, page * 100, 100) : api.meetings(companyId, params!, page * 100, 100),
-    enabled: (canList || !!multiple) && !!profile.data && !!params });
-  const responsibles = useQuery({ queryKey: multiple ? ['crm', 'overview', 'responsibles', multiple.scopeKey] : ['meeting-responsibles', companyId],
-    queryFn: () => multiple ? api.crmOverviewResponsibles(multiple.param) : api.meetingResponsibles(companyId), enabled: canList || !!multiple });
-  useOverviewFallback(multiple, scope.clear, [list.error, responsibles.error].find(isOverviewForbidden), setMessage);
-  const settings = useQuery({ queryKey: ['meeting-settings', companyId], queryFn: () => api.meetingSettings(companyId), enabled: canList && settingsOpen && !multiple });
-  const notifications = useQuery({ queryKey: ['meeting-notifications', companyId], queryFn: () => api.meetingNotifications(companyId), enabled: canList, refetchInterval: 30_000 });
+  const canList = scope.kind !== 'none';
+  const responsibles = useQuery({ queryKey: ['meeting-responsibles', user.id, scopeKey],
+    queryFn: () => multiple ? api.agendaOverviewResponsibles({ companies: 'all' }) : api.meetingResponsibles(companyId), enabled: canList });
+  const responsibleReady = !filters.assignedUserId || !!responsibles.data?.items.some(item => item.id === filters.assignedUserId);
+  useEffect(() => {
+    if (!responsibles.data || !filters.assignedUserId || responsibleReady) return;
+    setFilters(current => ({ ...current, assignedUserId: '' }));
+    setDraft(current => ({ ...current, assignedUserId: '' }));
+  }, [responsibles.data, filters.assignedUserId, responsibleReady]);
+  const list = useQuery({ queryKey: ['meetings', user.id, scopeKey, first, filters, page, timezone],
+    queryFn: () => multiple ? api.crmOverviewMeetings({ companies: 'all' }, params!, page * 100, 100) : api.meetings(companyId, params!, page * 100, 100),
+    enabled: canList && responsibleReady && (multiple || !!profile.data) && !!params });
+  const scopeError = [list, responsibles].find(query => !query.isFetching && query.error instanceof ApiError && query.error.status === 403)?.error;
+  useEffect(() => { if (scopeError) companyFilter.revokeSelection(scopeError); }, [scopeError, companyFilter.revokeSelection]);
+  const settings = useQuery({ queryKey: ['meeting-settings', settingsCompanyId], queryFn: () => api.meetingSettings(settingsCompanyId), enabled: settingsOpen && settingsAccess.can('agenda.access') });
+  const notifications = useQuery({ queryKey: ['meeting-notifications', companyId], queryFn: () => api.meetingNotifications(companyId), enabled: canList && !multiple, refetchInterval: 30_000 });
   const unread = notifications.data?.items.filter((item) => !item.readAt).length ?? 0;
   const read = useMutation({ mutationFn: (id: string) => api.readMeetingNotification(companyId, id), onSuccess: () => client.invalidateQueries({ queryKey: ['meeting-notifications', companyId] }) });
-  const saveSettings = useMutation({ mutationFn: (input: Parameters<typeof api.updateMeetingSettings>[1]) => api.updateMeetingSettings(companyId, input), onSuccess: () => { client.invalidateQueries({ queryKey: ['meeting-settings', companyId] }); setMessage('Preferências da agenda salvas.'); }, onError: (error) => { setMessage(error instanceof Error ? error.message : 'Não foi possível salvar as preferências.'); settings.refetch(); } });
-  const logout = useMutation({ mutationFn: api.logout, onSuccess: () => { sessionStorage.removeItem('gestaonf.companyId'); client.clear(); window.location.assign('/agenda'); } });
-  function chooseCompany(id: string) { scope.clear(); setCompanyId(id); setPage(0); setDialog(null); setNotificationsOpen(false); setSettingsOpen(false); setMessage(''); }
+  const saveSettings = useMutation({ mutationFn: ({ targetCompanyId, input }: { targetCompanyId: string; input: Parameters<typeof api.updateMeetingSettings>[1] }) => { const target = permissionView(companies.data, targetCompanyId); if (!target.can('agenda.access') || !target.can('agenda.settings')) throw new Error('Acesso indisponível para salvar as preferências.'); return api.updateMeetingSettings(targetCompanyId, input); }, onSuccess: (_result, { targetCompanyId }) => { client.invalidateQueries({ queryKey: ['meeting-settings', targetCompanyId] }); setMessage('Preferências da agenda salvas.'); }, onError: (error) => { setMessage(error instanceof Error ? error.message : 'Não foi possível salvar as preferências.'); settings.refetch(); } });
+  const logout = useMutation({ mutationFn: api.logout, onSuccess: () => { client.clear(); window.location.assign('/agenda'); } });
   function openCreate() {
-    setCreateCompanyId(meetingOptions ? (meetingOptions.length === 1 ? meetingOptions[0].id : '') : companyId);
+    setCreateChoices(meetingOptions);
+    setCreateCompanyId(meetingOptions.length === 1 ? meetingOptions[0].id : '');
     setDialog({ kind: 'create' });
   }
   function canReschedule(item: Meeting) {
-    const inScope = multiple ? multiple.ids.includes(item.companyId) : item.companyId === companyId;
+    const inScope = scope.kind === 'all' ? scope.companyIds.includes(item.companyId) : scope.kind === 'single' && item.companyId === scope.companyId;
     return inScope && item.status === 'SCHEDULED' && permissionView(companies.data, item.companyId).can('agenda.manage');
   }
   function clearMeetingDrag() {
@@ -122,20 +135,21 @@ export function AgendaPage({ user }: { user: User }) {
       onDragEnd={clearMeetingDrag}
       onOpen={() => setDialog({ kind: 'open', meetingId: item.id, companyId: item.companyId })} />;
   }
-  function apply(event: FormEvent) { event.preventDefault(); setFilters({ ...draft, search: draft.search.trim() }); setPage(0); }
+  function apply(event: FormEvent) { event.preventDefault(); if (draftCompany !== undefined) { companyFilter.setSelection(draftCompany); setDraftCompany(undefined); } setFilters({ ...draft, search: draft.search.trim() }); setPage(0); }
   const grouped = Array.from({ length: 7 }, (_, index) => ({ day: shiftDate(first, index), items: (list.data?.items ?? []).filter((item) => dateInZone(item.startsAt, timezone) === shiftDate(first, index)) }));
   const carried = (list.data?.items ?? []).filter((item) => dateInZone(item.startsAt, timezone) < first);
   const currentDay = dateInZone(new Date(), timezone);
   const otherZone = !!multiple && list.data?.items.some(meeting => meeting.timezone !== timezone);
-  return <WorkspaceLayout user={user} companies={companies.data} companyId={companyId} onCompanyChange={chooseCompany} allowMultiple scope={scope} onLogout={() => logout.mutate()} loggingOut={logout.isPending} className="crm-workspace agenda-workspace">
+  return <WorkspaceLayout user={user} companies={companies.data} operationCompanyId={dialog ? dialogCompanyId : settingsCompanyId} supportCompanyId={scope.kind === 'single' ? scope.companyId : undefined} onLogout={() => logout.mutate()} loggingOut={logout.isPending} className="crm-workspace agenda-workspace">
     <main id="workspace-main" className="crm-main agenda-main" tabIndex={-1}>
+      {companyFilter.announcement && <p role="status">{companyFilter.announcement}</p>}
       <h1 className="sr-only">Reuniões</h1>
       <section className="crm-filters agenda-filters agenda-filter-box" aria-labelledby="agenda-filter-heading">
-        <div className="crm-filters__heading"><div className="agenda-filter-box__title"><h2 id="agenda-filter-heading">Agenda</h2><FilterButton control={filterPanel} count={countAppliedFilters(filters)} /></div><div className="agenda-filters__side"><span>Os filtros valem para esta semana</span><div className="crm-toolbar agenda-toolbar"><button type="button" className="crm-refresh" onClick={() => setNotificationsOpen((value) => !value)} aria-label={unread ? `${unread} lembretes não lidos` : 'Abrir lembretes'} aria-expanded={notificationsOpen}><Bell size={17} />{unread > 0 && <span className="agenda-unread">{unread}</span>}</button>{!multiple && <button type="button" className="crm-refresh" onClick={() => setSettingsOpen((value) => !value)} aria-expanded={settingsOpen}><Settings2 size={16} /> Preferências</button>}{canManage && <button type="button" className="button button--primary" onClick={openCreate} disabled={!profile.data}><Plus size={16} /> Agendar reunião</button>}
-      {notificationsOpen && <section className="agenda-notifications" aria-label="Lembretes"><header><h2>Lembretes</h2><button type="button" aria-label="Fechar lembretes" onClick={() => setNotificationsOpen(false)}><X size={17} /></button></header>{notifications.isPending ? <p>Carregando lembretes...</p> : notifications.isError ? <p role="alert">Não foi possível carregar os lembretes.</p> : notifications.data?.items.length ? <div>{notifications.data.items.map((item) => <article key={item.id} className={item.readAt ? '' : 'is-unread'}><button type="button" onClick={() => { if (!item.readAt) read.mutate(item.id); setDialog({ kind: 'open', meetingId: item.meetingId, companyId }); setNotificationsOpen(false); }}><strong>{item.title}</strong><span>{item.body}</span><small>{formatMeetingTime(item.createdAt, timezone, { year: 'numeric' })}</small></button></article>)}</div> : <p>Nenhum lembrete por enquanto.</p>}</section>}
-      {settingsOpen && !multiple && <section className="agenda-settings" aria-label="Preferências da agenda"><header><div><h2>Preferências da agenda</h2><p>Valem para a empresa selecionada.</p></div><button type="button" aria-label="Fechar preferências" onClick={() => setSettingsOpen(false)}><X size={17} /></button></header>{settings.isPending ? <p>Carregando...</p> : settings.isError ? <p role="alert">Não foi possível carregar as preferências.</p> : settings.data && <SettingsForm key={`${companyId}-${settings.data.version}`} current={settings.data} canEdit={access.can('agenda.settings')} busy={saveSettings.isPending} onSubmit={(input) => saveSettings.mutate(input)} />}</section>}</div></div></div>
+        <div className="crm-filters__heading"><div className="agenda-filter-box__title"><h2 id="agenda-filter-heading">Agenda</h2><FilterButton control={filterPanel} count={countAppliedFilters(filters) + (companyFilter.filterSelection === 'ALL' ? 0 : 1)} /></div><div className="agenda-filters__side"><span>Os filtros valem para esta semana</span><div className="crm-toolbar agenda-toolbar"><button type="button" className="crm-refresh" onClick={() => setNotificationsOpen((value) => !value)} aria-label={unread ? `${unread} lembretes não lidos` : 'Abrir lembretes'} aria-expanded={notificationsOpen}><Bell size={17} />{unread > 0 && <span className="agenda-unread">{unread}</span>}</button>{!multiple && <button type="button" className="crm-refresh" onClick={() => setSettingsCompanyId(current => current ? '' : companyId)} aria-expanded={settingsOpen}><Settings2 size={16} /> Preferências</button>}{canManage && <button type="button" className="button button--primary" onClick={openCreate}><Plus size={16} /> Agendar reunião</button>}
+      {notificationsOpen && <section className="agenda-notifications" aria-label="Lembretes"><header><h2>Lembretes</h2><button type="button" aria-label="Fechar lembretes" data-workspace-close onClick={() => setNotificationsOpen(false)}><X size={17} /></button></header>{notifications.isPending ? <p>Carregando lembretes...</p> : notifications.isError ? <p role="alert">Não foi possível carregar os lembretes.</p> : notifications.data?.items.length ? <div>{notifications.data.items.map((item) => <article key={item.id} className={item.readAt ? '' : 'is-unread'}><button type="button" onClick={() => { if (!item.readAt) read.mutate(item.id); setDialog({ kind: 'open', meetingId: item.meetingId, companyId }); setNotificationsOpen(false); }}><strong>{item.title}</strong><span>{item.body}</span><small>{formatMeetingTime(item.createdAt, timezone, { year: 'numeric' })}</small></button></article>)}</div> : <p>Nenhum lembrete por enquanto.</p>}</section>}
+      {settingsOpen && <section className="agenda-settings" aria-label="Preferências da agenda"><header><div><h2>Preferências da agenda</h2><p>Valem para a empresa selecionada.</p></div><button type="button" aria-label="Fechar preferências" data-workspace-close onClick={() => setSettingsCompanyId('')}><X size={17} /></button></header>{settings.isPending ? <p>Carregando...</p> : settings.isError ? <p role="alert">Não foi possível carregar as preferências.</p> : settings.data && <SettingsForm key={`${settingsCompanyId}-${settings.data.version}`} current={settings.data} canEdit={settingsAccess.can('agenda.access') && settingsAccess.can('agenda.settings')} busy={saveSettings.isPending} onSubmit={(input) => saveSettings.mutate({ targetCompanyId: settingsCompanyId, input })} />}</section>}</div></div></div>
         <FilterPanel control={filterPanel}>
-          <form onSubmit={apply}>
+          <form onSubmit={apply}><CompanyFilter className="crm-filter-field" companies={eligible ?? []} value={draftCompany ?? companyFilter.filterSelection} onChange={setDraftCompany} />
           <label className="crm-filter-field agenda-filter-search">
             <span>Lead</span><input value={draft.search} onChange={(event) => setDraft({ ...draft, search: event.target.value })} maxLength={200} placeholder="Buscar por nome ou organização" />
           </label>
@@ -146,7 +160,7 @@ export function AgendaPage({ user }: { user: User }) {
             <span>Responsável</span><select value={draft.assignedUserId} onChange={(event) => setDraft({ ...draft, assignedUserId: event.target.value })}><option value="">Todos</option>{responsibles.data?.items.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
           </label>
           <div className="crm-filters__actions">
-            <button type="button" onClick={() => { setDraft(emptyFilters); setFilters(emptyFilters); setPage(0); }}>Limpar</button>
+            <button type="button" onClick={() => { setDraft(emptyFilters); setFilters(emptyFilters); setPage(0); companyFilter.setSelection('ALL'); setDraftCompany(undefined); }}>Limpar</button>
             <button type="submit" className="button button--primary">Aplicar filtros</button>
           </div>
           </form>
@@ -157,7 +171,7 @@ export function AgendaPage({ user }: { user: User }) {
         <div className="agenda-calendar-navigation"><button type="button" aria-label="Semana anterior" onClick={() => { setWeek(shiftDate(first, -7)); setPage(0); }}><ChevronLeft size={17} /></button><button type="button" onClick={() => { setWeek(weekStart(currentDay)); setPage(0); }}>Hoje</button><button type="button" aria-label="Próxima semana" onClick={() => { setWeek(shiftDate(first, 7)); setPage(0); }}><ChevronRight size={17} /></button></div>
       </header>
       <section className="agenda-calendar" aria-label="Calendário semanal">
-        {list.isPending ? <div className="agenda-state"><RefreshCw size={22} className="is-spinning" /> Carregando reuniões...</div>
+        {companyFilter.revalidationBlocked ? <div role="alert">Não foi possível validar o acesso das empresas. <button type="button" onClick={companyFilter.retryScope}>Tentar novamente</button></div> : list.isPending ? <div className="agenda-state"><RefreshCw size={22} className="is-spinning" /> Carregando reuniões...</div>
           : list.isError ? <div className="agenda-state" role="alert"><AlertCircle size={22} /> Não foi possível carregar a agenda.<button type="button" onClick={() => list.refetch()}>Tentar novamente</button></div> : <>
             {carried.length > 0 && <div className="agenda-carried"><strong>Iniciadas antes desta semana</strong>{carried.map(renderMeeting)}</div>}
             <div className="agenda-days">{grouped.map(({ day, items }, index) => (
@@ -193,8 +207,8 @@ export function AgendaPage({ user }: { user: User }) {
       meetingId={dialog.kind === 'open' ? dialog.meetingId : undefined} preset={dialog.kind === 'create' ? dialog.preset : undefined}
       rescheduleTo={dialog.kind === 'open' ? dialog.rescheduleTo : undefined}
       fixedCompanyName={dialog.kind === 'create' && dialog.preset ? companyById.get(dialogCompanyId)?.tradeName : undefined}
-      companyChoice={dialog.kind === 'create' && !dialog.preset && meetingOptions ? { options: meetingOptions, onChange: setCreateCompanyId } : undefined}
-      onClose={() => setDialog(null)} onSaved={setMessage} />}
+      companyChoice={dialog.kind === 'create' && !dialog.preset ? { options: createChoices, onChange: setCreateCompanyId } : undefined}
+      onClose={() => setDialog(null)} onSaved={(notice) => { setMessage(notice); void client.invalidateQueries({ queryKey: ['meetings'] }); }} />}
     {message && <div className="action-toast" role="status"><div className="action-toast__body"><strong>Agenda</strong><span>{message}</span></div></div>}
   </WorkspaceLayout>;
 }

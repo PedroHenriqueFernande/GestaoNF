@@ -3,16 +3,17 @@ import type { FormEvent } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { AlertCircle, ArrowRight, BriefcaseBusiness, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Columns3, List, Plus, RefreshCw, RotateCcw, Search, UsersRound } from 'lucide-react';
-import { api, type CrmCreateResult, type CrmFilters, type CrmOpportunity, type CrmStatus, type User } from '../../api/client';
-import { isOverviewForbidden, useCompanyScope, useOverviewFallback } from '../../components/company-scope';
+import { api, ApiError, type Company, type CrmCreateResult, type CrmFilters, type CrmOpportunity, type CrmStatus, type User } from '../../api/client';
+import { CompanyFilter } from '../../components/CompanyFilter';
+import { possibleCreationCompanies, useCompanyFilter, type CompanySelection } from '../../components/company-filter';
 import { countAppliedFilters, FilterButton, FilterPanel, useFilterPanel } from '../../components/FilterPanel';
 import { WorkspaceLayout } from '../../components/WorkspaceLayout';
-import { creationOptions } from './CompanyField';
+
 import { CrmKanban, KANBAN_PAGE_SIZE } from './CrmKanban';
 import { CrmLeadModal } from './CrmLeadModal';
 import { CrmOpportunityModal } from './CrmOpportunityModal';
 import { STATUS_REORDER_SHORTCUTS, useCrmStatusOrder } from './useCrmStatusOrder';
-import { crmFormTarget, permissionView } from '../permissions/usePermissions';
+import { crmFormTarget, permissionView, companiesWithPermissions } from '../permissions/usePermissions';
 import { CRM_STATUSES, money, originLabel, shortDateTime, statusLabel } from './crm-utils';
 import './crm.css';
 import './crm-kanban.css';
@@ -31,7 +32,14 @@ export function CrmPage({ user }: { user: User }) {
   const formLink = dismissedLink === location.key ? null : crmFormTarget(params, companies.data);
   const linkKey = formLink ? `${formLink.formId}:${formLink.companyId ?? ''}` : null;
   const [currentLink, setCurrentLink] = useState(linkKey);
-  const [storedCompany, setStoredCompany] = useState(() => sessionStorage.getItem('gestaonf.companyId') ?? '');
+  const eligible = companies.data && companiesWithPermissions(companies.data, ['crm.access']);
+  const companyFilter = useCompanyFilter(user.id, 'crm', eligible, 'consolidated', undefined, formLink?.companyId ? { companyId: formLink.companyId } : undefined);
+  const { scope } = companyFilter;
+  const scopeKey = scope.kind === 'none' ? 'none' : scope.key;
+  const companyId = scope.kind === 'single' ? scope.companyId : '';
+  const multiple = scope.kind === 'all';
+  const [draftCompany, setDraftCompany] = useState<CompanySelection>();
+  const filterSelection: CompanySelection = formLink?.companyId ? { companyId: formLink.companyId } : companyFilter.filterSelection;
   const [draft, setDraft] = useState<CrmFilters>(() => ({ ...emptyFilters(), formId: formLink?.formId }));
   const [applied, setApplied] = useState<CrmFilters>(() => ({ ...emptyFilters(), formId: formLink?.formId }));
   const [page, setPage] = useState(0);
@@ -39,23 +47,16 @@ export function CrmPage({ user }: { user: User }) {
   const [boardPages, setBoardPages] = useState<Partial<Record<CrmStatus, number>>>({});
   const [creating, setCreating] = useState(false);
   const [createCompanyId, setCreateCompanyId] = useState('');
+  const [createChoices, setCreateChoices] = useState<Company[]>([]);
   const [selected, setSelected] = useState<CrmOpportunity | null>(null);
   const [toast, setToast] = useState('');
   const [filterError, setFilterError] = useState('');
   const filterPanel = useFilterPanel();
-  const scope = useCompanyScope(user, companies.data, 'crm', 'crm.access');
-  const multiple = formLink?.companyId ? null : scope.multiple;
-  const baseCompanyId = companies.data?.some(({ id }) => id === storedCompany) ? storedCompany : companies.data?.[0]?.id ?? '';
-  const companyId = formLink?.companyId ?? (
-    multiple && !permissionView(companies.data, baseCompanyId).can('crm.access') ? multiple.ids[0] : baseCompanyId
-  );
-  const access = permissionView(companies.data, companyId);
   const companyById = useMemo(() => new Map((companies.data ?? []).map(company => [company.id, company])), [companies.data]);
-  const leadOptions = multiple ? creationOptions(companies.data, multiple.ids, id => permissionView(companies.data, id).can('crm.create')) : null;
-  const leadCompanyId = leadOptions ? leadOptions.find(company => company.id === createCompanyId)?.id ?? (leadOptions.length === 1 ? leadOptions[0].id : '') : companyId;
-  const canCreate = leadOptions ? leadOptions.length > 0 : access.can('crm.create');
-  const canList = !!multiple || (!!companyId && access.can('crm.access'));
-
+  const leadOptions = possibleCreationCompanies(companies.data ?? [], scope, ['crm.access', 'crm.create']);
+  const leadCompanyId = createCompanyId;
+  const canCreate = leadOptions.length > 0;
+  const canList = scope.kind !== 'none' && (!params.has('formulario') || !!formLink);
   // Sincroniza a URL antes que as consultas renderizem com um filtro da empresa anterior.
   if (linkKey !== currentLink) {
     setCurrentLink(linkKey);
@@ -66,25 +67,30 @@ export function CrmPage({ user }: { user: User }) {
     }
     setPage(0);
     setBoardPages({});
-    setSelected(null);
-    setCreating(false);
     setFilterError('');
   }
 
-  useEffect(() => { setPage(0); setBoardPages({}); }, [multiple?.scopeKey]);
+  const [resolvedScopeKey, setResolvedScopeKey] = useState(scopeKey);
+  if (resolvedScopeKey !== scopeKey) { setResolvedScopeKey(scopeKey); setPage(0); setBoardPages({}); }
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(''), 4500); return () => window.clearTimeout(timer); }, [toast]);
 
-  const list = useQuery({
-    queryKey: multiple ? ['crm', 'overview', 'opportunities', multiple.scopeKey, applied, page] : ['crm-opportunities', companyId, applied, page],
-    queryFn: () => multiple ? api.crmOverviewOpportunities(multiple.param, applied, page, PAGE_SIZE) : api.crmOpportunities(companyId, applied, page, PAGE_SIZE),
+  const formOptions = useQuery({
+    queryKey: ['crm-form-options', user.id, scopeKey],
+    queryFn: () => multiple ? api.crmOverviewFormOptions({ companies: 'all' }) : api.crmFormOptions(companyId),
     enabled: canList,
+  });
+  const formFilterReady = !applied.formId || !!formOptions.data?.items.some(item => item.id === applied.formId);
+  useEffect(() => {
+    if (!formOptions.data || !applied.formId || formFilterReady) return;
+    setApplied(current => ({ ...current, formId: undefined }));
+    setDraft(current => ({ ...current, formId: undefined }));
+  }, [formOptions.data, applied.formId, formFilterReady]);
+  const list = useQuery({
+    queryKey: ['crm-opportunities', user.id, scopeKey, applied, page],
+    queryFn: () => multiple ? api.crmOverviewOpportunities({ companies: 'all' }, applied, page, PAGE_SIZE) : api.crmOpportunities(companyId, applied, page, PAGE_SIZE),
+    enabled: canList && formFilterReady,
     refetchInterval: view === 'board' ? BOARD_REFRESH_MS : false,
     refetchOnWindowFocus: view === 'board',
-  });
-  const formOptions = useQuery({
-    queryKey: multiple ? ['crm', 'overview', 'form-options', multiple.scopeKey] : ['crm-form-options', companyId],
-    queryFn: () => multiple ? api.crmOverviewFormOptions(multiple.param) : api.crmFormOptions(companyId),
-    enabled: canList,
   });
   const countFilters = useMemo(() => {
     const { status: _status, ...rest } = applied;
@@ -95,13 +101,13 @@ export function CrmPage({ user }: { user: User }) {
       const columnPage = view === 'board' ? boardPages[value] ?? 0 : 0;
       const size = view === 'board' ? KANBAN_PAGE_SIZE : 1;
       const filters = { ...countFilters, status: value };
-      const key = multiple ? ['crm', 'overview', 'status-count', multiple.scopeKey] : ['crm-status-count', companyId];
+      const key = ['crm-status-count', user.id, scopeKey];
       return {
         queryKey: [...key, countFilters, value, columnPage, size],
         queryFn: () => multiple
-          ? api.crmOverviewOpportunities(multiple.param, filters, columnPage, size)
+          ? api.crmOverviewOpportunities({ companies: 'all' }, filters, columnPage, size)
           : api.crmOpportunities(companyId, filters, columnPage, size),
-        enabled: canList,
+        enabled: canList && formFilterReady,
         staleTime: 15_000,
         refetchInterval: view === 'board' ? BOARD_REFRESH_MS : false,
         refetchOnWindowFocus: view === 'board',
@@ -112,10 +118,11 @@ export function CrmPage({ user }: { user: User }) {
     const query = statusCounts[index];
     return [value, { data: query.data, isError: query.isError, isPending: query.isPending, retry: () => { void query.refetch(); } }];
   }));
-  useOverviewFallback(multiple, scope.clear, [list.error, formOptions.error, ...statusCounts.map(query => query.error)].find(isOverviewForbidden), setToast);
-  const logout = useMutation({ mutationFn: api.logout, onSuccess: () => { sessionStorage.removeItem('gestaonf.companyId'); queryClient.clear(); window.location.assign('/crm'); } });
+  const scopeError = [list, formOptions, ...statusCounts].find(query => !query.isFetching && query.error instanceof ApiError && query.error.status === 403)?.error;
+  useEffect(() => { if (scopeError) companyFilter.revokeSelection(scopeError); }, [scopeError, companyFilter.revokeSelection]);
+  const logout = useMutation({ mutationFn: api.logout, onSuccess: () => { queryClient.clear(); window.location.assign('/crm'); } });
   const pageCount = list.data ? Math.max(1, Math.ceil(list.data.total / PAGE_SIZE)) : 1;
-  const activeFilterCount = countAppliedFilters(applied, { periodBy: applied.periodBy });
+  const activeFilterCount = countAppliedFilters(applied, { periodBy: applied.periodBy }) + (filterSelection === 'ALL' ? 0 : 1);
   const filtered = activeFilterCount > 0;
   const isRefreshing = list.isFetching || statusCounts.some((query) => query.isFetching);
   const move = useMutation({
@@ -132,7 +139,7 @@ export function CrmPage({ user }: { user: User }) {
   });
 
   function canMove(card: CrmOpportunity) {
-    const inScope = multiple ? multiple.ids.includes(card.companyId) : companyId === card.companyId;
+    const inScope = scope.kind === 'all' ? scope.companyIds.includes(card.companyId) : scope.kind === 'single' && scope.companyId === card.companyId;
     return inScope && !card.archivedAt && permissionView(companies.data, card.companyId).can('crm.edit');
   }
 
@@ -147,16 +154,9 @@ export function CrmPage({ user }: { user: User }) {
     }
   }
 
-  function changeCompany(next: string) {
-    clearFormLink();
-    scope.clear();
-    sessionStorage.setItem('gestaonf.companyId', next);
-    setStoredCompany(next);
-    setDraft(emptyFilters()); setApplied(emptyFilters()); setPage(0); setSelected(null); setCreating(false); setToast('');
-    setBoardPages({});
-  }
   function openCreate() {
-    setCreateCompanyId(leadOptions ? (leadOptions.length === 1 ? leadOptions[0].id : '') : companyId);
+    setCreateChoices(leadOptions);
+    setCreateCompanyId(leadOptions.length === 1 ? leadOptions[0].id : '');
     setCreating(true);
   }
   function changeDraft<K extends keyof CrmFilters>(key: K, value: CrmFilters[K]) {
@@ -166,6 +166,7 @@ export function CrmPage({ user }: { user: User }) {
   function applyFilters(event: FormEvent) {
     event.preventDefault();
     if (draft.from && draft.to && draft.from > draft.to) { setFilterError('A data inicial deve ser anterior à data final.'); return; }
+    if (draftCompany !== undefined) { companyFilter.setSelection(draftCompany); setDraftCompany(undefined); clearFormLink(); }
     if (!draft.formId) clearFormLink();
     setApplied({
       periodBy: draft.periodBy ?? 'ENTRY_RECEIVED',
@@ -186,21 +187,16 @@ export function CrmPage({ user }: { user: User }) {
     next.delete('empresa');
     setParams(next, { replace: true });
   }
-  function clearFilters() { clearFormLink(); setDraft(emptyFilters()); setApplied(emptyFilters()); setPage(0); setBoardPages({}); setFilterError(''); }
-  const pickerScope = {
-    ...scope, multiple,
-    selectAll: () => { if (formLink) clearFilters(); scope.selectAll(); },
-    selectMany: (ids: string[]) => { if (formLink) clearFilters(); scope.selectMany(ids); },
-  };
+  function clearFilters() { companyFilter.setSelection('ALL'); setDraftCompany(undefined); clearFormLink(); setDraft(emptyFilters()); setApplied(emptyFilters()); setPage(0); setBoardPages({}); setFilterError(''); }
   function chooseStatus(status: CrmStatus | undefined) {
     const next = applied.status === status ? undefined : status;
     setDraft((current) => ({ ...current, status: next }));
     setApplied((current) => ({ ...current, status: next }));
     setPage(0);
   }
-  function refreshLists(target: string) {
-    return Promise.all([queryClient.invalidateQueries({ queryKey: ['crm-opportunities', target] }),
-      queryClient.invalidateQueries({ queryKey: ['crm-status-count', target] }), queryClient.invalidateQueries({ queryKey: ['crm', 'overview'] })]);
+  function refreshLists(_target: string) {
+    return Promise.all([queryClient.invalidateQueries({ queryKey: ['crm-opportunities'] }),
+      queryClient.invalidateQueries({ queryKey: ['crm-status-count'] }), queryClient.invalidateQueries({ queryKey: ['crm', 'overview'] })]);
   }
   async function created(result: CrmCreateResult) {
     setCreating(false);
@@ -216,9 +212,11 @@ export function CrmPage({ user }: { user: User }) {
     if (selected) void refreshLists(selected.companyId);
   }
 
-  return <WorkspaceLayout user={user} companies={companies.data} companyId={companyId} onCompanyChange={changeCompany} allowMultiple scope={pickerScope} onLogout={() => logout.mutate()} loggingOut={logout.isPending} className="crm-workspace">
+  return <WorkspaceLayout user={user} companies={companies.data} operationCompanyId={creating ? leadCompanyId : selected?.companyId} supportCompanyId={scope.kind === 'single' ? scope.companyId : undefined} onLogout={() => logout.mutate()} loggingOut={logout.isPending} className="crm-workspace">
     <main id="workspace-main" className="crm-main" tabIndex={-1}>
       <h1 className="sr-only">Leads</h1>
+      {companyFilter.announcement && <p role="status">{companyFilter.announcement}</p>}
+      {!canList && <p role="alert">O acesso ou o formulário deste link está indisponível.</p>}
 
       <section className="crm-cadence" aria-labelledby="crm-cadence-title">
         <div className="crm-cadence__intro"><span>VISÃO DO FUNIL</span><h2 id="crm-cadence-title"><button type="button" onClick={() => chooseStatus(undefined)} aria-label="Ritmo comercial: mostrar todos os status">Ritmo comercial</button></h2><p>Selecione uma etapa para examinar os cards.</p><div><strong>{list.data?.summary.total ?? '-'}</strong><span>negociações no filtro atual</span></div></div>
@@ -249,7 +247,6 @@ export function CrmPage({ user }: { user: User }) {
             <FilterButton control={filterPanel} count={activeFilterCount} />
           </div>
           <div className="crm-ledger__side">
-            <div className="crm-ledger__total"><span>Total dos preços sugeridos</span><strong>{list.data ? money(list.data.summary.servicePriceTotal) : '-'}</strong></div>
             <div className="crm-toolbar">
               <div className="crm-view-switch" role="group" aria-label="Visualização de negociações">
                 <button type="button" onClick={() => setView('board')} aria-pressed={view === 'board'}><Columns3 size={16} aria-hidden="true" /> Quadro</button>
@@ -264,6 +261,7 @@ export function CrmPage({ user }: { user: User }) {
         <FilterPanel control={filterPanel}>
           <div className="crm-filters crm-filters--panel">
             <form onSubmit={applyFilters}>
+              <CompanyFilter className="crm-filter-field" companies={eligible ?? []} value={draftCompany ?? filterSelection} onChange={setDraftCompany} />
               <label className="crm-filter-field crm-filter-field--search"><span>Lead, empresa, telefone ou e-mail</span><span className="crm-input-icon"><Search size={15} /><input value={draft.search ?? ''} onChange={(event) => changeDraft('search', event.target.value)} placeholder="Buscar no banco de leads" maxLength={100} /></span></label>
               <label className="crm-filter-field"><span>Situação comercial</span><span className="crm-native-select"><select value={draft.status ?? ''} onChange={(event) => changeDraft('status', (event.target.value || undefined) as CrmStatus | undefined)}><option value="">Todas</option>{CRM_STATUSES.map((status) => <option key={status.value} value={status.value}>{status.label}</option>)}</select><ChevronDown size={15} /></span></label>
               <label className="crm-filter-field"><span>Campanha</span><input value={draft.utmCampaign ?? ''} onChange={(event) => changeDraft('utmCampaign', event.target.value)} placeholder="Ex.: campanha_outubro" maxLength={200} /></label>
@@ -283,11 +281,11 @@ export function CrmPage({ user }: { user: User }) {
             </form>
           </div>
         </FilterPanel>
-        {view === 'board' ? <>
+        {companyFilter.revalidationBlocked ? <div role="alert">Não foi possível validar o acesso das empresas. <button type="button" onClick={companyFilter.retryScope}>Tentar novamente</button></div> : view === 'board' ? <>
           {move.isError && <p className="crm-kanban__error" role="alert">
             {move.error instanceof Error ? move.error.message : 'Não foi possível mover a negociação.'}
           </p>}
-          <CrmKanban key={JSON.stringify([multiple?.scopeKey ?? companyId, applied])}
+          <CrmKanban key={JSON.stringify([scopeKey, applied])}
             columns={columnsByStatus} statusOrder={statusOrder}
             pages={boardPages} statusFilter={applied.status} pendingId={move.isPending ? move.variables?.card.id : undefined}
             canMove={canMove} companyName={(id) => multiple ? companyById.get(id)?.tradeName : undefined}
@@ -300,9 +298,8 @@ export function CrmPage({ user }: { user: User }) {
         </>}
       </section>
     </main>
-    {creating && canCreate && <CrmLeadModal key={leadCompanyId} companyId={leadCompanyId} companyChoice={leadOptions ? { options: leadOptions, onChange: setCreateCompanyId } : undefined} onClose={() => setCreating(false)} onCreated={created} />}
-    {selected && (multiple ? multiple.ids.includes(selected.companyId) : selected.companyId === companyId)
-      && permissionView(companies.data, selected.companyId).can('crm.access') && <CrmOpportunityModal companyId={selected.companyId} opportunity={selected} onClose={() => setSelected(null)} onChanged={changed} />}
+    {creating && <CrmLeadModal key={leadCompanyId} companyId={leadCompanyId} companyChoice={{ options: createChoices, onChange: setCreateCompanyId }} onClose={() => setCreating(false)} onCreated={created} />}
+    {selected && <CrmOpportunityModal companyId={selected.companyId} opportunity={selected} onClose={() => setSelected(null)} onChanged={changed} />}
     {toast && <div className="action-toast" role="status"><div className="action-toast__body"><strong>CRM</strong><span>{toast}</span></div></div>}
   </WorkspaceLayout>;
 }

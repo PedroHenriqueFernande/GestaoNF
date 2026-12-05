@@ -1,17 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, MouseEvent, ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router';
 import { Bot, ChevronDown, ChevronLeft, ChevronRight, Menu, Plus, X } from 'lucide-react';
-import { canOpenScreen, type ScreenGroup, type ScreenViewer } from '@gestaonf/permissions';
+import { canOpenScreen, type ScreenGroup, type ScreenId, type ScreenViewer } from '@gestaonf/permissions';
 import type { Company, User } from '../api/client';
-import { CompanyPicker } from './CompanyPicker';
-import type { CompanyScope } from './company-scope';
 import { UserAvatar } from './UserAvatar';
 import { UserMenu } from './UserMenu';
 import { useDropdown } from './useDropdown';
 import { companyRoleLabel } from '../utils/format';
 import { landingPath, menuEntries, QUICK_ACTIONS, screenForPath, type NavGroup, type NavLeaf } from '../features/permissions/screens';
-import { permissionView } from '../features/permissions/usePermissions';
+import { anyCompanyCanOpen, permissionView, quickActionCompanies, WorkspaceAccessRevoked } from '../features/permissions/usePermissions';
+import { RegistrationDialog } from './RegistrationDialog';
 import { SupportWidget } from '../features/support/SupportWidget';
 import './dropdown.css';
 import './workspace-sidebar.css';
@@ -25,14 +24,13 @@ function readCollapsed() {
   try { return window.localStorage.getItem(COLLAPSED_KEY) === '1'; } catch { return false; }
 }
 
-export function WorkspaceLayout({ user, companies, companyId, onCompanyChange, allowMultiple, scope, onLogout, loggingOut, onboarding = false, className = '', children }: {
+export function WorkspaceLayout({ user, companies, operationCompanyId, supportCompanyId, onLogout, loggingOut, onboarding = false, className = '', children }: {
   user: User;
   companies?: Company[];
-  companyId: string;
-  onCompanyChange: (id: string) => void;
-  /** Habilita a seleção combinada do módulo no seletor de empresas. */
-  allowMultiple?: boolean;
-  scope?: CompanyScope;
+  /** Empresa do formulário, modal ou comando aberto na tela: se o acesso a ela for revogado, a tela é bloqueada. */
+  operationCompanyId?: string;
+  /** Empresa da conversa do suporte quando a tela está em escopo de uma única empresa. Sem ela, o suporte pergunta antes de conversar. */
+  supportCompanyId?: string;
   onLogout: () => void;
   loggingOut: boolean;
   onboarding?: boolean;
@@ -46,29 +44,31 @@ export function WorkspaceLayout({ user, companies, companyId, onCompanyChange, a
   const sidebarRef = useRef<HTMLElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
   const quick = useDropdown();
-  const company = companies?.find((item) => item.id === companyId);
-  const access = permissionView(companies, companyId);
+  const [shortcutChoice, setShortcutChoice] = useState<(typeof QUICK_ACTIONS)[number] | null>(null);
+  // O papel mostrado vem da empresa do contexto da tela; sem contexto, da única empresa do usuário (várias empresas ficam com o rótulo genérico).
+  const company = companies?.find((item) => item.id === (supportCompanyId ?? operationCompanyId)) ?? (companies?.length === 1 ? companies[0] : undefined);
   const section = screenForPath(location.pathname);
   const navigate = useNavigate();
-  /** Troca pelo seletor: se a tela atual não abre na empresa escolhida, grava a escolha e navega no mesmo evento, sem entregar a troca à página. Assim nenhuma consulta da tela que sai usa o X-Company-Id sem acesso (Spec 7.4). */
-  function changeCompany(id: string) {
-    const target = permissionView(companies, id).viewer;
-    if (!onboarding && section && !canOpenScreen(target, section)) {
-      if (!confirmLeave()) return;
-      sessionStorage.setItem('gestaonf.companyId', id);
-      scope?.clear();
-      navigate(landingPath(target), { replace: true });
-      return;
-    }
-    onCompanyChange(id);
-  }
   /** Onboarding (sem empresa): só Empresa, para cadastrar a primeira. */
   const onboardingViewer: ScreenViewer = { accountOwner: false, permissions: new Set(['company.access']) };
-  const entries = menuEntries(onboarding ? onboardingViewer : access.viewer);
-  const quickActions = onboarding ? [] : QUICK_ACTIONS.filter((action) => access.can(action.requires));
-  const canSell = !onboarding && access.can('sales.create');
-  const showNero = onboarding || canOpenScreen(access.viewer, 'nero');
+  const canOpen = (screen: ScreenId) => onboarding ? canOpenScreen(onboardingViewer, screen) : anyCompanyCanOpen(companies ?? [], screen);
+  const entries = menuEntries(canOpen);
+  const canAct = (screen: ScreenId, permission: (typeof QUICK_ACTIONS)[number]['requires']) => quickActionCompanies(companies ?? [], screen, permission).length > 0;
+  const quickActions = onboarding ? [] : QUICK_ACTIONS.filter(action => canAct(action.screen, action.requires));
+  const canSell = !onboarding && canAct('sales', 'sales.create');
+  const showNero = onboarding || canOpen('nero');
   const isCollapsed = collapsed && !mobile;
+  const contextRevoked = !onboarding && !!companies && !!operationCompanyId && !!section
+    && !canOpenScreen(permissionView(companies, operationCompanyId).viewer, section);
+  const shortcutPath = (action: (typeof QUICK_ACTIONS)[number], target: string) => `${action.path}&origem=atalho&empresa=${encodeURIComponent(target)}`;
+  function openShortcut(event: MouseEvent, action: (typeof QUICK_ACTIONS)[number]) {
+    const targets = quickActionCompanies(companies ?? [], action.screen, action.requires);
+    if (targets.length !== 1) { event.preventDefault(); closeNavigation(); setShortcutChoice(action); }
+  }
+  function actionPath(action: (typeof QUICK_ACTIONS)[number]) {
+    const targets = quickActionCompanies(companies ?? [], action.screen, action.requires);
+    return targets.length === 1 ? shortcutPath(action, targets[0].id) : action.path;
+  }
 
   const activeGroup = entries.find((entry): entry is NavGroup => 'group' in entry && entry.items.some((item) => item.id === section))?.group;
   const [openGroups, setOpenGroups] = useState<ScreenGroup[]>(() => onboarding ? ['records'] : activeGroup ? [activeGroup] : []);
@@ -141,8 +141,8 @@ export function WorkspaceLayout({ user, companies, companyId, onCompanyChange, a
     return <Link key={item.id} to={item.path} state={{ workspaceNav: true }} className={`${base}${active ? ' is-active' : ''}`} aria-current={active ? 'page' : undefined} aria-label={item.label} title={isCollapsed ? item.label : undefined} onClick={closeNavigation}>{content}</Link>;
   }
 
-  // Rede para revogação ou refetch de ['companies'] (Spec 8.3). A troca pelo seletor já navega no evento (changeCompany). Só com a empresa resolvida, para não redirecionar no primeiro render da página.
-  if (!onboarding && company && section && !canOpenScreen(access.viewer, section)) return <Navigate to={landingPath(access.viewer)} replace />;
+  // Rede para revogação ou refetch de ['companies'] (Spec 8.3). Só com a empresa resolvida, para não redirecionar no primeiro render da página.
+  if (!onboarding && companies && section && !canOpen(section)) return <Navigate to={landingPath(canOpen)} replace />;
 
   return <div className={`app-shell client-workspace workspace-layout${mobileOpen ? ' workspace-layout--menu-open' : ''}${isCollapsed ? ' workspace-layout--collapsed' : ''} ${className}`}>
     <a className="workspace-skip-link" href="#workspace-main">Ir para o conteúdo</a>
@@ -170,14 +170,14 @@ export function WorkspaceLayout({ user, companies, companyId, onCompanyChange, a
           <div className={`workspace-cta__group${onboarding ? ' is-disabled' : ''}`}>
             {onboarding
               ? <button type="button" className="workspace-cta__main" disabled title="Cadastre uma empresa para liberar esta opção"><Plus size={19} strokeWidth={2.4} aria-hidden="true" /><span className="workspace-cta__label">Nova venda</span></button>
-              : canSell && <Link to="/portal-de-servicos?novo=1" className="workspace-cta__main" title={isCollapsed ? 'Nova venda' : undefined} aria-label="Nova venda" onClick={closeNavigation}><Plus size={19} strokeWidth={2.4} aria-hidden="true" /><span className="workspace-cta__label">Nova venda</span></Link>}
+              : canSell && <Link to={actionPath(QUICK_ACTIONS[0])} className="workspace-cta__main" title={isCollapsed ? 'Nova venda' : undefined} aria-label="Nova venda" onClick={event => { openShortcut(event, QUICK_ACTIONS[0]); closeNavigation(); }}><Plus size={19} strokeWidth={2.4} aria-hidden="true" /><span className="workspace-cta__label">Nova venda</span></Link>}
             {(onboarding || (canSell && quickActions.length > 0)) && <span className="workspace-cta__divider" aria-hidden="true" />}
             {(onboarding || quickActions.length > 0) && <button ref={quick.triggerRef} type="button" className="workspace-cta__more" aria-label="Mais ações rápidas" aria-expanded={quick.open} aria-controls="workspace-quick-actions" disabled={onboarding} onClick={quick.toggle} onKeyDown={quick.onTriggerKeyDown}>
               <ChevronDown size={19} strokeWidth={2.4} aria-hidden="true" />
             </button>}
           </div>
           {quickActions.length > 0 && <div id="workspace-quick-actions" ref={quick.panelRef} className={`dropdown-panel workspace-cta__menu${quick.open ? ' is-open' : ''}`} inert={!quick.open}>
-            {quickActions.map(({ label, path, icon: Icon }, index) => <Link key={path} to={path} className="dropdown-item" style={{ '--stagger': `${index * 35}ms` } as CSSProperties} onClick={closeNavigation}><Icon size={17} aria-hidden="true" />{label}</Link>)}
+            {quickActions.map((action, index) => { const Icon = action.icon; return <Link key={action.path} to={actionPath(action)} className="dropdown-item" style={{ '--stagger': `${index * 35}ms` } as CSSProperties} onClick={event => { openShortcut(event, action); closeNavigation(); }}><Icon size={17} aria-hidden="true" />{action.label}</Link>; })}
           </div>}
         </div>}
 
@@ -220,13 +220,24 @@ export function WorkspaceLayout({ user, companies, companyId, onCompanyChange, a
         <button ref={menuRef} type="button" className="workspace-header__menu" onClick={() => setMobileOpen((value) => !value)} aria-label="Abrir menu de navegação" aria-controls="workspace-sidebar" aria-expanded={mobileOpen}>
           <Menu size={21} aria-hidden="true" />
         </button>
-        <CompanyPicker companies={companies} companyId={companyId} onCompanyChange={changeCompany} allowMultiple={allowMultiple} scope={scope} />
         <div className="workspace-header__end">
           <UserMenu user={user} roleLabel={onboarding ? 'Cadastro pendente' : companyRoleLabel(company?.roleLabel)} profileActive={section === 'profile'} onLogout={onLogout} loggingOut={loggingOut} />
         </div>
       </header>
-      {children}
-      {!onboarding && companyId && <SupportWidget key={user.id} userId={user.id} companyId={companyId} />}
+      {contextRevoked && <div className="notice notice--error" role="alert">O acesso a esta empresa foi alterado. Os dados preenchidos foram preservados. Feche esta operação para continuar.</div>}
+      <WorkspaceAccessRevoked.Provider value={contextRevoked}>
+        <div style={{ display: 'contents' }}
+          onClickCapture={event => { if (contextRevoked && !(event.target instanceof Element && event.target.closest('[data-workspace-close]'))) { event.preventDefault(); event.stopPropagation(); } }}
+          onChangeCapture={event => { if (contextRevoked) { event.preventDefault(); event.stopPropagation(); } }}
+          onBlurCapture={event => { if (contextRevoked) event.stopPropagation(); }}
+          onKeyDownCapture={event => { if (contextRevoked && event.key !== 'Escape' && event.key !== 'Tab' && !(event.target instanceof Element && event.target.closest('[data-workspace-close]'))) { event.preventDefault(); event.stopPropagation(); } }}
+          onSubmitCapture={event => { if (contextRevoked) { event.preventDefault(); event.stopPropagation(); } }}>{children}</div>
+      </WorkspaceAccessRevoked.Provider>
+      {/* A ajuda fica acessível em qualquer escopo; a empresa da conversa só é informada quando o contexto da tela a identifica. */}
+      {!onboarding && <SupportWidget key={user.id} userId={user.id} companyId={supportCompanyId} />}
     </div>
+    {shortcutChoice && <RegistrationDialog eyebrow="AÇÃO RÁPIDA" title="Escolha a empresa" description="Selecione o destino deste cadastro." panelClassName="shortcut-company-choice" initialFocus="button[data-company-choice]" onClose={() => setShortcutChoice(null)}>
+      {() => <>{quickActionCompanies(companies ?? [], shortcutChoice.screen, shortcutChoice.requires).map(target => <button key={target.id} data-company-choice type="button" className="button button--secondary" onClick={() => { navigate(shortcutPath(shortcutChoice, target.id)); setShortcutChoice(null); }}>{target.tradeName}</button>)}</>}
+    </RegistrationDialog>}
   </div>;
 }

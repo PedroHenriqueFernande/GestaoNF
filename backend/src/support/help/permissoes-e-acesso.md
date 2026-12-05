@@ -15,7 +15,7 @@ Um novo convite começa com a seleção de permissões vazia. O responsável pel
 ## Várias empresas
 Nas empresas de uma mesma conta, suas permissões são as mesmas. Se você também trabalha para outra conta, com outro titular, lá as permissões são definidas por ele e podem ser diferentes.
 
-Ao trocar de empresa no seletor do alto, o menu e os botões se ajustam à empresa escolhida. Se a tela aberta não estiver liberada na nova empresa, o sistema leva você para a primeira área que esteja.
+Não há um seletor de empresa no alto da tela. Cada tela tem o próprio filtro **Empresa**, onde você escolhe uma empresa ou, nas listas que permitem, **Todas as empresas**. O menu e os botões seguem as permissões de cada empresa, e uma tela só mostra dados das empresas em que você pode abri-la. Se o seu acesso mudar enquanto você trabalha, a tela se ajusta e leva você para a primeira área liberada, quando a atual deixar de estar.
 
 ## Vendas e rascunhos
 **Criar vendas** permite montar, alterar e confirmar rascunhos e descartar os próprios rascunhos. Descartar o rascunho de outra pessoa exige **Excluir venda**. Para editar uma venda confirmada, use **Editar** no menu **⋯**, com a permissão **Editar venda**. A tela informa quando a situação da NFS-e bloqueia a edição.

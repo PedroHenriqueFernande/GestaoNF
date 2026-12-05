@@ -257,7 +257,7 @@ export function UserAccessModal({ target, accountId, viewer, rows, onClose, onSa
           <h2 id="users-modal-title">{title}</h2>
           <p id="users-modal-description">{description}</p>
         </div>
-        <button type="button" className="icon-button" onClick={requestClose} disabled={save.isPending} aria-label="Fechar"><X size={20} /></button>
+        <button type="button" className="icon-button" data-workspace-close onClick={requestClose} disabled={save.isPending} aria-label="Fechar"><X size={20} /></button>
       </header>
       <form onSubmit={submit} noValidate>
         <div className="drawer__body users-modal__body">
@@ -296,7 +296,7 @@ export function UserAccessModal({ target, accountId, viewer, rows, onClose, onSa
           </div>}
         </div>
         <footer className="drawer__footer users-modal__footer">
-          <button className="button button--secondary" type="button" disabled={save.isPending} onClick={requestClose}>{editingOwnProfile || accessEditable ? 'Cancelar' : 'Fechar'}</button>
+          <button className="button button--secondary" type="button" disabled={save.isPending} data-workspace-close onClick={requestClose}>{editingOwnProfile || accessEditable ? 'Cancelar' : 'Fechar'}</button>
           <div className="users-modal__permission-action">
             <button ref={permissionsButton} className="button button--secondary" type="button" aria-describedby="permissions-summary" disabled={!accessEditable || save.isPending} onClick={() => setPermissionsOpen(true)}>Permissões de usuário</button>
             <span id="permissions-summary">{selectionSummary(draft.permissions)}</span>

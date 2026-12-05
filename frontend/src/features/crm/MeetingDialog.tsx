@@ -263,7 +263,7 @@ export function MeetingDialog({ companyId, timezone, userId, meetingId, preset, 
         </div>
         {tab === 'DETAIL' && !statusAction && error && <div className="drawer__save-feedback" role="alert">{error}</div>}
         <footer className="drawer__footer">
-          <button type="button" className="button button--secondary" onClick={requestClose} disabled={busy}>{meetingId ? 'Fechar' : 'Cancelar'}</button>
+          <button type="button" className="button button--secondary" data-workspace-close onClick={requestClose} disabled={busy}>{meetingId ? 'Fechar' : 'Cancelar'}</button>
           {tab === 'DETAIL' && canEdit && (
             <button type="submit" className="button button--primary" disabled={busy}>
               {save.isPending ? 'Salvando...' : rescheduleTo ? 'Confirmar reagendamento' : meetingId ? 'Salvar alterações' : 'Agendar reunião'}

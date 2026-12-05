@@ -103,23 +103,27 @@ export class FormsService {
 
   async list(ctx: CrmContext, input: FormListInput) {
     const { companyId } = await this.policy.access(ctx);
+    return this.listForCompanies([companyId], input);
+  }
+
+  async listForCompanies(companyIds: readonly string[], input: FormListInput) {
     const db = this.database.db;
     const stats = db.select({
-      formId: crmLeadEntries.formId, entryCount: count().as('entry_count'), lastEntryAt: max(crmLeadEntries.receivedAt).as('last_entry_at'),
-    }).from(crmLeadEntries).where(and(eq(crmLeadEntries.companyId, companyId), isNotNull(crmLeadEntries.formId)))
-      .groupBy(crmLeadEntries.formId).as('form_stats');
+      companyId: crmLeadEntries.companyId, formId: crmLeadEntries.formId, entryCount: count().as('entry_count'), lastEntryAt: max(crmLeadEntries.receivedAt).as('last_entry_at'),
+    }).from(crmLeadEntries).where(and(inArray(crmLeadEntries.companyId, [...companyIds]), isNotNull(crmLeadEntries.formId)))
+      .groupBy(crmLeadEntries.companyId, crmLeadEntries.formId).as('form_stats');
     const search = input.search ? escapeLike(input.search) : undefined;
     const filter = and(
-      eq(crmForms.companyId, companyId), isNull(crmForms.deletedAt),
+      inArray(crmForms.companyId, [...companyIds]), isNull(crmForms.deletedAt),
       input.status === 'ALL' ? undefined : eq(crmForms.status, input.status),
       search ? or(ilike(crmForms.name, search), ilike(crmForms.slug, search)) : undefined,
     );
     const [items, [total]] = await Promise.all([
       db.select({
-        id: crmForms.id, name: crmForms.name, slug: crmForms.slug, status: crmForms.status,
+        id: crmForms.id, companyId: crmForms.companyId, name: crmForms.name, slug: crmForms.slug, status: crmForms.status,
         entryCount: sql<number>`coalesce(${stats.entryCount}, 0)::int`, lastEntryAt: stats.lastEntryAt,
         updatedAt: crmForms.updatedAt, version: crmForms.version,
-      }).from(crmForms).leftJoin(stats, eq(stats.formId, crmForms.id)).where(filter)
+      }).from(crmForms).leftJoin(stats, and(eq(stats.companyId, crmForms.companyId), eq(stats.formId, crmForms.id))).where(filter)
         .orderBy(desc(crmForms.updatedAt), desc(crmForms.id)).limit(input.limit).offset(input.offset),
       db.select({ value: count() }).from(crmForms).where(filter),
     ]);

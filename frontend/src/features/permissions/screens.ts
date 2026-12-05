@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import { BriefcaseBusiness, Bot, Building2, Calculator, CalendarDays, ChartColumn, ClipboardList, FileInput, FileText, FolderOpen, Hash, Landmark, ReceiptText, UserCog, UserRound, UserRoundPlus, UsersRound, Wallet } from 'lucide-react';
-import { SCREENS, SCREEN_IDS, canOpenScreen, type PermissionKey, type ScreenGroup, type ScreenId, type ScreenViewer } from '@gestaonf/permissions';
+import { SCREENS, SCREEN_IDS, type PermissionKey, type ScreenGroup, type ScreenId } from '@gestaonf/permissions';
 
 export const NO_ACCESS_PATH = '/sem-acesso';
 
@@ -14,21 +14,21 @@ export const SCREEN_GROUPS: Record<ScreenGroup, { label: string; icon: LucideIco
 };
 /** Ações rápidas (Spec 8.4). */
 export const QUICK_ACTIONS = [
-  { label: 'Nova venda de serviço', path: '/portal-de-servicos?novo=1', icon: ReceiptText, requires: 'sales.create' },
-  { label: 'Nova proposta', path: '/propostas?novo=1', icon: FileText, requires: 'proposals.manage' },
-  { label: 'Novo cliente', path: '/Clientes?novo=1', icon: UserRoundPlus, requires: 'customers.create' },
-] as const satisfies readonly { label: string; path: string; icon: LucideIcon; requires: PermissionKey }[];
+  { label: 'Nova venda de serviço', path: '/portal-de-servicos?novo=1', icon: ReceiptText, screen: 'sales', requires: 'sales.create' },
+  { label: 'Nova proposta', path: '/propostas?novo=1', icon: FileText, screen: 'proposals', requires: 'proposals.manage' },
+  { label: 'Novo cliente', path: '/Clientes?novo=1', icon: UserRoundPlus, screen: 'customers', requires: 'customers.create' },
+] as const satisfies readonly { label: string; path: string; icon: LucideIcon; screen: ScreenId; requires: PermissionKey }[];
 
 export type NavLeaf = { id: ScreenId; label: string; path: string; icon: LucideIcon };
 export type NavGroup = { group: ScreenGroup; label: string; icon: LucideIcon; items: NavLeaf[] };
 export const navLeaf = (id: ScreenId): NavLeaf => ({ id, label: SCREENS[id].label, path: SCREENS[id].path, icon: SCREEN_ICONS[id] });
 
 /** Menu lateral na ordem da tabela, só com telas permitidas; grupos vazios não existem. */
-export function menuEntries(viewer: ScreenViewer): (NavLeaf | NavGroup)[] {
+export function menuEntries(canOpen: (screen: ScreenId) => boolean): (NavLeaf | NavGroup)[] {
   const entries: (NavLeaf | NavGroup)[] = [];
   for (const id of SCREEN_IDS) {
     const screen = SCREENS[id];
-    if (!screen.menu || !canOpenScreen(viewer, id)) continue;
+    if (!screen.menu || !canOpen(id)) continue;
     if (!screen.group) { entries.push(navLeaf(id)); continue; }
     const group = entries.find((entry): entry is NavGroup => 'group' in entry && entry.group === screen.group);
     if (group) group.items.push(navLeaf(id)); else entries.push({ group: screen.group, ...SCREEN_GROUPS[screen.group], items: [navLeaf(id)] });
@@ -37,8 +37,8 @@ export function menuEntries(viewer: ScreenViewer): (NavLeaf | NavGroup)[] {
 }
 
 /** Destino de quem não pode abrir a tela pedida: a primeira permitida, ou /sem-acesso (Spec 8.4 e 8.6). */
-export function landingPath(viewer: ScreenViewer): string {
-  const id = SCREEN_IDS.find((screen) => screen !== 'profile' && canOpenScreen(viewer, screen));
+export function landingPath(canOpen: (screen: ScreenId) => boolean): string {
+  const id = SCREEN_IDS.find((screen) => screen !== 'profile' && canOpen(screen));
   return id ? SCREENS[id].path : NO_ACCESS_PATH;
 }
 

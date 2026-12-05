@@ -10,7 +10,7 @@ O **Nero** é o secretário do GestãoNF no WhatsApp. Para ele atender você, é
 Você encontra a tela no menu da esquerda, no bloco **Nero** ("Seu secretário no WhatsApp"), logo abaixo dos módulos. A página se chama "Seu secretário no WhatsApp".
 
 ## Passo a passo
-1. Confira, no seletor do alto da tela, se a empresa certa está selecionada. O vínculo vale somente para ela.
+1. Confira o nome da empresa mostrado no cartão de conexão. Se você tem mais de uma empresa, escolha primeiro a empresa na lista da página do Nero. O vínculo vale somente para ela.
 2. No menu da esquerda, clique em **Nero**.
 3. Em **Conexão com o Nero**, clique em **Gerar QR Code**. Se você já tem números vinculados em outras empresas, escolha um deles e clique em **Vincular este número também**, ou clique em **Vincular outro número** para usar um número diferente.
 4. No passo 01, leia o QR Code com o WhatsApp do número que deseja vincular e envie a mensagem que já vem preenchida. Se o QR Code não funcionar, use **Abrir no WhatsApp**.

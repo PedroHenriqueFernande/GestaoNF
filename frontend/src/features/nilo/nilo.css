@@ -4,3 +4,4 @@
 .nilo-pairing__copy>.nilo-step{display:grid}
 
 .nilo-undelivered{margin-top:18px;border:1px solid #f0d9a8;background:#fffaf0;border-radius:6px;padding:14px 16px}.nilo-undelivered header{display:flex;align-items:center;gap:8px;color:#9a6a06}.nilo-undelivered h3{font-size:13px;margin:0;color:#7a5405}.nilo-undelivered>p{margin:6px 0 10px;color:#7d6a45;font-size:11.5px}.nilo-undelivered ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}.nilo-undelivered li{background:#fff;border:1px solid #f1e3c4;border-radius:5px;padding:9px 11px}.nilo-undelivered time{font-size:10.5px;color:#8b7a57}.nilo-undelivered li p{margin:4px 0 0;font-size:12px;color:#33424b;white-space:pre-wrap;overflow-wrap:anywhere}
+.nilo-companies{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0 0;padding:0;list-style:none}.nilo-companies a{text-decoration:none}

@@ -281,13 +281,6 @@ dl.finance-detail__date-fields dt { color: var(--finance-ink); font-size: 10px; 
 dl.finance-detail__date-fields dd { margin: 0; color: var(--finance-ink); font-size: 12px; }
 
 .finance-ledger__tools { flex-wrap: wrap; }
-.finance-ledger-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 0 20px 16px; }
-.finance-ledger-totals__card { min-width: 0; padding: 10px 12px; border: 1px solid var(--finance-line); border-radius: 6px; }
-.finance-ledger-totals__card > div { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 9px; }
-.finance-ledger-totals__card > div > span:last-child { color: var(--finance-muted); font-size: 11px; }
-.finance-ledger-totals__card dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
-.finance-ledger-totals__card dt { color: var(--finance-muted); font-size: 10px; }
-.finance-ledger-totals__card dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; font-weight: 700; overflow-wrap: anywhere; }
 .finance-ledger__warning { padding: 0 20px; }
 .finance-type { display: inline-block; width: fit-content; padding: 3px 7px; border-radius: 4px; font-size: 11px; font-weight: 700; white-space: nowrap; }
 .finance-type--revenue { color: #14663b; background: #e6f5ea; }
@@ -298,7 +291,8 @@ dl.finance-detail__date-fields dd { margin: 0; color: var(--finance-ink); font-s
 .finance-ledger-toast > button { pointer-events: auto; }
 .finance-ledger-toast > .button { min-height: 30px; }
 @media (max-width: 720px) {
-  .finance-ledger-totals { grid-template-columns: 1fr; padding-inline: 12px; }
   .finance-mobile-payment > span { flex-wrap: wrap; }
   .finance-mobile-payment.is-context { opacity: 1; background: var(--finance-soft); }
 }
+
+.finance-field--company{flex:1 1 190px;min-width:150px}

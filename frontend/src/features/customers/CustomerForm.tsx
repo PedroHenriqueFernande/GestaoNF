@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { WorkspaceAccessRevoked } from '../permissions/usePermissions';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Globe2, Save, X } from 'lucide-react';
 import { Controller, useForm } from 'react-hook-form';
 import type { ReactNode } from 'react';
 import { z } from 'zod';
-import { ApiError, type Customer, type CustomerInput } from '../../api/client';
+import { ApiError, type Company, type Customer, type CustomerInput } from '../../api/client';
 import { formatPhone, formatPostalCode, formatTaxId } from '../../utils/format';
+import { CompanyFilter } from '../../components/CompanyFilter';
 import { CountryOptions } from '../../components/CountryOptions';
 import { StateOptions } from '../../components/StateOptions';
 import { lookupBrazilianAddress } from '../../utils/cep';
@@ -87,16 +89,21 @@ function Field({ label, error, hint, children }: { label: string; error?: string
   return <label className="field"><span>{label}</span>{children}{hint && <small className="field-hint">{hint}</small>}{error && <small className="field-error">{error}</small>}</label>;
 }
 
-export function CustomerForm({ customer, onClose, onSave, saving, saveError }: {
+export function CustomerForm({ customer, companyChoice, onClose, onSave, saving, saveError }: {
   customer?: Customer;
+  companyChoice?: { companies: readonly Company[]; value: string; visible: boolean; onChange: (id: string) => void };
   onClose: () => void;
-  onSave: (input: CustomerInput) => Promise<void>;
+  onSave: (input: CustomerInput, companyId?: string) => Promise<void>;
   saving: boolean;
   saveError: unknown;
 }) {
+  const accessRevoked = useContext(WorkspaceAccessRevoked);
   const nameRef = useRef<HTMLInputElement | null>(null);
   const postalLookupVersion = useRef(0);
   const [postalFeedback, setPostalFeedback] = useState('');
+  const [companyError, setCompanyError] = useState('');
+  const validCompany = !companyChoice || companyChoice.companies.some(company => company.id === companyChoice.value);
+  const companyUnavailable = companyChoice && !!companyChoice.value && !validCompany;
   const form = useForm<Values>({ resolver: zodResolver(customerSchema), defaultValues: defaults(customer) });
   const country = form.watch('countryCode');
   const foreignAddress = country !== 'BR';
@@ -142,8 +149,13 @@ export function CustomerForm({ customer, onClose, onSave, saving, saveError }: {
   }
 
   async function submit(values: Values) {
+    if (accessRevoked) return;
+    const destination = companyChoice?.value;
+    if (companyChoice && (!destination || !companyChoice.companies.some(company => company.id === destination))) {
+      setCompanyError('Escolha uma empresa autorizada para o cadastro.'); return;
+    }
     const initialSupplier = customer ? (customer.isSupplier ?? false) : undefined;
-    try { await onSave(payload(await resolvePostalCode(values), initialSupplier)); }
+    try { await onSave(payload(await resolvePostalCode(values), initialSupplier), destination); }
     catch (error) {
       if (error instanceof ApiError) {
         for (const issue of error.issues) {
@@ -170,11 +182,19 @@ export function CustomerForm({ customer, onClose, onSave, saving, saveError }: {
     }
   }
 
+  const countryControl = <Field label="País do endereço" error={errors.countryCode?.message} hint="Ao mudar o país, os dados postais do endereço anterior serão limpos."><span className="customer-form__country-control"><Globe2 size={17} aria-hidden="true" /><select value={country} onChange={event => changeCountry(event.target.value)} aria-invalid={!!errors.countryCode}><CountryOptions value={country} /></select></span></Field>;
+
   return <div className="drawer-backdrop">
     <aside className="drawer" role="dialog" aria-modal="true" aria-labelledby="customer-form-title">
-      <div className="drawer__header">
+      <div className="drawer__header customer-form__header">
         <div><p className="eyebrow">CADASTRO DE CLIENTES</p><h2 id="customer-form-title">{customer ? 'Editar cliente' : 'Novo cliente'}</h2><p>Dados de identificação, contato e endereço.</p></div>
-        <button type="button" className="icon-button" onClick={onClose} aria-label="Fechar formulário"><X size={20} /></button>
+        <div className="customer-form__header-actions">
+          <label className="customer-form__supplier-switch">
+            <input form="customer-form" type="checkbox" role="switch" disabled={saving} {...form.register('isSupplier')} />
+            <span>Fornecedor</span>
+          </label>
+          <button data-workspace-close type="button" className="icon-button" onClick={onClose} aria-label="Fechar formulário"><X size={20} /></button>
+        </div>
       </div>
       <form id="customer-form" onSubmit={form.handleSubmit(submit)} noValidate>
         <div className="drawer__body customer-form__body">
@@ -184,11 +204,6 @@ export function CustomerForm({ customer, onClose, onSave, saving, saveError }: {
             <Field label="E-mail" error={errors.email?.message}><input type="email" placeholder="cliente@email.com" aria-invalid={!!errors.email} {...form.register('email')} /></Field>
             <Field label="Telefone / WhatsApp" error={errors.phone?.message}><Controller name="phone" control={form.control} render={({ field }) => <input value={field.value} onChange={(event) => field.onChange(formatPhone(event.target.value))} onBlur={field.onBlur} placeholder="(00) 00000-0000" inputMode="tel" aria-invalid={!!errors.phone} />} /></Field>
           </div>
-
-          <label className="customer-form__supplier-switch">
-            <input type="checkbox" role="switch" disabled={saving} {...form.register('isSupplier')} />
-            <span>Fornecedor</span>
-          </label>
 
           <div className="customer-form__address">
             <div className="form-grid form-grid--address">
@@ -201,7 +216,10 @@ export function CustomerForm({ customer, onClose, onSave, saving, saveError }: {
             {foreignAddress ? <Field label="Estado, província ou região" error={errors.foreignStateProvince?.message}><input maxLength={60} placeholder="Ex.: Ontário" {...form.register('foreignStateProvince')} /></Field> : <>
               <Field label="UF" error={errors.stateCode?.message}><Controller name="stateCode" control={form.control} render={({ field }) => <select {...field} aria-label="UF" onChange={(event) => { postalLookupVersion.current += 1; field.onChange(event); form.setValue('cityIbgeCode', '', { shouldDirty: true }); }} aria-invalid={!!errors.stateCode}><StateOptions value={field.value} /></select>} /></Field>
             </>}
-            <Field label="País do endereço" error={errors.countryCode?.message} hint="Ao mudar o país, os dados postais do endereço anterior serão limpos."><span className="customer-form__country-control"><Globe2 size={17} aria-hidden="true" /><select value={country} onChange={event => changeCountry(event.target.value)} aria-invalid={!!errors.countryCode}><CountryOptions value={country} /></select></span></Field>
+            {companyChoice?.visible ? <div className="customer-form__country-destination">{countryControl}
+              <CompanyFilter className="field" mode="creation" label="Empresa" companies={companyChoice.companies} value={validCompany ? companyChoice.value : ''} disabled={saving || form.formState.isSubmitting} onChange={id => { setCompanyError(''); companyChoice.onChange(id); }} />
+              {companyError && <small className="field-error" role="alert">{companyError}</small>}
+            </div> : countryControl}
             </div>
           </div>
 
@@ -214,8 +232,10 @@ export function CustomerForm({ customer, onClose, onSave, saving, saveError }: {
 
           <Field label="Observações" error={errors.notes?.message}><textarea rows={4} placeholder="Informações úteis para o atendimento..." {...form.register('notes')} /></Field>
         </div>
+        {companyUnavailable && <p className="inline-error" role="alert">A empresa selecionada está indisponível para este cadastro. Selecione outro destino ou feche a operação. Os dados preenchidos foram preservados.</p>}
         {saveFeedback && <div className="drawer__save-feedback" role="alert">{saveFeedback}</div>}
-        <div className="drawer__footer"><button type="button" className="button button--secondary" onClick={onClose}>Cancelar</button><button type="submit" className="button button--primary" disabled={saving}><Save size={17} />{saving ? 'Salvando...' : customer ? 'Salvar alterações' : 'Cadastrar cliente'}</button></div>
+        {accessRevoked && <p className="inline-error" role="alert">O acesso a esta empresa foi alterado. Os dados preenchidos foram preservados. Feche esta operação para continuar.</p>}
+        <div className="drawer__footer"><button type="button" className="button button--secondary" data-workspace-close onClick={onClose}>Cancelar</button><button type="submit" className="button button--primary" disabled={saving || accessRevoked || !validCompany}><Save size={17} />{saving ? 'Salvando...' : customer ? 'Salvar alterações' : 'Cadastrar cliente'}</button></div>
       </form>
     </aside>
   </div>;

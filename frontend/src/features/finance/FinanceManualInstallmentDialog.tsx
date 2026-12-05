@@ -37,9 +37,12 @@ export function FinanceManualInstallmentDialog({ companyId, installmentId, initi
   const focusAfterAction = useRef(false);
 
   const command = useFinanceCommand<Intent, ManualMovementResult>(
-    (input, key) => input.kind === 'settle'
-      ? api.settleManualInstallment(companyId, installmentId, input.effectiveOn, key)
-      : api.reverseManualSettlement(companyId, installmentId, input.movementId, input.reason, key),
+    (input, key) => {
+      if (input.kind === 'settle' ? !canSettle : !canReverse) throw new ApiError(403, 'O acesso à operação desta empresa foi alterado.');
+      return input.kind === 'settle'
+        ? api.settleManualInstallment(companyId, installmentId, input.effectiveOn, key)
+        : api.reverseManualSettlement(companyId, installmentId, input.movementId, input.reason, key);
+    },
     (_result, input) => {
       setAction(undefined);
       setEffective(undefined);
@@ -161,7 +164,7 @@ export function FinanceManualInstallmentDialog({ companyId, installmentId, initi
         {!!error && <p ref={feedback} role="alert" tabIndex={-1} className="finance-manual__error">{error}</p>}
       </div>
       <footer className="drawer__footer">
-        <button ref={close} type="button" className="button button--secondary" disabled={locked}
+        <button ref={close} data-workspace-close type="button" className="button button--secondary" disabled={locked}
           onClick={action ? () => openAction() : requestClose}>{action ? 'Cancelar' : 'Fechar ficha'}</button>
         {(showSettle || showReverse || command.uncertain) && <button ref={retry} type="submit"
           className={showReverse ? 'button button--danger' : 'button button--primary'}

@@ -75,7 +75,7 @@ export function NfseDocumentActions({ companyId, saleId, document, state, nfse, 
       </>}
       <label>Justificativa{panel === 'substitute' && substituteCode !== '99' ? ' (opcional)' : ''}<textarea value={text} maxLength={MAX} rows={3} onChange={event => setText(event.target.value)} disabled={busy} aria-describedby={`nfse-count-${document.id}`} /></label>
       <small id={`nfse-count-${document.id}`} className={textValid ? '' : 'is-invalid'}>{length}/{MAX} caracteres{!textValid ? ` · mínimo de ${MIN}` : ''}</small>
-      <div><button type="button" className="button button--secondary" onClick={close} disabled={busy}>Voltar</button>
+      <div><button type="button" className="button button--secondary" data-workspace-close onClick={close} disabled={busy}>Voltar</button>
         <button type="submit" className={`button ${panel === 'cancel' ? 'button--danger' : 'button--primary'}`} disabled={!textValid || busy}>{busy ? <LoaderCircle size={14} className="is-spinning" /> : panel === 'cancel' ? <Ban size={14} /> : <Replace size={14} />} {panel === 'cancel' ? 'Confirmar cancelamento' : 'Abrir substituição'}</button></div>
     </form>}
   </div>;

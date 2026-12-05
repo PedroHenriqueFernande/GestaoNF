@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, type CanActivate, type ExecutionContext } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable, Logger, type CanActivate, type ExecutionContext } from '@nestjs/common';
 import { z } from 'zod';
 import { parseInput } from '../common/validate.js';
 import { DatabaseService } from '../database/database.module.js';
@@ -15,7 +15,8 @@ const companyIdsSchema = z.string().transform(value => value.toLowerCase().split
 export const companyScopeSchema = z.union([z.strictObject({ companies: z.literal('all') }), z.strictObject({ companyIds: companyIdsSchema })]);
 /** Campos de escopo aceitos pelos schemas estritos. A autorização ocorre no guard. */
 export const scopeQueryFields = { companies: z.string().optional(), companyIds: z.string().optional() };
-const scopeArea = (entry: string) => entry.includes('/crm/overview/') ? 'crm' : 'sales';
+const scopeArea = (entry: string): string =>
+  /\/(crm|sales|finance|reports|customers|services)\/overview(?:\/|$)/.exec(entry)?.[1] ?? 'company';
 
 /**
  * Resolve e autoriza no servidor, a cada requisição, as empresas de uma leitura consolidada.
@@ -54,11 +55,7 @@ export class CompanyScopeGuard implements CanActivate {
       if (area === 'crm') logDenied(allowed.length);
       assertPolicy(denied.actor, policy, entry);
     }
-    if (allowed.length > MAX_SCOPE_COMPANIES) {
-      this.logger.warn({ event: `${area}_overview_scope_too_large`, userId: request.userId, authorized: allowed.length });
-      throw new BadRequestException(`Selecione até ${MAX_SCOPE_COMPANIES} empresas`);
-    }
-    request.companyActors = allowed.map(m => m.actor);
+    request.companyActors = allowed.map(m => m.actor).sort((a, b) => a.companyId.localeCompare(b.companyId));
     request.companyIds = request.companyActors.map(actor => actor.companyId);
     return true;
   }

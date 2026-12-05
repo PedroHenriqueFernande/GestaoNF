@@ -1,4 +1,4 @@
-import type { FinanceLedgerFilters, FinanceLedgerList, FinanceLedgerSummary, ManualEntryInput, ManualEntryResult, ManualInstallment, ManualMovementResult } from './finance-manual.types';
+import type { FinanceLedgerFilters, FinanceLedgerList, FinanceLedgerSummary, FinanceLedgerOverviewList, FinanceLedgerOverviewSummary, ManualEntryInput, ManualEntryResult, ManualInstallment, ManualMovementResult } from './finance-manual.types';
 import type { PermissionKey, RoleLabel } from '@gestaonf/permissions';
 import type { NfseCancelInput, NfseCancellation, NfseEmission, NfsePreview, NfsePreviewInput, NfseSaleState, NfseSubstitutionInput } from './nfse.types';
 const API_URL = (import.meta.env.VITE_API_URL ?? `${window.location.protocol}//${window.location.hostname}:4030`).replace(/\/$/, '');
@@ -250,7 +250,7 @@ export type CrmForm = {
   fields: FormFieldDef[]; thankYouMessage: string | null; privacyPolicyUrl: string | null; status: CrmFormStatus;
   version: number; createdAt: string; updatedAt: string; deletedAt: string | null;
 };
-export type CrmFormListItem = Pick<CrmForm, 'id' | 'name' | 'slug' | 'status' | 'updatedAt' | 'version'> & {
+export type CrmFormListItem = Pick<CrmForm, 'id' | 'companyId' | 'name' | 'slug' | 'status' | 'updatedAt' | 'version'> & {
   entryCount: number; lastEntryAt: string | null;
 };
 export type CrmFormInput = Pick<CrmForm, 'name' | 'publicTitle' | 'description' | 'fields' | 'thankYouMessage' | 'privacyPolicyUrl'> & { slug?: string };
@@ -387,8 +387,8 @@ export const publicApi = {
     }),
 };
 
-async function requestBlob(path: string, companyId: string): Promise<Blob> {
-  const execute = () => fetch(`${API_URL}${path}`, { credentials: 'include', headers: { 'X-Company-Id': companyId } });
+async function requestBlob(path: string, companyId?: string): Promise<Blob> {
+  const execute = () => fetch(`${API_URL}${path}`, { credentials: 'include', headers: companyId ? { 'X-Company-Id': companyId } : {} });
   let response: Response;
   try {
     response = await execute();
@@ -418,6 +418,14 @@ export type ReportResult = { summary: Record<string, number | string | null>; it
 function reportQuery(filters: ReportFilters) {
   return new URLSearchParams(Object.entries(filters).filter(([,value]) => value !== undefined && value !== '').map(([key,value]) => [key,String(value)]));
 }
+/** Consulta consolidada: `timezone` é nulo quando as empresas do resultado têm fusos diferentes e `rowTimezone` acompanha cada instante. */
+export type ReportOverviewResult = Omit<ReportResult, 'items' | 'timezone'> & {
+  items: Array<Record<string, unknown> & { id: string; rowTimezone?: string }>; timezone: string | null; companyIds: string[]; scopeVersion: string;
+};
+export type ReportOptionField = 'customerId' | 'serviceId' | 'assignedUserId';
+export type ReportOptionItem = { id: string; name: string; companyName?: string };
+const reportOverviewQuery = (scope: CompanyScopeParam, filters: ReportFilters, scopeVersion?: string) =>
+  new URLSearchParams({ ...scope, ...Object.fromEntries(reportQuery(filters)), ...(scopeVersion ? { scopeVersion } : {}) });
 
 export type SupportActionStatus = 'PENDING' | 'CONFIRMED' | 'CANCELED' | 'EXPIRED' | 'FAILED';
 export type SupportActionBlock = { type: 'action'; actionId: string; kind: 'CREATE_CUSTOMER' | 'CREATE_SERVICE'; status: SupportActionStatus;
@@ -467,6 +475,14 @@ export const api = {
   reportOptions: (companyId: string, field: 'customerId' | 'serviceId' | 'assignedUserId', search = '') => request<{ items: Array<{ id: string; name: string }> }>(`/reports/options?${new URLSearchParams({ field, search, limit: '100' })}`, {}, { companyId }),
   reportCsv: (companyId: string, type: 'customers' | 'service-catalog', filters: ReportFilters) => requestBlob(`/reports/${type}.csv?${reportQuery(filters)}`, companyId),
   reportPdf: (companyId: string, type: ReportType, filters: ReportFilters) => requestBlob(`/reports/${type}/pdf?${reportQuery(filters)}`, companyId),
+  reportOverview: (scope: CompanyScopeParam, type: ReportType, filters: ReportFilters) =>
+    request<ReportOverviewResult>(`/reports/overview/${type}?${reportOverviewQuery(scope, filters)}`),
+  reportOverviewOptions: (scope: CompanyScopeParam, type: ReportType, field: ReportOptionField, search = '') =>
+    request<{ items: ReportOptionItem[]; companyIds: string[] }>(`/reports/overview/${type}/options?${new URLSearchParams({ ...scope, field, search, limit: '100' })}`),
+  reportOverviewCsv: (scope: CompanyScopeParam, type: 'customers' | 'service-catalog', filters: ReportFilters, scopeVersion: string) =>
+    requestBlob(`/reports/overview/${type}/csv?${reportOverviewQuery(scope, filters, scopeVersion)}`),
+  reportOverviewPdf: (scope: CompanyScopeParam, type: ReportType, filters: ReportFilters, scopeVersion: string) =>
+    requestBlob(`/reports/overview/${type}/pdf?${reportOverviewQuery(scope, filters, scopeVersion)}`),
   supportConversation: (companyId: string) => request<SupportConversation>('/support/conversation', {}, { companyId }),
   supportSend: (companyId: string, text: string) => request<{ messages: SupportMessage[] }>('/support/conversation/messages', { method: 'POST', body: json({ text }) }, { companyId }),
   supportReset: (companyId: string) => request<void>('/support/conversation/reset', { method: 'POST' }, { companyId }),
@@ -474,6 +490,9 @@ export const api = {
   supportCancel: (companyId: string, id: string) => request<{ block: SupportActionBlock }>(`/support/actions/${id}/cancel`, { method: 'POST' }, { companyId }),
   supportHelpList: (companyId: string) => request<SupportHelpTopic[]>('/support/help', {}, { companyId }),
   supportHelp: (companyId: string, id: string) => request<SupportHelpArticle>(`/support/help/${encodeURIComponent(id)}`, {}, { companyId }),
+  /** Ajuda estática sem empresa: só catálogo e artigos, nunca conversa nem ação. */
+  supportGeneralHelpList: () => request<SupportHelpTopic[]>('/support/general-help'),
+  supportGeneralHelp: (id: string) => request<SupportHelpArticle>(`/support/general-help/${encodeURIComponent(id)}`),
   supportDownload: (companyId: string, url: string) => requestBlob(url, companyId),
   fileCapabilities: (companyId: string) => request<UploadCapabilities>('/files/capabilities', {}, { companyId }),
   beginFileUpload: (companyId: string, input: { fileName: string; mimeType: StoredFile['mimeType']; sizeBytes: number }, key: string) => request<UploadSession>('/files/uploads', { method: 'POST', headers: { 'Idempotency-Key': key }, body: json(input) }, { companyId }),
@@ -521,6 +540,8 @@ export const api = {
     return request<CustomerList>(`/customers?${query}`, { signal }, { companyId });
   },
   customer: (companyId: string, id: string) => request<Customer>(`/customers/${id}`, {}, { companyId }),
+  customersOverview: (scope: CompanyScopeParam, params: { search: string; status: 'ACTIVE' | 'INACTIVE' | 'ALL'; page: number; limit: number }) =>
+    request<CustomerList & Consolidated>(`/customers/overview?${overviewQuery(scope, params, ['page', 'limit'], params.page * params.limit, params.limit)}`),
   createCustomer: (companyId: string, input: CustomerInput) => request<Customer>('/customers', { method: 'POST', body: json(input) }, { companyId }),
   updateCustomer: (companyId: string, id: string, input: Partial<CustomerInput> | { status: 'ACTIVE' }) => request<Customer>(`/customers/${id}`, { method: 'PATCH', body: json(input) }, { companyId }),
   inactivateCustomer: (companyId: string, id: string) => request<void>(`/customers/${id}`, { method: 'DELETE' }, { companyId }),
@@ -530,6 +551,8 @@ export const api = {
     return request<ServiceList>(`/services?${query}`, {}, { companyId });
   },
   createService: (companyId: string, input: ServiceInput) => request<Service>('/services', { method: 'POST', body: json(input) }, { companyId }),
+  servicesOverview: (scope: CompanyScopeParam, params: { search: string; status: 'ACTIVE' | 'INACTIVE'; page: number; limit: number }) =>
+    request<ServiceList & Consolidated>(`/services/overview?${overviewQuery(scope, params, ['page', 'limit'], params.page * params.limit, params.limit)}`),
   updateService: (companyId: string, id: string, input: Partial<ServiceInput> | { status: 'ACTIVE' }) => request<Service>(`/services/${id}`, { method: 'PATCH', body: json(input) }, { companyId }),
   inactivateService: (companyId: string, id: string) => request<void>(`/services/${id}`, { method: 'DELETE' }, { companyId }),
   municipalTaxCodes: (companyId: string, serviceId: string) => request<MunicipalTaxCode[]>(`/services/${serviceId}/municipal-tax-codes`, {}, { companyId }),
@@ -575,6 +598,17 @@ export const api = {
     for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value);
     return request<FinanceLedgerSummary>(`/finance/ledger/summary?${query}`, {}, { companyId });
   },
+  financeLedgerOverview: (scope: CompanyScopeParam, filters: FinanceLedgerFilters, cursor: string | null, limit = 20) => {
+    const query = new URLSearchParams({ ...scope, limit: String(limit) });
+    for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value);
+    if (cursor) query.set('cursor', cursor);
+    return request<FinanceLedgerOverviewList>(`/finance/overview/ledger?${query}`);
+  },
+  financeLedgerOverviewSummary: (scope: CompanyScopeParam, filters: FinanceLedgerFilters) => {
+    const query = new URLSearchParams(scope);
+    for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value);
+    return request<FinanceLedgerOverviewSummary>(`/finance/overview/ledger/summary?${query}`);
+  },
   createManualEntry: (companyId: string, input: ManualEntryInput, key: string) =>
     request<ManualEntryResult>('/finance/manual-entries', { method: 'POST', headers: { 'Idempotency-Key': key }, body: json(input) }, { companyId }),
   manualInstallment: (companyId: string, installmentId: string) =>
@@ -602,6 +636,8 @@ export const api = {
     if (params.search) query.set('search', params.search);
     return request<{ items: CrmFormListItem[]; total: number; limit: number; offset: number }>(`/crm/forms?${query}`, {}, { companyId });
   },
+  managedFormsOverview: (scope: CompanyScopeParam, params: { search?: string; status: CrmFormStatus | 'ALL'; page: number; limit: number }) =>
+    request<{ items: CrmFormListItem[]; total: number; limit: number; offset: number } & Consolidated>(`/crm/overview/managed-forms?${overviewQuery(scope, params, ['page', 'limit'], params.page * params.limit, params.limit)}`),
   crmForm: (companyId: string, id: string) => request<CrmForm>(`/crm/forms/${encodeURIComponent(id)}`, {}, { companyId }),
   crmFormSlugSuggestion: (companyId: string, source: string, signal?: AbortSignal) =>
     request<FormSlugSuggestion>(`/crm/forms/slug-suggestion?source=${encodeURIComponent(source)}`, { signal }, { companyId }),
@@ -663,6 +699,8 @@ export const api = {
     request<MeetingList & Consolidated>(`/crm/overview/meetings?${overviewQuery(scope, filters, ['contactId', 'opportunityId'], offset, limit)}`),
   crmOverviewResponsibles: (scope: CompanyScopeParam) =>
     request<{ items: { id: string; name: string }[] } & Consolidated>(`/crm/overview/responsibles?${new URLSearchParams(scope)}`),
+  agendaOverviewResponsibles: (scope: CompanyScopeParam) =>
+    request<{ items: { id: string; name: string }[] } & Consolidated>(`/crm/overview/meetings/responsibles?${new URLSearchParams(scope)}`),
   meeting: (companyId: string, id: string) => request<MeetingDetail>(`/crm/meetings/${id}`, {}, { companyId }),
   meetingResponsibles: (companyId: string) => request<{ items: { id: string; name: string }[] }>('/crm/meetings/responsibles', {}, { companyId }),
   meetingConflicts: (companyId: string, input: { assignedUserId: string; startsAt: string; endsAt: string; excludeMeetingId?: string }) => request<{ hasConflict: boolean; items: MeetingConflict[] }>('/crm/meetings/conflicts', { method: 'POST', body: json(input) }, { companyId }),

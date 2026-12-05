@@ -114,9 +114,9 @@ export function ProposalEditor({ companyId, source, onClose, onSaved }: { compan
   const refresh = async (includeHistory = false) => {
     const updates = [
       detail.refetch(),
-      queryClient.invalidateQueries({ queryKey: ['proposals', companyId] }),
-      queryClient.invalidateQueries({ queryKey: ['crm-opportunities', companyId] }),
-      queryClient.invalidateQueries({ queryKey: ['crm-status-count', companyId] }),
+      queryClient.invalidateQueries({ queryKey: ['proposals'] }),
+      queryClient.invalidateQueries({ queryKey: ['crm-opportunities'] }),
+      queryClient.invalidateQueries({ queryKey: ['crm-status-count'] }),
       queryClient.invalidateQueries({ queryKey: ['crm', 'overview'] }),
     ];
     if (includeHistory && current) {
@@ -293,13 +293,13 @@ export function ProposalEditor({ companyId, source, onClose, onSaved }: { compan
           </div>}
           <div>
             {editing && panel !== 'HISTORY' ? <>
-              <button type="button" className="button button--secondary" onClick={() => {
+              <button data-workspace-close type="button" className="button button--secondary" onClick={() => {
                 if (!id) requestClose();
                 else { setDraft(fromDetail(current!)); setEditing(false); setError(''); }
               }} disabled={busy}>Cancelar</button>
               <button type="submit" className="button button--primary" disabled={busy}>{save.isPending ? (id ? 'Salvando...' : 'Criando...') : id ? 'Salvar rascunho' : <><FileCheck2 size={15} /> Criar proposta</>}</button>
             </> : <>
-              <button type="button" className="button button--secondary" onClick={requestClose} disabled={busy}>Fechar</button>
+              <button type="button" className="button button--secondary" data-workspace-close onClick={requestClose} disabled={busy}>Fechar</button>
               {current?.status === 'DRAFT' && canManage && <>
                 <button type="button" className="button button--secondary" onClick={() => { setDraft(fromDetail(current)); setEditing(true); setPanel('NONE'); setError(''); }} disabled={busy}>Editar</button>
                 <button type="button" className="button button--primary" onClick={() => action('send')} disabled={busy}><FileCheck2 size={15} /> Criar proposta</button>

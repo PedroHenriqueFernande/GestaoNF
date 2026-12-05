@@ -82,12 +82,12 @@ export function SeriesEditDialog({ companyId, seriesId, onClose, onSaved }: {
         {validation || (save.error instanceof Error ? save.error.message : 'Não foi possível salvar a série.')}
       </p>}
       <footer>
-        <button type="button" className="button button--secondary" disabled={save.isPending} onClick={onClose}>Cancelar</button>
+        <button type="button" className="button button--secondary" disabled={save.isPending} data-workspace-close onClick={onClose}>Cancelar</button>
         <button type="submit" className="button button--primary"
           disabled={save.isPending || detail.isFetching || (!changedSeriesNumber && !changedNextNumber)}>
           {save.isPending ? 'Salvando...' : 'Salvar alterações'}
         </button>
       </footer>
-    </form> : <footer><button type="button" className="button button--secondary" onClick={onClose}>Fechar</button></footer>}
+    </form> : <footer><button type="button" className="button button--secondary" data-workspace-close onClick={onClose}>Fechar</button></footer>}
   </dialog>;
 }

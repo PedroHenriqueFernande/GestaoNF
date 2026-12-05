@@ -5,7 +5,7 @@ import { useDropdown } from '../../components/useDropdown';
 import { saleFinancePath, type SaleActions } from './sale-permissions';
 
 /** Menu ⋯ da venda (D15, APG Menu Button). Não renderiza nada sem ações permitidas. */
-export function SaleActionsMenu({ orderCode, companyId, actions, onEdit, onDelete, onDiscard, className = '' }: {
+export function SaleActionsMenu({ orderCode, actions, onEdit, onDelete, onDiscard, className = '' }: {
   orderCode: string; companyId: string; actions: SaleActions; onEdit: () => void;
   onDelete: (trigger: HTMLButtonElement | null) => void; onDiscard: (trigger: HTMLButtonElement | null) => void; className?: string;
 }) {
@@ -62,8 +62,7 @@ export function SaleActionsMenu({ orderCode, companyId, actions, onEdit, onDelet
   if (!actions.edit && !actions.remove && !actions.discard && !actions.finance) return null;
   const label = `Ações da venda #${orderCode}`;
   const choose = (action: () => void) => { close(); action(); };
-  // A empresa ativa da aba passa a ser a da venda (inclusive na visão com várias empresas), como o Financeiro espera.
-  const goToFinance = () => { sessionStorage.setItem('gestaonf.companyId', companyId); navigate(saleFinancePath(orderCode)); };
+  const goToFinance = () => navigate(saleFinancePath(orderCode));
   // stopPropagation: o clique no ⋯ não pode abrir a linha da tabela (D15).
   return <div ref={menu.rootRef} className={`dropdown sale-actions ${className}`} onClick={(event) => event.stopPropagation()}>
     <button ref={triggerRef} type="button" className="sale-actions__trigger" aria-haspopup="menu" aria-expanded={open} aria-controls={menuId} aria-label={label}

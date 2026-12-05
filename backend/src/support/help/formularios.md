@@ -18,5 +18,5 @@ Em **CRM › Formulários**, você cria uma página pública para captar leads. 
 ## Dúvidas comuns
 
 - **O que acontece se o contato já existir?** Se o telefone ou o e-mail identificar um único contato ativo da empresa, a nova negociação é vinculada a ele e os dados já cadastrados ficam preservados.
-- **Por que não vejo `Criar formulário`, `Desativar` ou `Excluir`?** Além de **Acessar Formulários**, cada ação exige a sua permissão na empresa selecionada. Para ativar ou desativar, é preciso **Alterar formulários**.
-- **Por que não vejo `Ver leads`?** Esse atalho exige **Acessar Leads** na empresa selecionada. A permissão para acessar e criar formulários pode ser concedida separadamente.
+- **Por que não vejo `Criar formulário`, `Desativar` ou `Excluir`?** Além de **Acessar Formulários**, cada ação exige a sua permissão na empresa do formulário. Para ativar ou desativar, é preciso **Alterar formulários**.
+- **Por que não vejo `Ver leads`?** Esse atalho exige **Acessar Leads** na empresa do formulário. A permissão para acessar e criar formulários pode ser concedida separadamente.

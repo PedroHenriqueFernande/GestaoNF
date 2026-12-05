@@ -51,7 +51,7 @@ export class FinanceReadService {
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService) {}
 
   private balances(companyId: string): SQL {
-    return sql`WITH balances AS (${financeSaleBalanceRows(companyId)})`;
+    return sql`WITH balances AS (${financeSaleBalanceRows([companyId])})`;
   }
 
   private conditions(input: FinanceFilters, today: string): SQL {

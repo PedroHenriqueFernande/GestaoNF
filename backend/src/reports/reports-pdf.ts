@@ -88,7 +88,9 @@ export function renderReportPdf(input: ReportPdfInput): Promise<Buffer> {
     }
     for (const row of input.rows) {
       pdf.font('Helvetica').fontSize(8);
-      const cells = input.columns.map((column) => formatCell(row[column.key], column.format, input.timezone));
+      // Linhas consolidadas trazem o fuso da própria empresa; o cabeçalho usa o fuso do relatório.
+      const rowZone = typeof row.rowTimezone === 'string' ? row.rowTimezone : input.timezone;
+      const cells = input.columns.map((column) => formatCell(row[column.key], column.format, rowZone));
       const height = Math.max(16, ...cells.map((cell, index) => pdf.heightOfString(cell, { width: widths[index] - 8 }) + 8));
       if (pdf.y + height > bottom()) { pdf.addPage(); pdf.y = 32; header(); pdf.font('Helvetica').fontSize(8); }
       const y = pdf.y;

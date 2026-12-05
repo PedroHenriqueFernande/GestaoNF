@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { customers } from '@gestaonf/database/schema';
-import { and, count, eq, ilike, or, type SQL } from 'drizzle-orm';
+import { and, count, eq, ilike, inArray, or, type SQL } from 'drizzle-orm';
 import type { z } from 'zod';
 import { DatabaseService } from '../database/database.module.js';
 import { isUniqueViolation } from '../common/validate.js';
@@ -47,7 +47,11 @@ export class CustomersService {
   }
 
   async list(companyId: string, input: ListCustomers) {
-    const conditions: SQL[] = [eq(customers.companyId, companyId)];
+    return this.listForCompanies([companyId], input);
+  }
+
+  async listForCompanies(companyIds: readonly string[], input: ListCustomers) {
+    const conditions: SQL[] = [inArray(customers.companyId, [...companyIds])];
     if (input.status !== 'ALL') conditions.push(eq(customers.status, input.status));
     if (input.search) {
       const escapeLike = (value: string) => `%${value.replace(/[\\%_]/g, '\\$&')}%`;
