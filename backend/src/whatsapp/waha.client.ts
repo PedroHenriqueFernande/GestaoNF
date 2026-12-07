@@ -9,6 +9,8 @@ const SEND_TIMEOUT_MS = 30_000;
 const MEDIA_TIMEOUT_MS = 30_000;
 const MEDIA_FILE_EXTENSION = /^\.[A-Za-z0-9]{1,10}$/;
 const MAX_RESPONSE_BYTES = 64 * 1024;
+/** O JSON da mensagem de mídia traz a miniatura em base64 repetida (um PDF real chegou a ~92 KB): limite próprio, só para esse lookup. */
+const MEDIA_LOOKUP_MAX_BYTES = 1024 * 1024;
 const CHAT_ID = /^[0-9]{5,30}@(?:c\.us|lid)$/;
 /** ID serializado de mensagem 1:1 (`true|false_{chat}_{ID}`): captura o ID curto da chave. */
 const MESSAGE_KEY_ID = /^(?:true|false)_[0-9]{5,30}@(?:c\.us|lid)_([A-Za-z0-9]{8,64})$/;
@@ -55,9 +57,9 @@ export class WahaClient {
     }
   }
 
-  private async readLimited(response: Response, signal: AbortSignal) {
+  private async readLimited(response: Response, signal: AbortSignal, maxBytes = MAX_RESPONSE_BYTES) {
     const declared = Number(response.headers.get('content-length'));
-    if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) throw new WahaTransientError('TOO_LARGE');
+    if (Number.isFinite(declared) && declared > maxBytes) throw new WahaTransientError('TOO_LARGE');
     const reader = response.body?.getReader();
     if (!reader) return '';
     const chunks: Uint8Array[] = [];
@@ -67,13 +69,13 @@ export class WahaClient {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_RESPONSE_BYTES) { await reader.cancel(); throw new WahaTransientError('TOO_LARGE'); }
+      if (size > maxBytes) { await reader.cancel(); throw new WahaTransientError('TOO_LARGE'); }
       chunks.push(value);
     }
     return Buffer.concat(chunks).toString('utf8');
   }
 
-  private async get(segments: string[], timeoutMs: number, query = ''): Promise<unknown> {
+  private async get(segments: string[], timeoutMs: number, query = '', maxBytes = MAX_RESPONSE_BYTES): Promise<unknown> {
     const config = this.config();
     const url = `${config.baseUrl}/${segments.map(encodeURIComponent).join('/')}${query}`;
     const signal = AbortSignal.timeout(timeoutMs);
@@ -82,7 +84,7 @@ export class WahaClient {
       const response = await fetch(url, { method: 'GET', headers: { 'x-api-key': config.apiKey, accept: 'application/json' }, redirect: 'error', signal });
       if (response.status === 404 || response.status === 400 || response.status === 422) { await response.body?.cancel(); throw new WahaRejectedError('NOT_FOUND'); }
       if (!response.ok) { await response.body?.cancel(); throw new WahaTransientError(`HTTP_${response.status >= 500 ? '5XX' : response.status}`); }
-      text = await this.readLimited(response, signal);
+      text = await this.readLimited(response, signal, maxBytes);
     } catch (error) {
       if (error instanceof WahaRejectedError || error instanceof WahaTransientError) throw error;
       // Rede, TLS, redirecionamento ou tempo esgotado: sem a causa original, que pode conter a URL.
@@ -184,7 +186,7 @@ export class WahaClient {
   async downloadMedia(chatId: string, messageId: string, options: { maxBytes: number; expectedMimeType: string | null; sha256?: string | null }): Promise<{ bytes: Buffer; mimeType: string }> {
     const config = this.config();
     if (!CHAT_ID.test(chatId) || !messageId || messageId.length > MAX_PROVIDER_MESSAGE_ID || CONTROL_CHARACTERS.test(messageId)) throw new MediaRejectedError('INVALID');
-    const lookup = object(await this.get(['api', config.session, 'chats', chatId, 'messages', messageId], DEFAULT_TIMEOUT_MS, '?downloadMedia=true'));
+    const lookup = object(await this.get(['api', config.session, 'chats', chatId, 'messages', messageId], MEDIA_TIMEOUT_MS, '?downloadMedia=true', MEDIA_LOOKUP_MAX_BYTES));
     if (!lookup || typeof lookup.id !== 'string' || lookup.id !== messageId) throw new MediaRejectedError('INVALID');
     const info = object(lookup.media);
     if (lookup.hasMedia !== true || !info || typeof info.url !== 'string' || !info.url) throw new WahaTransientError('MEDIA_UNAVAILABLE');

@@ -1,0 +1,591 @@
+import 'reflect-metadata';
+import { Module } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { and, desc, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import * as s from '@gestaonf/database/schema';
+import { ActionService } from '../src/assistant/actions/action.service.js';
+import { hashWahaReference } from '../src/assistant/actions/waha-action-command.js';
+import { AgentOrchestrator } from '../src/assistant/agent-orchestrator.service.js';
+import { ConversationService } from '../src/assistant/conversation.service.js';
+import { NeroDocumentDelivery } from '../src/assistant/documents/document-delivery.js';
+import { WahaPdfStagingService, WahaStagingError } from '../src/assistant/documents/waha-pdf-staging.service.js';
+import { loadExecutionContext, type ExecutionContext } from '../src/assistant/execution-context.js';
+import { ReceivedMediaService } from '../src/assistant/media/received-media.service.js';
+import type { ModelRequest, ModelResponse, NeroModel } from '../src/assistant/model/nero-model.js';
+import { NiloService } from '../src/assistant/nilo.service.js';
+import { createToolRegistry } from '../src/assistant/tools/index.js';
+import type { ToolRegistry } from '../src/assistant/tools/registry.js';
+import { CrmModule } from '../src/crm/crm.module.js';
+import { CustomersModule } from '../src/customers/customers.module.js';
+import { CustomersService } from '../src/customers/customers.service.js';
+import { DatabaseService } from '../src/database/database.module.js';
+import { FilesService } from '../src/files/files.service.js';
+import { FinanceDatesService } from '../src/finance/finance-dates.service.js';
+import { FinanceModule } from '../src/finance/finance.module.js';
+import { FinanceReadService } from '../src/finance/finance-read.service.js';
+import { resolveActor } from '../src/permissions/permission-resolver.js';
+import { ReportsModule } from '../src/reports/reports.module.js';
+import { ReportsPdfService } from '../src/reports/reports-pdf.service.js';
+import { ReportsReadService } from '../src/reports/reports-read.service.js';
+import { SalesModule } from '../src/sales/sales.module.js';
+import { SalesPaymentsService } from '../src/sales/sales-payments.service.js';
+import { SalesService } from '../src/sales/sales.service.js';
+import { ServicesModule } from '../src/services/services.module.js';
+import { ServicesService } from '../src/services/services.service.js';
+import { MetaCloudClient } from '../src/whatsapp/meta-cloud.client.js';
+import { WhatsAppConnectionService } from '../src/whatsapp/whatsapp-connection.service.js';
+import { WhatsAppLinkService } from '../src/whatsapp/whatsapp-link.service.js';
+import { WhatsAppMediaService } from '../src/whatsapp/whatsapp-media.service.js';
+import { WhatsAppOutboundService } from '../src/whatsapp/whatsapp-outbound.service.js';
+import { createHttpApp, createTestDatabase, seedCompany, type TestDb } from './helpers/crm-test-env.js';
+
+// Só o sorteio dos números de pedido é fixo (A, B e B-só); o filtro de empresa não é tocado.
+const { nextOrderCode } = vi.hoisted(() => { let n = 90917; return { nextOrderCode: () => String(n++) }; });
+vi.mock('../src/sales/sales-codes.js', async (original) => ({ ...(await original<typeof import('../src/sales/sales-codes.js')>()), orderCode: nextOrderCode }));
+
+/**
+ * Isolamento entre empresas do mesmo usuário e do mesmo número no Nero (Spec de vínculos por empresa).
+ * Banco real, serviços reais e o NiloService completo; só o modelo de IA é roteirizado e o transporte do WhatsApp
+ * não existe (as saídas ficam na fila). Nenhum filtro de empresa é simulado.
+ */
+
+class OfflineMeta extends MetaCloudClient {
+  override async uploadMedia(): Promise<{ mediaId: string }> { throw new Error('Upload indisponível no teste'); }
+}
+class OfflineMedia extends WhatsAppMediaService {
+  constructor() { super(undefined as never, undefined as never, undefined as never, undefined as never); }
+  override async download(): Promise<never> { throw new Error('Download indisponível no teste'); }
+}
+
+@Module({ imports: [SalesModule, FinanceModule, CrmModule, CustomersModule, ServicesModule, ReportsModule] })
+class IsolationFeature {}
+
+/** Modelo roteirizado: devolve as respostas na ordem e guarda uma cópia do que recebeu em cada chamada. */
+class ScriptedModel implements NeroModel {
+  readonly name = 'roteiro';
+  readonly seen: string[] = [];
+  script: ModelResponse[] = [];
+  enabled() { return true; }
+  async respond(request: ModelRequest) {
+    this.seen.push(JSON.stringify({ instructions: request.instructions, input: request.input }));
+    return this.script.shift() ?? { output: [], outputText: 'sem roteiro', usage: null };
+  }
+}
+const call = (name: string, args: unknown, id = randomUUID()): ModelResponse => ({ output: [{ type: 'function_call', name, call_id: id, arguments: JSON.stringify(args) }], outputText: '', usage: null });
+const say = (text: string): ModelResponse => ({ output: [], outputText: text, usage: null });
+const propose = (...ops: Array<[string, Record<string, unknown>]>) =>
+  call('propor_operacoes', { operacoes: ops.map(([operacao, dados]) => ({ operacao, dados_json: JSON.stringify(dados) })) });
+const period = { periodo: 'SEM_PERIODO', inicio: null, fim: null };
+
+const STALE = 'Essa proposta não está mais disponível. Me diga de novo o que precisa.';
+const SENDER = '5511999990001';
+const CHAT = `${SENDER}@c.us`;
+const PDF_KEY = Buffer.alloc(32, 7).toString('base64');
+const A_EMAIL = 'roberto.a@example.test';
+const B_EMAIL = 'roberto.b@example.test';
+
+let db: TestDb;
+let close: () => Promise<void>;
+let model: ScriptedModel;
+let registry: ToolRegistry;
+let actions: ActionService;
+let nilo: NiloService;
+let conversations: ConversationService;
+let media: ReceivedMediaService;
+let staging: WahaPdfStagingService;
+let salesService: SalesService;
+
+let ownerId: string, accountId: string, companyA: string, companyB: string;
+let connectionId: string, activationId: string, linkId: string, linkCompanyA: string, linkCompanyB: string;
+let customerA: typeof s.customers.$inferSelect, customerB: typeof s.customers.$inferSelect, customerBOnly: typeof s.customers.$inferSelect;
+let serviceA: typeof s.services.$inferSelect, serviceB: typeof s.services.$inferSelect;
+let saleA: typeof s.sales.$inferSelect, saleB: typeof s.sales.$inferSelect, saleBOnly: typeof s.sales.$inferSelect;
+
+const companyName = (companyId: string) => companyId === companyA ? 'Empresa A' : 'Empresa B';
+const linkCompanyOf = (companyId: string) => companyId === companyA ? linkCompanyA : linkCompanyB;
+
+beforeAll(async () => {
+  vi.stubEnv('WHATSAPP_PROVIDER', 'WAHA');
+  vi.stubEnv('NERO_WAHA_BASE_URL', 'http://waha.test:3000');
+  vi.stubEnv('NERO_WAHA_SESSION', 'default');
+  vi.stubEnv('NERO_WAHA_ACCOUNT_ID', '5500000000000@c.us');
+  vi.stubEnv('NERO_WAHA_DISPLAY_PHONE_NUMBER', '5500000000000');
+  vi.stubEnv('NERO_WAHA_API_KEY', 'chave-sintetica');
+  vi.stubEnv('NERO_WAHA_WEBHOOK_SECRET', 'segredo-sintetico');
+  vi.stubEnv('NERO_WAHA_PDF_KEY', PDF_KEY);
+  vi.stubEnv('NERO_WAHA_PDF_KEY_ID', 'teste');
+
+  const database = await createTestDatabase('nero_iso');
+  close = async () => { try { await app.close(); } finally { await database.drop(); } };
+  db = database.db;
+  await database.migrate();
+  const app = await createHttpApp(db, IsolationFeature);
+  const databaseService = app.get(DatabaseService);
+
+  // Duas empresas da mesma conta e o mesmo usuário (titular de ambas).
+  const seed = await seedCompany(db, 'Empresa A');
+  ownerId = seed.ownerId; accountId = seed.accountId; companyA = seed.companyId;
+  const [b] = await db.insert(s.companies).values({ accountId, tradeName: 'Empresa B' }).returning();
+  companyB = b.id;
+  await db.insert(s.companyUsers).values({ companyId: companyB, userId: ownerId, role: 'OWNER' });
+
+  // Dados parecidos nas duas empresas: mesmo nome de cliente e de serviço, com e-mail, código e preço próprios.
+  [customerA] = await db.insert(s.customers).values({ companyId: companyA, name: 'Roberto Lima', email: A_EMAIL }).returning();
+  [customerB] = await db.insert(s.customers).values({ companyId: companyB, name: 'Roberto Lima', email: B_EMAIL }).returning();
+  [customerBOnly] = await db.insert(s.customers).values({ companyId: companyB, name: 'Beatriz Beta', email: 'beatriz.b@example.test' }).returning();
+  [serviceA] = await db.insert(s.services).values({ companyId: companyA, name: 'Consultoria', internalCode: 'SRV-A', suggestedUnitPrice: '1000.00' }).returning();
+  [serviceB] = await db.insert(s.services).values({ companyId: companyB, name: 'Consultoria', internalCode: 'SRV-B', suggestedUnitPrice: '2000.00' }).returning();
+
+  salesService = app.get(SalesService);
+  const confirmedSale = async (companyId: string, customerId: string, serviceId: string, amount: string) => {
+    const actor = (await resolveActor(db, ownerId, companyId))!;
+    const created = await salesService.create(actor, randomUUID(), {
+      customerId, soldOn: '2030-01-10',
+      items: [{ serviceId, quantity: '1.0000', unitPrice: amount, discountAmount: '0.00' }],
+      installments: [{ paymentMethod: 'PIX', amount, dueOn: '2030-02-10' }],
+    }, 'test:create');
+    await salesService.confirm(actor, created.id, { expectedVersion: created.version, initialReceipts: [] }, 'test:confirm');
+    const [sale] = await db.select().from(s.sales).where(eq(s.sales.id, created.id));
+    return sale;
+  };
+  saleA = await confirmedSale(companyA, customerA.id, serviceA.id, '1000.00');
+  saleB = await confirmedSale(companyB, customerB.id, serviceB.id, '2000.00');
+  saleBOnly = await confirmedSale(companyB, customerBOnly.id, serviceB.id, '3500.00');
+  expect([saleA.orderCode, saleB.orderCode, saleBOnly.orderCode]).toEqual(['90917', '90918', '90919']);
+
+  // O mesmo número de WhatsApp (WAHA) vinculado às duas empresas.
+  activationId = randomUUID();
+  const [connection] = await db.insert(s.whatsappConnections).values({
+    provider: 'WAHA', wahaSession: 'default', wahaAccountId: '5500000000000@c.us', displayPhoneNumber: '5500000000000',
+    status: 'ACTIVE', graphApiVersion: null, activationId, activatedAt: new Date(),
+  }).returning();
+  connectionId = connection.id;
+  const [link] = await db.insert(s.whatsappLinks).values({ connectionId, userId: ownerId, senderId: SENDER, phoneE164: `+${SENDER}` }).returning();
+  linkId = link.id;
+  await db.insert(s.whatsappSessions).values({ linkId, userId: ownerId });
+  const bind = async (companyId: string) => {
+    const [challenge] = await db.insert(s.whatsappLinkChallenges).values({
+      connectionId, userId: ownerId, companyId, tokenHash: randomUUID().replace(/-/g, '').padEnd(64, '0'), status: 'CONFIRMED',
+      candidateSenderId: SENDER, expiresAt: new Date(Date.now() + 600_000), confirmedAt: new Date(),
+    }).returning();
+    const [row] = await db.insert(s.whatsappLinkCompanies).values({ linkId, connectionId, userId: ownerId, companyId, challengeId: challenge.id }).returning();
+    return row.id;
+  };
+  linkCompanyA = await bind(companyA);
+  linkCompanyB = await bind(companyB);
+
+  // Serviços reais; só o modelo é roteirizado.
+  model = new ScriptedModel();
+  staging = new WahaPdfStagingService(databaseService);
+  media = new ReceivedMediaService(databaseService, new OfflineMedia(), app.get(FilesService));
+  registry = createToolRegistry(databaseService, {
+    customers: app.get(CustomersService), services: app.get(ServicesService), sales: salesService, payments: app.get(SalesPaymentsService),
+    finance: app.get(FinanceReadService), reports: app.get(ReportsReadService), financeDates: app.get(FinanceDatesService),
+    pdfs: app.get(ReportsPdfService), delivery: new NeroDocumentDelivery(databaseService, new OfflineMeta(), staging), media,
+  });
+  actions = new ActionService(databaseService, registry);
+  const connections = new WhatsAppConnectionService(databaseService);
+  conversations = new ConversationService(databaseService);
+  nilo = new NiloService(
+    databaseService, new WhatsAppLinkService(databaseService, connections), new WhatsAppOutboundService(databaseService), connections,
+    conversations, actions, new AgentOrchestrator(databaseService, model, registry, actions), {} as never, media,
+  );
+}, 90_000);
+
+afterAll(async () => {
+  vi.unstubAllEnvs();
+  await close?.();
+});
+
+/** Abre (e deixa como única aberta do número) a conversa ativa da empresa. */
+async function openConversation(companyId: string) {
+  await db.update(s.neroConversations).set({ status: 'CLOSED', closedAt: new Date(), closedReason: 'COMPANY_SWITCH' })
+    .where(and(eq(s.neroConversations.linkId, linkId), eq(s.neroConversations.status, 'ACTIVE')));
+  const [conversation] = await db.insert(s.neroConversations).values({
+    linkId, userId: ownerId, companyId, companyLinkId: linkCompanyOf(companyId), activationId, status: 'ACTIVE',
+  }).returning();
+  return conversation;
+}
+
+async function inboxEvent(overrides: Partial<typeof s.whatsappInboxEvents.$inferInsert> = {}) {
+  const [event] = await db.insert(s.whatsappInboxEvents).values({
+    connectionId, providerMessageId: `waha:${randomUUID()}`, senderId: SENDER, senderResolution: 'RESOLVED', activationId, chatId: CHAT,
+    providerOccurredAt: new Date(), eventType: 'MESSAGE', messageType: 'text', payload: { source: 'WAHA' }, ...overrides,
+  }).returning();
+  return event;
+}
+
+async function contextOf(conversation: typeof s.neroConversations.$inferSelect): Promise<ExecutionContext> {
+  const event = await inboxEvent({ messageText: 'contexto' });
+  const [run] = await db.insert(s.assistantRuns).values({
+    inboxEventId: event.id, linkId, companyId: conversation.companyId!, companyLinkId: conversation.companyLinkId, userId: ownerId, model: 'teste',
+  }).returning();
+  const ctx = await loadExecutionContext(db, {
+    channel: 'WHATSAPP', confirmation: 'POLL', userId: ownerId, companyId: conversation.companyId!, companyLinkId: conversation.companyLinkId!,
+    companyName: companyName(conversation.companyId!), companyCount: 2, linkId, conversationId: conversation.id, runId: run.id,
+  });
+  if (!ctx) throw new Error('Contexto indisponível');
+  return ctx;
+}
+
+/** Contexto do Nero numa conversa nova (a anterior do número é encerrada). */
+async function contextFor(companyId: string) {
+  const conversation = await openConversation(companyId);
+  return { conversation, ctx: await contextOf(conversation) };
+}
+
+async function runRead(ctx: ExecutionContext, name: string, args: unknown) {
+  const tool = registry.readTools(ctx).find((item) => item.name === name);
+  if (!tool) throw new Error(`Ferramenta ${name} indisponível`);
+  return tool.run(ctx, args);
+}
+
+/** Tudo o que pertence à empresa B e que uma operação indevida alteraria. */
+async function snapshotOf(companyId: string) {
+  const [customersRows, servicesRows, salesRows, installments, movements, filesRows, receivableRows] = await Promise.all([
+    db.select().from(s.customers).where(eq(s.customers.companyId, companyId)).orderBy(s.customers.id),
+    db.select().from(s.services).where(eq(s.services.companyId, companyId)).orderBy(s.services.id),
+    db.select().from(s.sales).where(eq(s.sales.companyId, companyId)).orderBy(s.sales.id),
+    db.select().from(s.saleInstallments).where(eq(s.saleInstallments.companyId, companyId)).orderBy(s.saleInstallments.id),
+    db.select().from(s.receivableMovements).where(eq(s.receivableMovements.companyId, companyId)).orderBy(s.receivableMovements.id),
+    db.select().from(s.storedFiles).where(eq(s.storedFiles.companyId, companyId)).orderBy(s.storedFiles.id),
+    db.select().from(s.receivables).where(eq(s.receivables.companyId, companyId)).orderBy(s.receivables.id),
+  ]);
+  return JSON.stringify({ customersRows, servicesRows, salesRows, installments, movements, filesRows, receivableRows });
+}
+
+const refusal = async (promise: Promise<unknown>) => { try { await promise; } catch (error) { return error; } return null; };
+
+describe('1. ferramentas de leitura com a conversa na empresa A', () => {
+  it('buscar_clientes só devolve clientes de A', async () => {
+    const { ctx } = await contextFor(companyA);
+    const result = await runRead(ctx, 'buscar_clientes', { busca: 'Roberto', situacao: 'TODOS' });
+    const text = JSON.stringify(result.output);
+    expect(result.output.total).toBe(1);
+    expect(text).toContain(A_EMAIL);
+    for (const foreign of [B_EMAIL, customerB.id, 'Beatriz']) expect(text).not.toContain(foreign);
+    // Só B tem a Beatriz: A não a enxerga nem pelo nome exato.
+    expect((await runRead(ctx, 'buscar_clientes', { busca: 'Beatriz Beta', situacao: 'TODOS' })).output.total).toBe(0);
+    // O espelho: B enxerga o próprio.
+    const asB = await contextFor(companyB);
+    const resultB = await runRead(asB.ctx, 'buscar_clientes', { busca: 'Roberto', situacao: 'TODOS' });
+    expect(JSON.stringify(resultB.output)).toContain(B_EMAIL);
+    expect(JSON.stringify(resultB.output)).not.toContain(A_EMAIL);
+  });
+
+  it('buscar_servicos só devolve serviços de A', async () => {
+    const { ctx } = await contextFor(companyA);
+    const result = await runRead(ctx, 'buscar_servicos', { busca: 'Consultoria', situacao: 'TODOS' });
+    const text = JSON.stringify(result.output);
+    expect(result.output.total).toBe(1);
+    expect(text).toContain('SRV-A');
+    expect(text).not.toContain('SRV-B');
+    expect(text).not.toContain(serviceB.id);
+  });
+
+  it('consultar_vendas só soma e lista as vendas de A', async () => {
+    const { ctx } = await contextFor(companyA);
+    const result = await runRead(ctx, 'consultar_vendas', { ...period, situacao: 'TODAS', busca: null, escopo: 'EMPRESA' });
+    const text = JSON.stringify(result.output);
+    expect(result.output.confirmadas).toEqual({ quantidade: 1, total: '1000.00' });
+    expect((result.output.items as Array<{ pedido: string }>).map((item) => item.pedido)).toEqual([saleA.orderCode]);
+    expect(text).not.toContain('Beatriz');
+  });
+
+  it('consultar_venda não encontra um pedido que só existe em B', async () => {
+    const { ctx } = await contextFor(companyA);
+    expect(JSON.stringify((await runRead(ctx, 'consultar_venda', { numero_pedido: saleA.orderCode })).output)).toContain(saleA.orderCode);
+    const error = await refusal(runRead(ctx, 'consultar_venda', { numero_pedido: saleBOnly.orderCode }));
+    expect(error).toMatchObject({ status: 404 });
+  });
+
+  it('contas_a_receber só considera as parcelas de A', async () => {
+    const { ctx } = await contextFor(companyA);
+    const result = await runRead(ctx, 'contas_a_receber', { ...period, base: 'VENDA', situacao: 'TODAS', vencidas: 'TODAS', busca: null });
+    const text = JSON.stringify(result.output);
+    expect(result.output.resumo).toMatchObject({ vendas: 1, parcelas: 1, original: '1000.00', aReceber: '1000.00' });
+    expect((result.output.items as Array<{ pedido: string }>).map((item) => item.pedido)).toEqual([saleA.orderCode]);
+    expect(text).not.toContain('Beatriz');
+  });
+
+  it('relatorio só traz linhas de A (cadastro e movimento)', async () => {
+    const { ctx } = await contextFor(companyA);
+    const customersReport = await runRead(ctx, 'relatorio', { tipo: 'clientes', ...period, busca: null });
+    const customersText = JSON.stringify(customersReport.output);
+    expect(customersReport.output.resumo).toMatchObject({ total: 1 });
+    expect(customersText).toContain('Roberto Lima');
+    expect(customersText).not.toContain('Beatriz');
+    expect(customersText).not.toContain(B_EMAIL);
+
+    const closed = await runRead(ctx, 'relatorio', { tipo: 'servicos_fechados', periodo: 'PERSONALIZADO', inicio: '2030-01-01', fim: '2030-01-31', busca: null });
+    const closedText = JSON.stringify(closed.output);
+    expect((closed.output.items as Array<{ pedido: string }>).map((item) => item.pedido)).toEqual([saleA.orderCode]);
+    expect(closedText).not.toContain('Beatriz');
+  });
+});
+
+describe('2. gravações com ids de B a partir de A não gravam nada em B', () => {
+  const foreignOperations = (): Array<{ tool: string; args: Record<string, unknown> }> => [
+    { tool: 'alterar_cliente', args: { id: customerB.id, alteracoes: { email: 'invasor@example.test' } } },
+    { tool: 'baixar_recebimento', args: { numero_pedido: saleBOnly.orderCode, parcela: 1, valor: null, forma: 'PIX', recebido_em: null, referencia: null } },
+    { tool: 'cancelar_venda', args: { numero_pedido: saleBOnly.orderCode, motivo: 'tentativa de invasão' } },
+  ];
+  const NOT_FOUND = /não encontrad/i;
+
+  it('o ensaio recusa alterar_cliente, baixar_recebimento e cancelar_venda de B por "não encontrado"', async () => {
+    const { ctx } = await contextFor(companyA);
+    for (const operation of foreignOperations()) {
+      const result = await actions.propose(ctx, [operation]);
+      expect(result.ok, operation.tool).toBe(false);
+      expect(!result.ok && result.cause, operation.tool).toMatchObject({ kind: 'VALIDATION', message: expect.stringMatching(NOT_FOUND) });
+    }
+    expect(await db.select().from(s.assistantActions).where(and(eq(s.assistantActions.conversationId, ctx.conversationId), eq(s.assistantActions.status, 'AWAITING_CONFIRMATION')))).toHaveLength(0);
+  });
+
+  it('a confirmação de uma proposta forjada com as versões legítimas de B, vinda de A, falha por "não encontrado" e não grava em B', async () => {
+    const asB = await contextFor(companyB);
+    const forgedInA: Array<{ operation: { tool: string; args: Record<string, unknown> }; versions: unknown }> = [];
+    // Versões legítimas: o ensaio em B, com a mesma operação (pedido e cliente de B existem em B).
+    for (const operation of foreignOperations()) {
+      const proposed = await actions.propose(asB.ctx, [operation]);
+      expect(proposed.ok, operation.tool).toBe(true);
+      const [legitimate] = await db.select().from(s.assistantActions).where(eq(s.assistantActions.id, proposed.ok ? proposed.actionId : randomUUID()));
+      forgedInA.push({ operation, versions: legitimate.arguments.operationVersions });
+      await db.update(s.assistantActions).set({ status: 'REJECTED' }).where(eq(s.assistantActions.id, legitimate.id));
+    }
+    const asA = await contextFor(companyA);
+    const before = await snapshotOf(companyB);
+    for (const { operation, versions } of forgedInA) {
+      const [action] = await db.insert(s.assistantActions).values({
+        assistantRunId: asA.ctx.runId, companyId: companyA, userId: ownerId, conversationId: asA.conversation.id,
+        toolName: 'propor_operacoes', riskLevel: 'WRITE', status: 'AWAITING_CONFIRMATION',
+        arguments: { operations: [operation], operationVersions: versions },
+        operations: [operation], summaryText: 'Proposta forjada', summaryHash: '0'.repeat(64),
+        confirmationExpiresAt: new Date(Date.now() + 600_000),
+      }).returning();
+      const result = await actions.confirm(action.id, asA.ctx);
+      expect(result.status, operation.tool).toBe('FAILED');
+      expect('cause' in result && result.cause, operation.tool).toMatchObject({ kind: 'VALIDATION', message: expect.stringMatching(NOT_FOUND) });
+      await db.update(s.assistantActions).set({ status: 'REJECTED' }).where(eq(s.assistantActions.id, action.id));
+    }
+    expect(await snapshotOf(companyB)).toBe(before);
+  });
+
+  it('operações de A com os dados de A continuam passando no ensaio (controle positivo)', async () => {
+    const { ctx } = await contextFor(companyA);
+    const own: Array<{ tool: string; args: Record<string, unknown> }> = [
+      { tool: 'alterar_cliente', args: { id: customerA.id, alteracoes: { email: 'novo.a@example.test' } } },
+      { tool: 'baixar_recebimento', args: { numero_pedido: saleA.orderCode, parcela: 1, valor: null, forma: 'PIX', recebido_em: null, referencia: null } },
+      { tool: 'cancelar_venda', args: { numero_pedido: saleA.orderCode, motivo: 'controle positivo' } },
+    ];
+    for (const operation of own) expect((await actions.propose(ctx, [operation])).ok, operation.tool).toBe(true);
+  });
+});
+
+describe('3. mídia recebida em B não pode ser anexada a partir de A', () => {
+  async function storedMedia(companyId: string, conversationId: string, ordinal: number, fileName: string) {
+    const key = randomUUID();
+    const [file] = await db.insert(s.storedFiles).values({
+      companyId, createdByUserId: ownerId, requestKey: key, requestHash: '0'.repeat(64), fileName, mimeType: 'application/pdf',
+      expectedBytes: 1000, sizeBytes: 1000, sha256: '1'.repeat(64), pageCount: 1, bucket: 'teste', stagingKey: `staging/${key}`, objectKey: `objects/${key}`,
+      status: 'READY', expiresAt: new Date(Date.now() + 3_600_000), unattachedExpiresAt: new Date(Date.now() + 3_600_000), readyAt: new Date(),
+    }).returning();
+    await inboxEvent({
+      messageType: 'document', payload: { source: 'WAHA' }, mediaStatus: 'STORED', mediaConversationId: conversationId, mediaOrdinal: ordinal, storedFileId: file.id,
+    });
+    return file;
+  }
+
+  it('os arquivos de B não resolvem na conversa de A, nem com contexto forjado', async () => {
+    const asB = await contextFor(companyB);
+    const fileB1 = await storedMedia(companyB, asB.conversation.id, 1, 'contrato-b.pdf');
+    const fileB2 = await storedMedia(companyB, asB.conversation.id, 2, 'nota-b.pdf');
+    // Controle positivo: na própria conversa de B os apelidos resolvem.
+    expect((await media.resolve(db, asB.ctx, [1, 2])).map((file) => file.storedFileId)).toEqual([fileB1.id, fileB2.id]);
+
+    // Forjar a empresa de A com a conversa de B (ainda aberta) não serve: a conversa pertence a B.
+    const actorA = (await resolveActor(db, ownerId, companyA))!;
+    const forged = { ...asB.ctx, companyId: companyA, companyLinkId: linkCompanyA, companyName: 'Empresa A', actor: actorA };
+    expect(await refusal(media.resolve(db, forged, [1]))).toMatchObject({ status: 404 });
+
+    // A conversa de A: o arquivo 1 de A é de A, e o apelido 2 (que só existe em B) não existe.
+    const asA = await contextFor(companyA);
+    const fileA1 = await storedMedia(companyA, asA.conversation.id, 1, 'recibo-a.pdf');
+    expect((await media.resolve(db, asA.ctx, [1])).map((file) => file.storedFileId)).toEqual([fileA1.id]);
+    expect(await refusal(media.resolve(db, asA.ctx, [2]))).toMatchObject({ status: 404 });
+
+    // O contexto de B (conversa já encerrada) tampouco resolve.
+    expect(await refusal(media.resolve(db, asB.ctx, [1]))).toMatchObject({ status: 404 });
+    // Apontar a conversa de B com a empresa de A.
+    expect(await refusal(media.resolve(db, { ...asA.ctx, conversationId: asB.conversation.id }, [1]))).toMatchObject({ status: 404 });
+  });
+
+  it('anexar_arquivo: o ensaio recusa o arquivo de B e o pedido de B, e aceita o de A', async () => {
+    const asB = await contextFor(companyB);
+    await storedMedia(companyB, asB.conversation.id, 1, 'contrato-b.pdf');
+    await storedMedia(companyB, asB.conversation.id, 2, 'nota-b.pdf');
+    const asA = await contextFor(companyA);
+    await storedMedia(companyA, asA.conversation.id, 1, 'recibo-a.pdf');
+    const before = await snapshotOf(companyB);
+
+    const foreignFile = await actions.propose(asA.ctx, [{ tool: 'anexar_arquivo', args: { pedido: saleA.orderCode, arquivos: [2] } }]);
+    expect(foreignFile.ok).toBe(false);
+    const foreignSale = await actions.propose(asA.ctx, [{ tool: 'anexar_arquivo', args: { pedido: saleBOnly.orderCode, arquivos: [1] } }]);
+    expect(foreignSale.ok).toBe(false);
+    expect(await snapshotOf(companyB)).toBe(before);
+
+    const own = await actions.propose(asA.ctx, [{ tool: 'anexar_arquivo', args: { pedido: saleA.orderCode, arquivos: [1] } }]);
+    expect(own).toMatchObject({ ok: true });
+    expect(own.ok && own.summary).toContain('recibo-a.pdf');
+    expect(own.ok && own.summary).not.toContain('nota-b.pdf');
+  });
+});
+
+describe('4 a 6. troca de empresa pelo Nero completo (WAHA)', () => {
+  const customerEmail = async (id: string) => (await db.select({ email: s.customers.email }).from(s.customers).where(eq(s.customers.id, id)))[0].email;
+  const messagesOf = (conversationId: string) => db.select().from(s.neroMessages).where(eq(s.neroMessages.conversationId, conversationId)).orderBy(s.neroMessages.seq);
+  const outboundOf = (conversationId: string) => db.select().from(s.whatsappOutboundMessages).where(eq(s.whatsappOutboundMessages.conversationId, conversationId)).orderBy(desc(s.whatsappOutboundMessages.createdAt));
+  const pendingOf = async (conversationId: string) => (await db.select().from(s.assistantActions)
+    .where(and(eq(s.assistantActions.conversationId, conversationId), eq(s.assistantActions.status, 'AWAITING_CONFIRMATION'))))[0];
+
+  /** Simula o despacho: a saída da proposta ganha o ID do provedor e passa a "enviada". */
+  async function markDispatched(actionId: string, label: string) {
+    const rows = await db.select().from(s.whatsappOutboundMessages).where(eq(s.whatsappOutboundMessages.assistantActionId, actionId));
+    for (const row of rows) {
+      await db.update(s.whatsappOutboundMessages).set({ providerMessageId: `${label}-${row.messageType}-${randomUUID()}`, status: 'SENT', sentAt: new Date() })
+        .where(eq(s.whatsappOutboundMessages.id, row.id));
+    }
+    return (await db.select().from(s.whatsappOutboundMessages).where(eq(s.whatsappOutboundMessages.assistantActionId, actionId)))
+      .find((row) => row.messageType === 'POLL')!.providerMessageId!;
+  }
+  const process = async (event: Awaited<ReturnType<typeof inboxEvent>>) => { await nilo.processInboxEvent(event.id, activationId); };
+  const lastReply = async (conversationId: string) => (await outboundOf(conversationId))[0]?.body;
+
+  it('4 e 5. a proposta pendente de A não confirma em B, e o histórico levado não traz saídas de A', async () => {
+    await db.update(s.customers).set({ email: A_EMAIL }).where(eq(s.customers.id, customerA.id));
+    const conversationA = await openConversation(companyA);
+    const beforeB = await snapshotOf(companyB);
+
+    // A propõe alterar o e-mail do cliente de A.
+    model.script = [
+      call('buscar_clientes', { busca: 'Roberto', situacao: 'TODOS' }),
+      propose(['alterar_cliente', { id: customerA.id, alteracoes: { email: 'novo.a@example.test' } }]),
+    ];
+    await process(await inboxEvent({ messageText: 'muda o e-mail do Roberto Lima para novo.a@example.test' }));
+    const proposalA = await pendingOf(conversationA.id);
+    expect(proposalA).toMatchObject({ conversationId: conversationA.id, companyId: companyA });
+    const pollA = await markDispatched(proposalA.id, 'A');
+    const toolMemoryInA = (await messagesOf(conversationA.id)).filter((message) => message.role === 'TOOL').map((message) => message.content);
+    expect(toolMemoryInA.join('\n')).toContain('Busca de clientes');
+
+    // O usuário pede para trocar de empresa: A fecha e B abre, levando só o texto do usuário.
+    model.script = [call('trocar_empresa', { empresa: 'Empresa B' }), say('Certo, agora na Empresa B. Como ajudo?')];
+    await process(await inboxEvent({ messageText: 'quero falar da Empresa B' }));
+    const [closedA] = await db.select().from(s.neroConversations).where(eq(s.neroConversations.id, conversationA.id));
+    expect(closedA).toMatchObject({ status: 'CLOSED', closedReason: 'COMPANY_SWITCH' });
+    const [conversationB] = await db.select().from(s.neroConversations).where(and(eq(s.neroConversations.linkId, linkId), eq(s.neroConversations.status, 'ACTIVE')));
+    expect(conversationB).toMatchObject({ companyId: companyB, companyLinkId: linkCompanyB });
+
+    // 5. Histórico de B: só o pedido do usuário e a resposta de B; nada de ferramentas nem da proposta de A.
+    const historyB = await messagesOf(conversationB.id);
+    expect(historyB.filter((message) => message.role === 'USER').map((message) => message.content)).toEqual(['quero falar da Empresa B']);
+    const historyBText = historyB.map((message) => message.content).join('\n');
+    for (const leaked of [...toolMemoryInA, 'novo.a@example.test', 'Proposta enviada', A_EMAIL, customerA.id]) expect(historyBText).not.toContain(leaked);
+    // O que o modelo recebeu para atender em B também não traz nada de A.
+    const requestInB = model.seen.at(-1)!;
+    for (const leaked of ['Busca de clientes', 'Proposta enviada', 'novo.a@example.test', A_EMAIL, customerA.id, proposalA.id]) expect(requestInB).not.toContain(leaked);
+    expect(requestInB).toContain('Empresa B');
+
+    // 4. A proposta de A segue pendente em A (conversa encerrada) e nada foi gravado em lugar nenhum.
+    const assertNothingExecuted = async () => {
+      expect((await db.select().from(s.assistantActions).where(eq(s.assistantActions.id, proposalA.id)))[0].status).toBe('AWAITING_CONFIRMATION');
+      expect(await customerEmail(customerA.id)).toBe(A_EMAIL);
+      expect(await snapshotOf(companyB)).toBe(beforeB);
+    };
+    await assertNothingExecuted();
+
+    // 4a. Voto na enquete de A numa conversa de B.
+    const vote = await inboxEvent({ messageType: 'poll_vote', payload: { source: 'WAHA', vote: { pollMessageId: pollA, verb: 'CONFIRMAR' } } });
+    await process(vote);
+    expect(await lastReply(conversationB.id)).toBe(STALE);
+    await assertNothingExecuted();
+
+    // 4b. Comando com a referência da proposta de A numa conversa de B.
+    const reference = 'ABCDEFGHJK';
+    const hash = hashWahaReference(reference);
+    await db.update(s.assistantActions).set({ confirmationTokenHash: hash }).where(eq(s.assistantActions.id, proposalA.id));
+    await process(await inboxEvent({ messageText: `CONFIRMAR ${reference}`, payload: { source: 'WAHA', command: { verb: 'CONFIRMAR', hash } } }));
+    expect(await lastReply(conversationB.id)).toBe(STALE);
+    await assertNothingExecuted();
+
+    // 4c. Resposta digitada ("sim") em B, sem proposta pendente em B: segue como texto comum para o modelo.
+    model.script = [say('Não há nada pendente nesta empresa.')];
+    await process(await inboxEvent({ messageText: 'sim' }));
+    await assertNothingExecuted();
+
+    // 4d. Pelo serviço de ações, no escopo de B: referência, enquete, decisão digitada e confirmação direta.
+    const ctxB = await contextOf(conversationB);
+    const scopeB = { conversationId: conversationB.id, companyId: companyB, userId: ownerId };
+    expect(await actions.byReference(hash, scopeB)).toBeNull();
+    expect(await actions.byPoll(pollA, { ...scopeB, connectionId, activationId, linkId, recipientId: SENDER })).toBeNull();
+    expect(await actions.typedDecisionCheck(proposalA.id, { ...scopeB, connectionId, activationId, linkId, recipientId: SENDER }, { occurredAt: new Date(), quote: undefined })).toBe('NOT_PENDING');
+    expect(await actions.confirm(proposalA.id, ctxB)).toEqual({ status: 'NOT_PENDING', current: 'NOT_FOUND' });
+    await assertNothingExecuted();
+
+    // 4e. Com uma proposta própria pendente em B, o voto na enquete de A só reapresenta a de B: nenhuma executa.
+    model.script = [propose(['alterar_cliente', { id: customerB.id, alteracoes: { email: 'novo.b@example.test' } }])];
+    await process(await inboxEvent({ messageText: 'muda o e-mail do Roberto Lima para novo.b@example.test' }));
+    const proposalB = await pendingOf(conversationB.id);
+    expect(proposalB).toMatchObject({ conversationId: conversationB.id, companyId: companyB });
+    const pollB = await markDispatched(proposalB.id, 'B');
+    await process(await inboxEvent({ messageType: 'poll_vote', payload: { source: 'WAHA', vote: { pollMessageId: pollA, verb: 'CONFIRMAR' } } }));
+    expect((await db.select().from(s.assistantActions).where(eq(s.assistantActions.id, proposalB.id)))[0].status).toBe('AWAITING_CONFIRMATION');
+    expect(await customerEmail(customerB.id)).toBe(B_EMAIL);
+    expect(await customerEmail(customerA.id)).toBe(A_EMAIL);
+
+    // Controle positivo: o voto na enquete da própria proposta de B executa em B e só em B.
+    await process(await inboxEvent({ messageType: 'poll_vote', payload: { source: 'WAHA', vote: { pollMessageId: pollB, verb: 'CONFIRMAR' } } }));
+    expect(await customerEmail(customerB.id)).toBe('novo.b@example.test');
+    expect(await customerEmail(customerA.id)).toBe(A_EMAIL);
+    expect((await db.select().from(s.assistantActions).where(eq(s.assistantActions.id, proposalA.id)))[0].status).toBe('AWAITING_CONFIRMATION');
+    await db.update(s.customers).set({ email: B_EMAIL }).where(eq(s.customers.id, customerB.id));
+  });
+
+  it('6. o PDF de relatório gerado para A fica preso a A e não aparece em B', async () => {
+    const conversationA = await openConversation(companyA);
+    model.script = [
+      call('enviar_relatorio_pdf', { tipo: 'clientes', ...period, busca: null }),
+      say('Segue o relatório.'),
+    ];
+    await process(await inboxEvent({ messageText: 'manda o relatório de clientes em PDF' }));
+
+    const documentsA = (await outboundOf(conversationA.id)).filter((row) => row.messageType === 'DOCUMENT');
+    expect(documentsA).toHaveLength(1);
+    expect(documentsA[0]).toMatchObject({ companyId: companyA, companyLinkId: linkCompanyA, conversationId: conversationA.id });
+    const [stagedRow] = await db.select().from(s.whatsappWahaPdfStaging).where(eq(s.whatsappWahaPdfStaging.outboundMessageId, documentsA[0].id));
+    expect(stagedRow).toMatchObject({ companyId: companyA, conversationId: conversationA.id, userId: ownerId, linkId });
+
+    // Abre só com o contexto exato de A (controle positivo); qualquer contexto de B recebe UNAVAILABLE.
+    const expectation = { stagingId: stagedRow.id, outboundMessageId: documentsA[0].id, connectionId, activationId, companyId: companyA, userId: ownerId, linkId, conversationId: conversationA.id };
+    const { stagingId, ...expected } = expectation;
+    expect((await staging.open(stagingId, expected)).subarray(0, 4).toString('latin1')).toBe('%PDF');
+
+    // Troca para B: nenhuma saída de documento nasce em B.
+    model.script = [call('trocar_empresa', { empresa: 'Empresa B' }), say('Agora na Empresa B.')];
+    await process(await inboxEvent({ messageText: 'agora a Empresa B' }));
+    const [conversationB] = await db.select().from(s.neroConversations).where(and(eq(s.neroConversations.linkId, linkId), eq(s.neroConversations.status, 'ACTIVE')));
+    expect(conversationB.companyId).toBe(companyB);
+    expect((await outboundOf(conversationB.id)).filter((row) => row.messageType === 'DOCUMENT')).toHaveLength(0);
+    expect(await db.select().from(s.whatsappWahaPdfStaging).where(eq(s.whatsappWahaPdfStaging.companyId, companyB))).toHaveLength(0);
+    for (const forged of [
+      { ...expected, companyId: companyB },
+      { ...expected, conversationId: conversationB.id },
+      { ...expected, companyId: companyB, conversationId: conversationB.id },
+      { ...expected, companyId: companyB, conversationId: conversationB.id, outboundMessageId: randomUUID() },
+    ]) {
+      await expect(staging.open(stagingId, forged)).rejects.toMatchObject({ code: 'UNAVAILABLE' });
+      await expect(staging.open(stagingId, forged)).rejects.toBeInstanceOf(WahaStagingError);
+    }
+  });
+});

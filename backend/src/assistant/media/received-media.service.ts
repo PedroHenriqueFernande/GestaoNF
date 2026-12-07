@@ -7,6 +7,7 @@ import { FileRejected, FilesService, type FileContext } from '../../files/files.
 import { can, NOT_ALLOWED_GUIDANCE } from '../../permissions/actor.js';
 import { resolveActor } from '../../permissions/permission-resolver.js';
 import { MediaRejectedError } from '../../whatsapp/meta-media.client.js';
+import { WahaTransientError } from '../../whatsapp/waha.client.js';
 import { WhatsAppMediaService, wahaMediaOf } from '../../whatsapp/whatsapp-media.service.js';
 import type { NewMessage } from '../conversation.service.js';
 import type { DbExecutor } from '../db-types.js';
@@ -250,7 +251,7 @@ export class ReceivedMediaService {
       ({ bytes } = await this.media.download(event, { maxBytes: maxFileBytes(media.mimeType), sha256: media.sha256, mimeType: media.mimeType }));
     } catch (error) {
       if (error instanceof MediaRejectedError) return reject(error.reason);
-      this.logger.warn({ event: 'nero_media_download_failed', inboxEventId: eventId, errorType: error instanceof Error ? error.name : 'Unknown' });
+      this.logger.warn({ event: 'nero_media_download_failed', inboxEventId: eventId, errorType: error instanceof Error ? error.name : 'Unknown', ...(error instanceof WahaTransientError ? { errorCode: error.code } : {}) });
       return reject('FAILED');
     }
     const [current] = await db.select({ id: whatsappInboxEvents.id }).from(whatsappInboxEvents).where(pending()).limit(1);
