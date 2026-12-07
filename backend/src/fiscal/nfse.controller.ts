@@ -9,7 +9,7 @@ import { NfseIssuanceService } from './nfse-issuance.service.js';
 import { nfseCancelSchema, nfseEmitSchema, nfseIdSchema, nfsePreviewSchema, nfseSubstitutionSchema } from './nfse.schemas.js';
 import { NfseDocumentActionsService } from './nfse-document-actions.service.js';
 import { NfseReadinessService } from './nfse-readiness.service.js';
-import { nfsePreviewPdf } from './nfse-pdf.js';
+import { nfseDocumentPdf, nfsePreviewPdf } from './nfse-pdf.js';
 
 @ApiTags('NFS-e nacional')
 @ApiBearerAuth()
@@ -57,6 +57,14 @@ export class NfseController {
   @Get('sales/:saleId/nfse/emissions')
   @RequirePermission('sales.access')
   forSale(@Req() req: RequestContext, @Param('saleId') saleId: string) { return this.issuance.forSale(req.companyId!, parseInput(nfseIdSchema, saleId)); }
+
+  /** DANFSe das NFS-e autorizadas da venda, gerado do XML oficial. `inline` para abrir no visualizador do navegador. */
+  @Get('sales/:saleId/nfse/pdf')
+  @RequirePermission('sales.access')
+  async salePdf(@Req() req: RequestContext, @Param('saleId') saleId: string, @Res() reply: FastifyReply) {
+    const { orderCode, documents } = await this.issuance.activeDocumentsForPdf(req.companyId!, parseInput(nfseIdSchema, saleId));
+    return reply.header('Content-Type', 'application/pdf').header('Content-Disposition', `inline; filename="nfse-pedido-${orderCode}.pdf"`).header('Cache-Control', 'private, no-store').send(await nfseDocumentPdf(documents));
+  }
 
   @Get('sales/:saleId/nfse/state')
   @RequirePermission('sales.access')

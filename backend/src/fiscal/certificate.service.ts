@@ -40,6 +40,20 @@ function findIdentity(cert: forge.pki.Certificate): { kind: 'PF' | 'PJ'; taxId: 
   return found[0];
 }
 
+function loadsForTls(pfx: Buffer, passphrase: string) {
+  try { createSecureContext({ pfx, passphrase }); return true; } catch { return false; }
+}
+
+// Muitos A1 ICP-Brasil ainda vêm cifrados com algoritmos legados (RC2-40), que o OpenSSL 3 do Node recusa.
+// O node-forge já os abriu, então o PFX é regravado em AES-256 com a mesma senha, a chave e toda a cadeia.
+function tlsReadyPfx(pfx: Buffer, passphrase: string, key: forge.pki.rsa.PrivateKey, leaf: forge.pki.Certificate, certs: forge.pki.Certificate[]) {
+  if (loadsForTls(pfx, passphrase)) return pfx;
+  const chain = [leaf, ...certs.filter((cert) => cert !== leaf)];
+  const reencoded = Buffer.from(forge.asn1.toDer(forge.pkcs12.toPkcs12Asn1(key, chain, passphrase, { algorithm: 'aes256', count: 10_000 })).getBytes(), 'binary');
+  if (!loadsForTls(reencoded, passphrase)) throw new UnprocessableEntityException('O PFX não pode ser usado pelo servidor para conexão TLS.');
+  return reencoded;
+}
+
 export function readPfx(pfx: Buffer, passphrase: string) {
   if (pfx.length === 0 || pfx.length > MAX_PFX_BYTES || pfx[0] !== 0x30) throw new BadRequestException('Envie um arquivo PFX/P12 de até 2 MB.');
   let store: forge.pkcs12.Pkcs12Pfx;
@@ -76,9 +90,8 @@ export function readPfx(pfx: Buffer, passphrase: string) {
   if (keyUsage && keyUsage.digitalSignature !== true) throw new UnprocessableEntityException('O certificado não permite assinatura digital.');
   const extendedUsage = parsed.getExtension('extKeyUsage') as { clientAuth?: boolean } | undefined;
   if (extendedUsage && !extendedUsage.clientAuth) throw new UnprocessableEntityException('O certificado não permite autenticação TLS de cliente.');
-  try { createSecureContext({ pfx, passphrase }); }
-  catch { throw new UnprocessableEntityException('O PFX não pode ser usado pelo servidor para conexão TLS.'); }
-  return { identity, fingerprintSha256: x509.fingerprint256.replaceAll(':', '').toLowerCase(), serialNumber: x509.serialNumber,
+  const usablePfx = tlsReadyPfx(pfx, passphrase, keyBags[0].key as forge.pki.rsa.PrivateKey, parsed, certBags.flatMap((bag) => bag.cert ? [bag.cert] : []));
+  return { pfx: usablePfx, identity, fingerprintSha256: x509.fingerprint256.replaceAll(':', '').toLowerCase(), serialNumber: x509.serialNumber,
     subjectSummary: x509.subject.slice(0, 500), issuerSummary: x509.issuer.slice(0, 500),
     notBefore: new Date(x509.validFrom), notAfter: new Date(x509.validTo) };
 }
@@ -92,6 +105,7 @@ export class CertificateService {
     try {
       const [company] = await this.database.db.select({ taxId: companies.taxId, status: companies.status }).from(companies).where(eq(companies.id, companyId)).limit(1);
       const details = readPfx(credential.pfx, credential.passphrase);
+      if (details.pfx !== credential.pfx) { credential.pfx.fill(0); credential.pfx = details.pfx; }
       if (!company || company.status !== 'ACTIVE' || details.identity.kind !== 'PJ' || company.taxId !== details.identity.taxId) throw new UnprocessableEntityException('O certificado precisa corresponder ao CNPJ da empresa ativa.');
       const bundlePath = process.env.NFSE_ICP_BRASIL_CA_BUNDLE;
       if (!bundlePath) throw new ServiceUnavailableException('Configure a cadeia confiável ICP-Brasil no servidor. O certificado validado localmente ainda não comprova confiança fiscal.');
@@ -140,7 +154,7 @@ export class CertificateService {
     } finally { payload.fill(0); }
   }
 
-  async credential(companyId: string) {
+  async credential(companyId: string): Promise<{ certificateId: string; pfx: Buffer; passphrase: string }> {
     const [row] = await this.database.db.select().from(companyFiscalCertificates)
       .where(and(eq(companyFiscalCertificates.companyId, companyId), eq(companyFiscalCertificates.status, 'ACTIVE'))).limit(1);
     if (!row || !row.encryptedPayload || row.notAfter <= new Date()) throw new NotFoundException('Certificado ativo e válido não encontrado.');
@@ -172,8 +186,8 @@ export class CertificateService {
     if (!passphrase || passphrase.length > 1024) throw new BadRequestException('Informe a senha do certificado.');
     const details = readPfx(pfx, passphrase);
     const id = randomUUID();
-    const encryptedPayload = this.encrypt(companyId, id, pfx, passphrase);
     try {
+      const encryptedPayload = this.encrypt(companyId, id, details.pfx, passphrase);
       await this.database.db.transaction(async (tx) => {
         await tx.execute(sql`SELECT id FROM companies WHERE id = ${companyId} FOR UPDATE`);
         await requireMembershipPermission(tx, userId, companyId, 'company.certificate', 'POST /fiscal/certificate');
@@ -194,7 +208,7 @@ export class CertificateService {
           encryptedPayload, encryptionKeyId: this.keyId(), createdByUserId: userId });
         await tx.insert(companyFiscalCertificateEvents).values({ companyId, certificateId: id, actorUserId: userId, action: 'INSTALLED' });
       });
-    } finally { pfx.fill(0); }
+    } finally { pfx.fill(0); details.pfx.fill(0); }
     return this.view(companyId);
   }
 

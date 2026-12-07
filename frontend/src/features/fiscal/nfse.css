@@ -2,6 +2,8 @@
 .nfse-sale-actions small { display: block; max-width: 300px; margin-top: 7px; color: #6b8090; font-size: 11px; }
 .nfse-backdrop { position: fixed; inset: 0; z-index: 1400; display: flex; align-items: center; justify-content: center; padding: 24px; background: #0c253a75; backdrop-filter: blur(2px); }
 .nfse-dialog { display: flex; flex-direction: column; width: min(1040px, 100%); max-height: calc(100dvh - 48px); background: #f4f7f9; border-radius: 12px; box-shadow: 0 22px 80px #102e4140; outline: none; }
+.nfse-dialog--compact { width: min(540px, 100%); }
+.nfse-dialog--compact .nfse-action-form { margin-top: 0; }
 .nfse-dialog > header { display: flex; align-items: center; justify-content: space-between; padding: 24px 28px; background: #fff; border-bottom: 1px solid #dce6ec; border-radius: 12px 12px 0 0; }
 .nfse-dialog > header span { font-size: 10px; font-weight: 700; letter-spacing: 1.8px; color: #14718a; }
 .nfse-dialog h2 { margin: 5px 0 0; font-size: 23px; color: #193443; }
@@ -108,7 +110,7 @@
 .nfse-action-form > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .nfse-action-form button { margin-top: 0; }
 
-/* Botão de NFS-e da linha do Portal de Serviços (Emitir NFS-e → Emitindo… → Ver nota). */
+/* Botão de NFS-e da linha do Portal de Serviços (Emitir NFS-e → Emitindo… → Visualizar nota). */
 .nfse-row { display: inline-flex; align-items: center; gap: 6px; }
 .nfse-row-action { min-width: 104px; height: 30px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 11px; border: 1px solid #cfdde5; border-radius: 5px; background: #fff; color: var(--primary-dark); font-size: 11px; font-weight: 700; white-space: nowrap; cursor: pointer; transition: background-color .15s ease, border-color .15s ease, color .15s ease; }
 .nfse-row-action:hover { border-color: var(--primary); background: #f1f8fa; }

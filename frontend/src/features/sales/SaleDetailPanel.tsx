@@ -9,7 +9,7 @@ import { SaleDiscardDialog } from './SaleDiscardDialog';
 import { noSaleActions, saleActions } from './sale-permissions';
 import { usePermissions } from '../permissions/usePermissions';
 import { SaleDropdown } from './SaleDropdown';
-import { NfseSaleActions } from '../fiscal/NfseSaleActions';
+import { NfseSaleActions, nfsePermissions } from '../fiscal/NfseSaleActions';
 
 const currency = (value: string) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(value));
 const date = (value: string | null) => value ? new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC' }).format(new Date(`${value}T12:00:00Z`)) : 'Não informada';
@@ -76,7 +76,7 @@ export function SaleDetailPanel({ userId, companyId, saleId, onClose, onChanged,
     onSuccess: (detail) => updated(detail, 'Recebimento estornado.'), onError: (cause) => setError(cause instanceof Error ? cause.message : 'Não foi possível estornar.') });
 
   return <div className="sale-detail-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><aside ref={panelRef} className="sale-detail" role="dialog" aria-modal="true" aria-labelledby="sale-detail-title">
-    <header className="sale-detail__header"><div><span>PEDIDO DE SERVIÇOS</span><h2 id="sale-detail-title">{sale.data ? `#${sale.data.orderCode}` : 'Carregando pedido'}</h2></div>{sale.data && <SaleActionsMenu orderCode={sale.data.orderCode} companyId={companyId} actions={actions} onEdit={() => onEdit(sale.data!)} onDelete={setDeleteTrigger} onDiscard={setDiscardTrigger} />}<button ref={closeButtonRef} type="button" data-workspace-close onClick={onClose} aria-label="Fechar detalhes"><X size={20} /></button></header>
+    <header className="sale-detail__header"><div><span>PEDIDO DE SERVIÇOS</span><h2 id="sale-detail-title">{sale.data ? `#${sale.data.orderCode}` : 'Carregando pedido'}</h2></div>{sale.data && <SaleActionsMenu orderCode={sale.data.orderCode} companyId={companyId} actions={actions} nfse={{ saleId, confirmed: sale.data.status === 'CONFIRMED', permissions: nfsePermissions(access), onNotice: setError }} onEdit={() => onEdit(sale.data!)} onDelete={setDeleteTrigger} onDiscard={setDiscardTrigger} />}<button ref={closeButtonRef} type="button" data-workspace-close onClick={onClose} aria-label="Fechar detalhes"><X size={20} /></button></header>
     {sale.isPending ? <div className="sale-detail__loading">Carregando dados do pedido...</div> : sale.isError ? <div className="sale-detail__loading">Não foi possível carregar o pedido. <button onClick={() => sale.refetch()}>Tentar novamente</button></div> : <div className="sale-detail__scroll">
       <div className="sale-detail__intro"><div><span>{sale.data.customerNameSnapshot}</span><strong>{currency(sale.data.totalAmount)}</strong></div><span className={`sale-status sale-status--${sale.data.status.toLowerCase()}`}>{sale.data.status === 'CONFIRMED' ? 'Confirmado' : sale.data.status === 'DRAFT' ? 'Rascunho' : 'Excluída'}</span></div>
       {sale.data.status === 'DRAFT' && actions.edit && <button type="button" className="button button--primary sale-detail__resume" onClick={() => onEdit(sale.data!)}>Continuar lançamento</button>}

@@ -1,15 +1,14 @@
 .danfse-preview { display: grid; gap: 18px; }
-.danfse-sheet { position: relative; background: #fff; color: #252e33; border: 1px solid #8f9ca4; box-shadow: 0 3px 12px #17374a13; font-family: Arial, Helvetica, sans-serif; }
-.danfse-sheet::after { content: 'PRÉVIA'; position: absolute; left: 50%; top: 48%; transform: translate(-50%, -50%) rotate(-28deg); color: #c43d3015; font-size: clamp(68px, 12vw, 130px); font-weight: 800; letter-spacing: .12em; pointer-events: none; }
-.danfse-banner { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 9px 14px; background: #fff1ec; border-bottom: 2px solid #b53829; color: #9b3024; font-size: 11px; }
-.danfse-banner span { font-weight: 400; }
+.danfse-sheet { position: relative; overflow: hidden; background: #fff; color: #252e33; border: 1px solid #8f9ca4; box-shadow: 0 3px 12px #17374a13; font-family: Arial, Helvetica, sans-serif; }
+/* Marca d'água diagonal, como a do PDF da prévia (nfse-pdf.ts): a prévia não é documento fiscal. */
+.danfse-sheet::after { content: 'NOTA NÃO OFICIAL'; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-32deg); color: #1f2a301c; font-size: clamp(44px, 7.5vw, 92px); font-weight: 800; letter-spacing: .06em; white-space: nowrap; pointer-events: none; }
 .danfse-header { display: grid; grid-template-columns: 1fr 1.4fr 1fr; align-items: center; min-height: 74px; gap: 12px; padding: 11px 14px; background: #f3f4f4; border-bottom: 1px solid #707b83; text-align: center; }
 .danfse-header > div:nth-child(2) strong, .danfse-header > div:nth-child(2) span, .danfse-header > div:last-child small { display: block; }
 .danfse-header > div:nth-child(2) strong { font-size: 14px; }
 .danfse-header > div:nth-child(2) span { font-size: 11px; }
+.danfse-header__warning { display: block; margin-top: 3px; color: #b3261e; font-size: 11px; font-style: normal; font-weight: 700; }
 .danfse-header > div:last-child { text-align: right; font-size: 10px; }
-.danfse-wordmark { justify-self: start; font-size: 29px; color: #42865c; font-weight: 800; letter-spacing: -2px; }
-.danfse-wordmark span { color: #41539b; }
+.danfse-logo { justify-self: start; display: block; width: 100%; max-width: 210px; height: auto; }
 .danfse-section { border-bottom: 1px solid #839098; }
 .danfse-section h4 { margin: 0; padding: 6px 12px; background: #f3f4f4; border-bottom: 1px solid #c5cdd1; font-size: 10px; text-transform: uppercase; letter-spacing: .035em; }
 .danfse-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }

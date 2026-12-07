@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
-import { AlertCircle, Download, Eye, LoaderCircle, RefreshCw, Replace, Send, ShieldCheck, Undo2, X } from 'lucide-react';
+import { AlertCircle, Download, Eye, FileText, LoaderCircle, RefreshCw, Replace, Send, ShieldCheck, Undo2, X } from 'lucide-react';
 import { api } from '../../api/client';
 import type { NfsePreviewInput } from '../../api/nfse.types';
 import { usePermissions, type PermissionView } from '../permissions/usePermissions';
@@ -16,26 +16,34 @@ export const nfsePermissions = (access: Pick<PermissionView, 'can'>): NfsePermis
   ({ issue: access.can('sales.nfse_issue'), cancel: access.can('sales.nfse_cancel'), correct: access.can('sales.nfse_edit') });
 
 /**
- * Prévia da NFS-e em PDF numa nova guia, no visualizador do navegador (imprimir ou baixar, sem salvar no computador).
+ * Abre um PDF numa nova guia, no visualizador do navegador (imprimir ou baixar, sem salvar no computador).
  * A guia abre já no clique: aberta depois das chamadas, o navegador a bloquearia como pop-up. Em erro, ela é fechada.
  */
-export async function openNfsePreviewPdf(companyId: string, saleId: string, saleVersion: number) {
+async function openPdfTab(title: string, waiting: string, load: () => Promise<Blob>) {
   const tab = window.open('', '_blank');
   if (tab) {
-    tab.document.title = 'Prévia da NFS-e';
+    tab.document.title = title;
     tab.document.body.style.cssText = 'margin:0;display:grid;place-items:center;height:100vh;font:14px system-ui,sans-serif;color:#5b6b75;background:#f5f7f9';
-    tab.document.body.textContent = 'Preparando a prévia da NFS-e…';
+    tab.document.body.textContent = waiting;
   }
   try {
-    const preview = await api.previewNfse(companyId, saleId, { expectedSaleVersion: saleVersion }, crypto.randomUUID());
-    const pdf = await api.nfsePreviewPdf(companyId, preview.id);
+    const pdf = await load();
     // A URL fica válida enquanto o sistema estiver aberto: o visualizador a usa de novo para imprimir e baixar.
     const url = URL.createObjectURL(pdf.type === 'application/pdf' ? pdf : new Blob([pdf], { type: 'application/pdf' }));
     if (tab && !tab.closed) tab.location.href = url; else window.open(url, '_blank');
   } catch (cause) { tab?.close(); throw cause; }
 }
 
-function download(blob: Blob, name: string) { const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = name; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000); }
+/** Prévia da NFS-e (dados atuais da venda, sem valor fiscal). */
+export const openNfsePreviewPdf = (companyId: string, saleId: string, saleVersion: number) => openPdfTab('Prévia da NFS-e', 'Preparando a prévia da NFS-e…', async () => {
+  const preview = await api.previewNfse(companyId, saleId, { expectedSaleVersion: saleVersion }, crypto.randomUUID());
+  return api.nfsePreviewPdf(companyId, preview.id);
+});
+
+/** A NFS-e autorizada da venda, gerada do XML oficial. É o que "Visualizar nota" mostra. */
+export const openNfseDocumentPdf = (companyId: string, saleId: string) => openPdfTab('NFS-e', 'Gerando o PDF da NFS-e…', () => api.nfseSalePdf(companyId, saleId));
+
+export function download(blob: Blob, name: string) { const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = name; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000); }
 
 export function NfseSaleActions({ companyId, saleId, saleVersion, disabled = false }: { companyId: string; saleId: string; saleVersion: number; disabled?: boolean }) {
   const [mode, setMode] = useState<'emit' | 'history' | null>(null);
@@ -53,6 +61,12 @@ export function NfseSaleActions({ companyId, saleId, saleVersion, disabled = fal
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Não foi possível gerar a prévia.'); }
     finally { setOpening(false); }
   }
+  async function openNote() {
+    setOpening(true); setError('');
+    try { await openNfseDocumentPdf(companyId, saleId); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Não foi possível abrir a NFS-e.'); }
+    finally { setOpening(false); }
+  }
   const substitution = state.data?.substitution;
   const emitMode = state.data?.emitMode ?? null;
   const canPreview = nfse.issue || nfse.correct;
@@ -60,12 +74,14 @@ export function NfseSaleActions({ companyId, saleId, saleVersion, disabled = fal
   const canEmit = emitMode === 'SUBSTITUTION' ? nfse.correct : emitMode !== null && nfse.issue;
   const hasHistory = !!(state.data?.hasActiveDocuments || state.data?.inProgress);
   const emitLabel = canEmit ? (emitMode === 'SUBSTITUTION' ? 'Emitir substituta' : 'Emitir NFS-e') : 'Ver NFS-e';
+  /** Sem emissão a fazer e com nota autorizada, o botão mostra a própria nota em PDF; cancelar, substituir e baixar o XML ficam no menu ⋯ da venda. */
+  const showsNote = !canEmit && !!state.data?.hasActiveDocuments;
   return <div className="nfse-sale-actions">
     {substitution && <div className="nfse-banner" role="status"><Replace size={17} /><p><strong>Substituição da NFS-e nº {substitution.number} em andamento.</strong><span>Corrija a venda e clique em “Emitir substituta”. A nota atual só é substituída quando a nova for autorizada.</span></p>
       {nfse.correct && <button type="button" className="button button--secondary" disabled={discard.isPending} onClick={() => discard.mutate()}>{discard.isPending ? <LoaderCircle size={14} className="is-spinning" /> : <Undo2 size={14} />} Desistir</button>}</div>}
     {error && <p role="alert" className="nfse-alert">{error}</p>}
     <div className="nfse-sale-actions__buttons">{canPreview && <button type="button" className="button button--secondary" onClick={() => void openPreview()} disabled={disabled || opening}>{opening ? <LoaderCircle size={15} className="is-spinning" /> : <Eye size={15} />} Pré-visualizar NFS-e</button>}
-      {(canEmit || hasHistory) && <button type="button" className={`button button--primary${canEmit ? '' : ' nfse-sale-actions__history'}`} onClick={() => setMode(canPreview ? 'emit' : 'history')} disabled={disabled}><Send size={15} /> {emitLabel}</button>}</div>
+      {(canEmit || hasHistory) && <button type="button" className={`button button--primary${canEmit ? '' : ' nfse-sale-actions__history'}`} onClick={() => showsNote ? void openNote() : setMode(canPreview ? 'emit' : 'history')} disabled={disabled || (showsNote && opening)}>{showsNote ? <FileText size={15} /> : <Send size={15} />} {emitLabel}</button>}</div>
     {disabled && <small>Salve as alterações para usar os dados atualizados na nota.</small>}
     {mode && createPortal(<NfseDialog key={`${companyId}:${saleId}`} companyId={companyId} saleId={saleId} saleVersion={saleVersion} mode={mode} nfse={nfse} onClose={() => setMode(null)} />, document.body)}
   </div>;

@@ -1,6 +1,6 @@
-import { parseFiscalXml, signXml, tag, validateFiscalXml, type SignatureProfile } from './nfse-contract.js';
+import { ACCESS_KEY_PATTERN, NFSE_LAYOUT_VERSION, fiscalTimestamp, parseFiscalXml, signXml, tag, validateFiscalXml, type SignatureProfile } from './nfse-contract.js';
 
-/** Event contract for the national NFS-e (pedRegEvento / evento v1.01, Produção Restrita 20261020). */
+/** Event contract for the national NFS-e (pedRegEvento / evento v1.01, Produção Restrita 20261124). */
 export const NFSE_NS = 'http://www.sped.fazenda.gov.br/nfse';
 export const CANCELLATION_EVENT = '101101';
 export const SUBSTITUTION_CANCELLATION_EVENT = '105102';
@@ -9,14 +9,11 @@ export type CancellationReason = typeof CANCELLATION_REASONS[number];
 
 export function eventIdentifier(accessKey: string, eventType: string = CANCELLATION_EVENT) {
   // TSIdPedRegEvt: "PRE" + chave de acesso (50) + código do evento (6) = 59 caracteres.
-  if (!/^\d{8}[12][0-9A-Z]{14}\d{27}$/.test(accessKey) || !/^\d{6}$/.test(eventType)) throw new Error('Chave de acesso inválida para o pedido de evento.');
+  if (!ACCESS_KEY_PATTERN.test(accessKey) || !/^\d{6}$/.test(eventType)) throw new Error('Chave de acesso inválida para o pedido de evento.');
   return `PRE${accessKey}${eventType}`;
 }
 
-export function fiscalTimestamp(at: Date) {
-  if (Number.isNaN(at.valueOf())) throw new Error('Data do evento inválida.');
-  return at.toISOString().replace(/\.\d{3}Z$/, '+00:00');
-}
+export { fiscalTimestamp };
 
 export function buildCancellationRequest(input: { accessKey: string; authorTaxId: string; reasonCode: CancellationReason; reasonText: string; environment: 'HOMOLOGATION' | 'PRODUCTION'; at: Date }) {
   const reasonText = input.reasonText.trim();
@@ -24,7 +21,7 @@ export function buildCancellationRequest(input: { accessKey: string; authorTaxId
   if (reasonText.length < 15 || reasonText.length > 255) throw new Error('A justificativa do cancelamento deve ter de 15 a 255 caracteres.');
   if (!/^[0-9A-Z]{14}$/.test(input.authorTaxId)) throw new Error('CNPJ do autor do evento inválido.');
   const id = eventIdentifier(input.accessKey);
-  return `<?xml version="1.0" encoding="UTF-8"?><pedRegEvento xmlns="${NFSE_NS}" versao="1.01"><infPedReg Id="${id}">${tag('tpAmb', input.environment === 'HOMOLOGATION' ? '2' : '1')}${tag('verAplic', 'GestaoNF-1.0')}${tag('dhEvento', fiscalTimestamp(input.at))}${tag('CNPJAutor', input.authorTaxId)}${tag('chNFSe', input.accessKey)}<e101101>${tag('xDesc', 'Cancelamento de NFS-e')}${tag('cMotivo', input.reasonCode)}${tag('xMotivo', reasonText)}</e101101></infPedReg></pedRegEvento>`;
+  return `<?xml version="1.0" encoding="UTF-8"?><pedRegEvento xmlns="${NFSE_NS}" versao="${NFSE_LAYOUT_VERSION}"><infPedReg Id="${id}">${tag('tpAmb', input.environment === 'HOMOLOGATION' ? '2' : '1')}${tag('verAplic', 'GestaoNF-1.0')}${tag('dhEvento', fiscalTimestamp(input.at))}${tag('CNPJAutor', input.authorTaxId)}${tag('chNFSe', input.accessKey)}<e101101>${tag('xDesc', 'Cancelamento de NFS-e')}${tag('cMotivo', input.reasonCode)}${tag('xMotivo', reasonText)}</e101101></infPedReg></pedRegEvento>`;
 }
 
 export function signEvent(xml: string, key: string, cert: string, profile: SignatureProfile) {

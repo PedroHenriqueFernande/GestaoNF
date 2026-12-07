@@ -448,6 +448,8 @@ export const api = {
   nfseEmissions: (companyId: string, saleId: string) => request<NfseEmission[]>(`/sales/${saleId}/nfse/emissions`, {}, { companyId }),
   reconcileNfse: (companyId: string, id: string) => request<NfseEmission>(`/fiscal/nfse/dps/${id}/reconcile`, { method: 'POST' }, { companyId }),
   nfseXml: (companyId: string, id: string) => requestBlob(`/fiscal/nfse/documents/${id}/xml`, companyId),
+  /** DANFSe das NFS-e autorizadas da venda, gerado pelo servidor a partir do XML oficial. */
+  nfseSalePdf: (companyId: string, saleId: string) => requestBlob(`/sales/${saleId}/nfse/pdf`, companyId),
   nfseState: (companyId: string, saleId: string) => request<NfseSaleState>(`/sales/${saleId}/nfse/state`, {}, { companyId }),
   cancelNfse: (companyId: string, documentId: string, key: string, input: NfseCancelInput) => request<NfseCancellation>(`/fiscal/nfse/documents/${documentId}/cancel`, { method: 'POST', headers: { 'Idempotency-Key': key }, body: json(input) }, { companyId }),
   reconcileNfseCancellation: (companyId: string, eventId: string) => request<NfseCancellation>(`/fiscal/nfse/document-events/${eventId}/reconcile`, { method: 'POST' }, { companyId }),

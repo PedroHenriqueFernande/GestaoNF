@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowRight, FileCheck2, LockKeyhole, ShieldCheck } from 'lucide-react';
+import { ArrowRight, LockKeyhole, ShieldCheck, Sparkles } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { api, ApiError } from '../../api/client';
 import { Brand } from '../../components/Brand';
+import heroImage from '../../assets/auth/nero-whatsapp.webp';
+import heroImageSmall from '../../assets/auth/nero-whatsapp-960.webp';
+import './auth.css';
 
 const schema = z.object({
   name: z.string(),
@@ -43,17 +46,28 @@ export function AuthScreen() {
 
   return (
     <main className="auth-layout">
-      <div className="auth-top"><Brand /></div>
-      <section className="auth-shell" aria-label="Acesso ao GestãoNF">
-        <div className="auth-intro">
-          <div className="auth-eyebrow"><FileCheck2 size={16} /> GESTÃO ORGANIZADA</div>
-          <h1>Seus clientes.<br /><span>Sua operação em ordem.</span></h1>
-          <p>Um cadastro claro e confiável para acompanhar quem compra de você e preparar cada atendimento para a emissão fiscal.</p>
-          <div className="auth-points">
-            <div><ShieldCheck size={18} /><span>Dados separados por empresa</span></div>
-            <div><FileCheck2 size={18} /><span>Cadastro pronto para crescer com sua gestão</span></div>
-          </div>
+      <section className="auth-visual" aria-label="Conheça o GestãoNF">
+        <div className="auth-visual__brand"><Brand /></div>
+        <figure className="auth-visual__media">
+          <img
+            src={heroImage}
+            srcSet={`${heroImageSmall} 960w, ${heroImage} 1507w`}
+            sizes="(max-width: 960px) 100vw, 60vw"
+            width={1507}
+            height={940}
+            fetchPriority="high"
+            decoding="async"
+            alt="Empreendedor pede ao Nero, por áudio no WhatsApp, para lançar uma venda e emitir a nota fiscal; o Nero responde com a venda registrada e o PDF da NFS-e."
+          />
+        </figure>
+        <div className="auth-visual__caption">
+          <p className="auth-visual__eyebrow"><Sparkles size={14} aria-hidden="true" /> NERO · SEU ASSISTENTE NO WHATSAPP</p>
+          <h1>Venda, emita e gerencie.<br /><span>Sem perder tempo.</span></h1>
+          <p className="auth-visual__lead">Peça por mensagem ou áudio: o Nero lança a venda e emite a nota fiscal para você.</p>
         </div>
+      </section>
+      <section className="auth-panel" aria-label="Acesso ao GestãoNF">
+        <div className="auth-panel__brand"><Brand /></div>
         <div className="auth-card">
           <div className="auth-card__icon"><LockKeyhole size={22} /></div>
           <p className="eyebrow">ACESSO AO SISTEMA</p>
@@ -70,8 +84,8 @@ export function AuthScreen() {
           </form>
           <div className="auth-switch">{mode === 'login' ? 'Ainda não tem uma conta?' : 'Já tem uma conta?'} <button type="button" onClick={() => changeMode(mode === 'login' ? 'register' : 'login')}>{mode === 'login' ? 'Criar conta' : 'Entrar'}</button></div>
         </div>
+        <footer className="auth-footer"><ShieldCheck size={13} aria-hidden="true" /> Dados separados por empresa · GestãoNF</footer>
       </section>
-      <footer className="auth-footer">GestãoNF · Gestão com clareza</footer>
     </main>
   );
 }

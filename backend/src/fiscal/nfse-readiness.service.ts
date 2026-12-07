@@ -5,7 +5,7 @@ import { isValidCnpj } from '../customers/tax-id.js';
 import { DatabaseService } from '../database/database.module.js';
 import { CertificateService } from './certificate.service.js';
 import { dpsIdentifier } from './nfse-contract.js';
-import { NationalNfseClient, nationalErrors } from './nfse-national.client.js';
+import { NationalNfseClient, dpsLookupPath, nationalErrors } from './nfse-national.client.js';
 import { requireMembershipPermission, requireMembershipPolicy } from '../permissions/permission-resolver.js';
 
 export type ReadinessCheck = { code: string; label: string; status: 'OK' | 'WARNING' | 'ERROR'; message: string };
@@ -63,7 +63,7 @@ export class NfseReadinessService {
     const [company] = await this.database.db.select({ taxId: companies.taxId, city: companies.cityIbgeCode }).from(companies).where(eq(companies.id, companyId)).limit(1);
     const series = this.selectSeries(await this.compatibleSeries(companyId, company.taxId, company.city));
     if (!series) throw new UnprocessableEntityException({ code: 'SERIES_REQUIRED', message: 'Configure uma série padrão de homologação para fazer o teste de conexão.' });
-    const probe = `/dps/${encodeURIComponent(dpsIdentifier(series.municipalityIbgeCode, series.issuerTaxIdSnapshot, series.seriesNumber, series.nextNumber.toString()))}`;
+    const probe = dpsLookupPath(dpsIdentifier(series.municipalityIbgeCode, series.issuerTaxIdSnapshot, series.seriesNumber, series.nextNumber.toString()));
     try {
       const response = await this.certificates.withSigningCredential(companyId, credential => this.client.call('GET', probe, credential, undefined, undefined, true));
       const errors = nationalErrors(response.body);

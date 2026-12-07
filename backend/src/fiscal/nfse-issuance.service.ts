@@ -129,6 +129,17 @@ export class NfseIssuanceService {
     return this.get(companyId, dps.emissionId);
   }
 
+  /** Notas autorizadas (vigentes) da venda, na ordem de autorização, com o XML oficial que alimenta o DANFSe. */
+  async activeDocumentsForPdf(companyId: string, saleId: string) {
+    const state = await saleFiscalState(this.database.db, companyId, saleId);
+    if (!state.activeDocuments.length) throw new NotFoundException('Esta venda não tem NFS-e autorizada.');
+    const [sale] = await this.database.db.select({ orderCode: sales.orderCode }).from(sales).where(and(eq(sales.companyId, companyId), eq(sales.id, saleId))).limit(1);
+    if (!sale) throw new NotFoundException('Venda não encontrada.');
+    const rows = await this.database.db.select({ officialXml: nfseDocuments.officialXml, status: nfseDocuments.status }).from(nfseDocuments)
+      .where(and(eq(nfseDocuments.companyId, companyId), inArray(nfseDocuments.id, state.activeDocuments.map(document => document.id)))).orderBy(asc(nfseDocuments.authorizedAt));
+    return { orderCode: sale.orderCode, documents: rows.map(row => ({ officialXml: row.officialXml, status: row.status as 'AUTHORIZED', orderCode: sale.orderCode })) };
+  }
+
   async document(companyId: string, id: string) {
     const [document] = await this.database.db.select().from(nfseDocuments).where(and(eq(nfseDocuments.companyId, companyId), eq(nfseDocuments.id, id))).limit(1);
     if (!document) throw new NotFoundException('Documento não encontrado.');

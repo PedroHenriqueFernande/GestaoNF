@@ -1,15 +1,26 @@
-import { useId, useLayoutEffect, useState, type CSSProperties } from 'react';
+import { Fragment, useId, useLayoutEffect, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
+import { useQuery } from '@tanstack/react-query';
 import { MoreHorizontal } from 'lucide-react';
 import { useNavigate } from 'react-router';
+import { api } from '../../api/client';
 import { useDropdown } from '../../components/useDropdown';
+import { NfseActionDialog, type NfseActionKind } from '../fiscal/NfseActionForm';
+import { download, type NfsePermissions } from '../fiscal/NfseSaleActions';
 import { saleFinancePath, type SaleActions } from './sale-permissions';
 
+/** NFS-e da venda no menu: só para venda confirmada. Erros (do XML) vão para `onNotice`. */
+export type SaleMenuNfse = { saleId: string; confirmed: boolean; permissions: NfsePermissions; onNotice: (text: string) => void };
+
 /** Menu ⋯ da venda (D15, APG Menu Button). Não renderiza nada sem ações permitidas. */
-export function SaleActionsMenu({ orderCode, actions, onEdit, onDelete, onDiscard, className = '' }: {
-  orderCode: string; companyId: string; actions: SaleActions; onEdit: () => void;
+export function SaleActionsMenu({ orderCode, companyId, actions, nfse, onEdit, onDelete, onDiscard, className = '' }: {
+  orderCode: string; companyId: string; actions: SaleActions; nfse?: SaleMenuNfse; onEdit: () => void;
   onDelete: (trigger: HTMLButtonElement | null) => void; onDiscard: (trigger: HTMLButtonElement | null) => void; className?: string;
 }) {
   const navigate = useNavigate();
+  const [nfseAction, setNfseAction] = useState<{ kind: NfseActionKind; document: { id: string; number: string } } | null>(null);
+  // Mesma chave do botão de NFS-e da linha: o estado vem do cache compartilhado, sem outra requisição.
+  const nfseState = useQuery({ queryKey: ['nfse-state', companyId, nfse?.saleId], queryFn: () => api.nfseState(companyId, nfse!.saleId), enabled: !!nfse?.confirmed, staleTime: 30_000 });
   const menu = useDropdown();
   const { open, close, triggerRef, panelRef } = menu;
   const menuId = useId();
@@ -59,10 +70,18 @@ export function SaleActionsMenu({ orderCode, actions, onEdit, onDelete, onDiscar
     };
   }, [open, close, triggerRef, panelRef]);
 
-  if (!actions.edit && !actions.remove && !actions.discard && !actions.finance) return null;
+  const documents = nfse?.confirmed ? nfseState.data?.activeDocuments ?? [] : [];
+  /** Com cancelamento ou substituição em curso, a nota só pode ser baixada. */
+  const nfseIdle = !nfseState.data?.inProgress;
+  if (!actions.edit && !actions.remove && !actions.discard && !actions.finance && !documents.length) return null;
   const label = `Ações da venda #${orderCode}`;
   const choose = (action: () => void) => { close(); action(); };
   const goToFinance = () => navigate(saleFinancePath(orderCode));
+  const numbered = (text: string, number: string) => documents.length > 1 ? `${text} nº ${number}` : text;
+  const saveXml = async (id: string, number: string) => {
+    try { download(await api.nfseXml(companyId, id), `nfse-${number.replace(/[^0-9A-Za-z-]/g, '')}.xml`); }
+    catch (cause) { nfse?.onNotice(cause instanceof Error && cause.message ? cause.message : 'Não foi possível baixar o XML da NFS-e.'); }
+  };
   // stopPropagation: o clique no ⋯ não pode abrir a linha da tabela (D15).
   return <div ref={menu.rootRef} className={`dropdown sale-actions ${className}`} onClick={(event) => event.stopPropagation()}>
     <button ref={triggerRef} type="button" className="sale-actions__trigger" aria-haspopup="menu" aria-expanded={open} aria-controls={menuId} aria-label={label}
@@ -74,6 +93,13 @@ export function SaleActionsMenu({ orderCode, actions, onEdit, onDelete, onDiscar
       {actions.finance && <button type="button" role="menuitem" className="dropdown-item" onClick={() => choose(goToFinance)}>Ir para o financeiro</button>}
       {actions.remove && <button type="button" role="menuitem" className="dropdown-item" onClick={() => choose(() => onDelete(triggerRef.current))}>Excluir</button>}
       {actions.discard && <button type="button" role="menuitem" className="dropdown-item" onClick={() => choose(() => onDiscard(triggerRef.current))}>Descartar rascunho</button>}
+      {documents.map((document, index) => <Fragment key={document.id}>
+        {(index > 0 || actions.edit || actions.finance || actions.remove || actions.discard) && <div role="separator" className="dropdown-separator" />}
+        <button type="button" role="menuitem" className="dropdown-item" onClick={() => choose(() => void saveXml(document.id, document.number))}>{numbered('Baixar XML da NFS-e', document.number)}</button>
+        {nfseIdle && nfse?.permissions.correct && document.canSubstitute && <button type="button" role="menuitem" className="dropdown-item" onClick={() => choose(() => setNfseAction({ kind: 'substitute', document }))}>{numbered('Substituir NFS-e', document.number)}</button>}
+        {nfseIdle && nfse?.permissions.cancel && document.canCancel && <button type="button" role="menuitem" className="dropdown-item" onClick={() => choose(() => setNfseAction({ kind: 'cancel', document }))}>{numbered('Cancelar NFS-e', document.number)}</button>}
+      </Fragment>)}
     </div>
+    {nfse && nfseAction && createPortal(<NfseActionDialog companyId={companyId} saleId={nfse.saleId} document={nfseAction.document} kind={nfseAction.kind} onClose={() => setNfseAction(null)} />, window.document.body)}
   </div>;
 }

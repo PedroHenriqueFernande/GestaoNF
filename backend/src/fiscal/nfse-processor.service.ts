@@ -6,7 +6,7 @@ import { DatabaseService } from '../database/database.module.js';
 import { R2StorageService } from '../files/r2-storage.service.js';
 import { CertificateService } from './certificate.service.js';
 import { buildDps, emissionTimestamp, hash, parseFiscalXml, signDps, validateFiscalXml } from './nfse-contract.js';
-import { NationalNfseClient, classifyResponse, extractOfficialXml, nationalErrors, rawBodySummary, transportRefusal } from './nfse-national.client.js';
+import { NationalNfseClient, classifyResponse, dpsLookupPath, extractOfficialXml, nationalErrors, rawBodySummary, transportRefusal } from './nfse-national.client.js';
 import type { NfseSnapshot } from './nfse.types.js';
 import { assertRequesterAllowed } from './nfse-requester.js';
 
@@ -40,7 +40,7 @@ export class NfseProcessorService {
       if (dps.environment !== 'HOMOLOGATION') throw new Error('Emissão em produção ainda não está implementada.');
       return await this.certificates.withSigningCredential(companyId, async credential => {
         if (dps.status === 'UNKNOWN' || dps.sentAt) {
-          const lookup = await this.attempt(dps, 'LOOKUP_DPS', () => this.client.call('GET', `/dps/${encodeURIComponent(dps.identifier!)}`, credential));
+          const lookup = await this.attempt(dps, 'LOOKUP_DPS', () => this.client.call('GET', dpsLookupPath(dps.identifier!), credential));
           if (lookup.status === 200 && typeof lookup.body.chaveAcesso === 'string') {
             const found = await this.attempt(dps, 'FETCH_NFSE', () => this.client.call('GET', `/nfse/${encodeURIComponent(lookup.body.chaveAcesso as string)}`, credential));
             const xml = extractOfficialXml(found.body);

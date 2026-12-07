@@ -1,4 +1,5 @@
 import type { NfseGroup, NfseParty, NfsePreview } from '../../api/nfse.types';
+import nfseLogo from '../../assets/nfse-logo.png';
 import './danfse-preview.css';
 
 const money = (value: string) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(value));
@@ -27,8 +28,7 @@ function Document({ preview, group, index }: { preview: NfsePreview; group: Nfse
   const environment = preview.environment === 'HOMOLOGATION' ? 'Homologação' : preview.environment === 'PRODUCTION' ? 'Produção' : 'Não configurado';
   const regime = preview.simplesOption === '2' ? 'MEI / SIMEI' : preview.simplesOption === '3' ? 'ME/EPP no Simples Nacional' : null;
   return <article className="danfse-sheet" aria-label={`Prévia da NFS-e ${index + 1}`}>
-    <div className="danfse-banner"><strong>PRÉ-VISUALIZAÇÃO - DOCUMENTO NÃO EMITIDO</strong><span>Sem validade fiscal ou jurídica · Sem chave de acesso e QR Code</span></div>
-    <header className="danfse-header"><div className="danfse-wordmark">NFS<span>-e</span></div><div><strong>DANFSe v2.0</strong><span>Documento Auxiliar da NFS-e · modelo de prévia</span></div><div><small>Município: {preview.issuer.cityName || missing}</small><small>Ambiente da série: {environment}</small></div></header>
+    <header className="danfse-header"><img className="danfse-logo" src={nfseLogo} alt="NFS-e – Nota Fiscal de Serviço Eletrônica" width={720} height={144} /><div><strong>DANFSe v2.0</strong><span>Documento Auxiliar da NFS-e</span><em className="danfse-header__warning">NFS-e sem validade jurídica</em></div><div><small>Município: {preview.issuer.cityName || missing}</small><small>Ambiente da série: {environment}</small></div></header>
     <section className="danfse-section"><h4>Identificação da NFS-e</h4><div className="danfse-grid danfse-grid--identification">
       <Field label="Chave de acesso da NFS-e" value="Atribuída somente após autorização" />
       <Field label="Número da NFS-e" value="Não emitida" />

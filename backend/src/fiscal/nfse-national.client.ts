@@ -11,7 +11,11 @@ export class NationalTransportError extends Error {}
 export const EVENT_REQUEST_FIELD = 'pedidoRegistroEventoXmlGZipB64';
 export const EVENT_RESPONSE_FIELD = 'eventoXmlGZipB64';
 export const eventsPath = (accessKey: string) => `/nfse/${encodeURIComponent(accessKey)}/eventos`;
-export const eventLookupPath = (accessKey: string, eventType: string) => `${eventsPath(accessKey)}/${encodeURIComponent(eventType)}`;
+// GET /dps/{id} recebe só os 42 dígitos: com o prefixo "DPS" do atributo Id da SEFIN responde E2400 (verificado em 07/12/2026).
+export const dpsLookupPath = (identifier: string) => `/dps/${encodeURIComponent(identifier.replace(/^DPS/, ''))}`;
+// Swagger da Produção Restrita (07/12/2026): GET /nfse/{chaveAcesso}/eventos/{tipoEvento}/{numSeqEvento}.
+// Eventos que ocorrem uma única vez, como o cancelamento, têm nSeqEvento = 001 (tiposEventos_v1.01.xsd).
+export const eventLookupPath = (accessKey: string, eventType: string, sequence = 1) => `${eventsPath(accessKey)}/${encodeURIComponent(eventType)}/${sequence}`;
 @Injectable()
 export class NationalNfseClient {
   configuration() {
@@ -63,8 +67,14 @@ export function extractOfficialXml(body: Record<string, unknown>): string | null
 /** Reads the registered event from a response, either direct or as the first item of a list. */
 export function extractEventXml(body: Record<string, unknown>): string | null {
   const direct = body[EVENT_RESPONSE_FIELD];
-  const listed = Array.isArray(body.eventos) ? (body.eventos[0] as Record<string, unknown> | undefined)?.[EVENT_RESPONSE_FIELD] : undefined;
-  const value = typeof direct === 'string' ? direct : listed;
+  const item = Array.isArray(body.eventos) ? body.eventos[0] as Record<string, unknown> | undefined : undefined;
+  let value = typeof direct === 'string' ? direct : item?.[EVENT_RESPONSE_FIELD];
+  // A consulta GET /nfse/{chave}/eventos/{tipo}/{seq} responde fora do Swagger (verificado em 07/12/2026):
+  // eventos[0].arquivoXml traz o Base64 do texto Base64 do gzip. Decodifica a camada extra e segue o caminho comum.
+  if (typeof value !== 'string' && typeof item?.arquivoXml === 'string') {
+    if (item.arquivoXml.length > 4 * 1024 * 1024 || !/^[a-zA-Z0-9+/]*={0,2}$/.test(item.arquivoXml)) throw new Error('Evento fiscal compactado inválido.');
+    value = Buffer.from(item.arquivoXml, 'base64').toString('ascii');
+  }
   if (typeof value !== 'string') return null;
   if (value.length > 3 * 1024 * 1024 || !/^[a-zA-Z0-9+/]*={0,2}$/.test(value)) throw new Error('Evento fiscal compactado inválido.');
   return gunzipSync(Buffer.from(value, 'base64'), { maxOutputLength: 2 * 1024 * 1024 }).toString('utf8');
