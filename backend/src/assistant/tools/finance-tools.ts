@@ -7,11 +7,11 @@ import { compactList, label, optionalSearch, orderCodeFrom, parseToolArgs, PERIO
 import type { ReadTool } from './types.js';
 
 const BASIS = { VENDA: 'SALE', VENCIMENTO: 'DUE', RECEBIMENTO: 'RECEIPT' } as const;
-const SETTLEMENT = { TODAS: 'ALL', PENDENTES: 'PENDING', PARCIAIS: 'PARTIAL', PAGAS: 'PAID' } as const;
+const SETTLEMENT = { TODAS: 'ALL', PENDENTES: 'PENDING', PAGAS: 'PAID' } as const;
 const OVERDUE = { TODAS: 'ALL', SO_VENCIDAS: 'ONLY', SEM_VENCIDAS: 'EXCLUDE' } as const;
 const schema = z.object({
   periodo: z.enum(PERIOD_VALUES), inicio: z.string().nullable(), fim: z.string().nullable(),
-  base: z.enum(['VENDA', 'VENCIMENTO', 'RECEBIMENTO']), situacao: z.enum(['TODAS', 'PENDENTES', 'PARCIAIS', 'PAGAS']),
+  base: z.enum(['VENDA', 'VENCIMENTO', 'RECEBIMENTO']), situacao: z.enum(['TODAS', 'PENDENTES', 'PAGAS']),
   vencidas: z.enum(['TODAS', 'SO_VENCIDAS', 'SEM_VENCIDAS']), busca: optionalSearch(100),
 }).strict();
 
@@ -24,7 +24,7 @@ export function createReceivablesTool(finance: FinanceReadService): ReadTool {
       properties: {
         ...periodProperties,
         base: { type: 'string', enum: ['VENDA', 'VENCIMENTO', 'RECEBIMENTO'] },
-        situacao: { type: 'string', enum: ['TODAS', 'PENDENTES', 'PARCIAIS', 'PAGAS'] },
+        situacao: { type: 'string', enum: ['TODAS', 'PENDENTES', 'PAGAS'] },
         vencidas: { type: 'string', enum: ['TODAS', 'SO_VENCIDAS', 'SEM_VENCIDAS'] },
         busca: { type: ['string', 'null'], description: 'Cliente ou número do pedido.' },
       },

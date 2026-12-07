@@ -2,7 +2,8 @@ import { Logger } from '@nestjs/common';
 import { reportsPdfMaxRows, type ReportsPdfService } from '../../reports/reports-pdf.service.js';
 import type { ReportsReadService } from '../../reports/reports-read.service.js';
 import type { ReportInput } from '../../reports/reports.schemas.js';
-import type { NeroDocumentDelivery } from '../documents/document-delivery.js';
+import type { NeroDocumentDelivery, UploadedDocument } from '../documents/document-delivery.js';
+import { WahaStagingError } from '../documents/waha-pdf-staging.service.js';
 import { brDate } from '../nero-format.js';
 import { parseToolArgs, resolvePeriod } from './read-support.js';
 import { REPORT_TOOLS, reportToolParameters, reportToolSchema } from './report-tools.js';
@@ -39,13 +40,19 @@ export function createReportPdfTool(reports: ReportsReadService, pdfs: ReportsPd
       const maxRows = reportsPdfMaxRows();
       if (rows > maxRows) return refused(`O PDF aceita até ${maxRows} linhas. Reduza o período ou refine a busca.`);
       const pdf = await pdfs.create(ctx.actor, definition.type, input, ENTRY);
-      let mediaId: string;
+      let uploaded: UploadedDocument;
       try {
-        ({ mediaId } = await delivery.upload(ctx, { bytes: pdf.buffer, fileName: pdf.filename }));
+        uploaded = await delivery.upload(ctx, { bytes: pdf.buffer, fileName: pdf.filename });
       } catch (error) {
+        // PDF preparado recusado por tamanho ou capacidade: o motivo é fixo e sem dados do arquivo.
+        if (error instanceof WahaStagingError && (error.code === 'TOO_LARGE' || error.code === 'CAPACITY')) {
+          logger.warn({ event: 'nero_document_staging_refused', companyId: ctx.companyId, runId: ctx.runId, code: error.code });
+          return refused(error.code === 'TOO_LARGE' ? 'O arquivo é grande demais para enviar pelo WhatsApp' : 'O envio de arquivos está ocupado agora. Tente novamente em instantes');
+        }
         logger.warn({
           event: 'nero_document_upload_failed', companyId: ctx.companyId, runId: ctx.runId,
           errorType: error instanceof Error ? error.name : 'Unknown',
+          code: error instanceof WahaStagingError ? error.code : undefined,
           httpStatus: error instanceof Error && 'httpStatus' in error && typeof error.httpStatus === 'number' ? error.httpStatus : undefined,
           providerCode: error instanceof Error && 'providerCode' in error && typeof error.providerCode === 'number' ? error.providerCode : undefined,
         });
@@ -54,7 +61,7 @@ export function createReportPdfTool(reports: ReportsReadService, pdfs: ReportsPd
       return {
         output: { ok: true, relatorio: definition.label, periodo: period, linhas: rows, envio: 'o arquivo segue junto com a sua resposta' },
         memory: `PDF do relatório ${definition.label} (${period}) enviado: ${rows} linhas`,
-        documents: [{ mediaId, fileName: pdf.filename, title: `Relatório ${definition.label} — ${period}` }],
+        documents: [{ ...uploaded, fileName: pdf.filename, title: `Relatório ${definition.label} — ${period}` }],
       };
     },
   };

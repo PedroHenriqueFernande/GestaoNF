@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, Logger, Not
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { companies, customers, nfseDps, nfseEmissionRequests, nfsePreviews, nfseSeries, receivableMovements, receivables, saleInstallments, saleItems, saleOrderCodes, saleReferenceHistory, sales, saleStatusHistory, services, storedFiles, users } from '@gestaonf/database/schema';
-import { and, count, desc, eq, gte, ilike, inArray, isNotNull, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, gte, ilike, inArray, isNotNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import { isUniqueViolation } from '../common/validate.js';
 import { lockProposalInTx, markProposalSaleConfirmedInTx, recordSaleDraftDiscardedInTx, revertProposalConversionInTx, type SaleCanceledCrmEffect, type SaleConfirmedCrmEffect } from '../crm/proposal-sale-link.js';
 import { DatabaseService } from '../database/database.module.js';
@@ -247,7 +247,8 @@ export class SalesService {
   private listConditions(companyIds: string[], input: { status: ListSalesInput['status']; search?: string; customerId?: string; from?: string; to?: string }, options?: { createdByUserId?: string }) {
     const conditions: SQL[] = [companyIds.length === 1 ? eq(sales.companyId, companyIds[0]) : inArray(sales.companyId, companyIds)];
     if (options?.createdByUserId) conditions.push(eq(sales.createdByUserId, options.createdByUserId));
-    if (input.status !== 'ALL') conditions.push(eq(sales.status, input.status));
+    // "Todos" não traz vendas excluídas (CANCELED); elas só aparecem no filtro próprio.
+    conditions.push(input.status === 'ALL' ? ne(sales.status, 'CANCELED') : eq(sales.status, input.status));
     if (input.customerId) conditions.push(eq(sales.customerId, input.customerId));
     if (input.from) conditions.push(gte(sales.soldOn, input.from));
     if (input.to) conditions.push(lte(sales.soldOn, input.to));
@@ -277,16 +278,15 @@ export class SalesService {
 
   async overview(companyIds: string[], input: ListSalesOverviewInput) {
     const where = this.listConditions(companyIds, input);
-    const includeCanceled = input.status !== 'ALL';
     // Soma em numeric (exata): todas as parcelas têm escala 2; o texto volta como "1234.56", igual aos demais valores da API.
     const [items, [aggregate]] = await Promise.all([
       this.listItems(where, input.limit, input.offset),
       this.database.db.select({
         total: sql<number>`count(*)::int`,
-        amount: sql<string>`coalesce(sum(${sales.totalAmount}) filter (where ${includeCanceled}::boolean or ${sales.status} <> 'CANCELED'), 0)::numeric(17,2)::text`,
+        amount: sql<string>`coalesce(sum(${sales.totalAmount}), 0)::numeric(17,2)::text`,
       }).from(sales).where(where),
     ]);
-    return { items, total: aggregate.total, limit: input.limit, offset: input.offset, summary: { amount: aggregate.amount, excludesCanceled: !includeCanceled }, companyIds };
+    return { items, total: aggregate.total, limit: input.limit, offset: input.offset, summary: { amount: aggregate.amount, excludesCanceled: input.status !== 'CANCELED' }, companyIds };
   }
 
   async get(companyId: string, id: string) {
@@ -333,7 +333,7 @@ export class SalesService {
         const remaining = cents(part.amount) - paid;
         return {
           ...part, receivableId: receivable?.id ?? null, paidAmount: amount(paid), remainingAmount: amount(remaining),
-          paymentStatus: !receivable ? 'DRAFT' : remaining === 0n ? 'PAID' : paid > 0n ? 'PARTIALLY_PAID' : part.dueOn && part.dueOn < today ? 'OVERDUE' : 'PENDING',
+          paymentStatus: !receivable ? 'DRAFT' : remaining === 0n ? 'PAID' : part.dueOn && part.dueOn < today ? 'OVERDUE' : 'PENDING',
           movements: partMovements,
         };
       }),

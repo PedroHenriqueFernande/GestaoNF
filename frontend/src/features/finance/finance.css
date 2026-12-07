@@ -27,8 +27,6 @@
   --finance-row-hover: #f9fcfd;
   --finance-progress-track: #e5edf0;
   --finance-neutral-line: #9faeb6;
-  --finance-pending-line: #91a4ad;
-  --finance-pending-ink: #58717e;
   --finance-skeleton-mid: #e9eff1;
   --finance-overlay: #14242eb3;
   --finance-detail-shadow: #10222d30;
@@ -139,8 +137,7 @@
 .finance-due-meter--late small { color: var(--finance-red); font-weight: 700; }
 .finance-status { display: inline-block; padding-left: 8px; border-left: 2px solid var(--finance-neutral-line); color: var(--finance-muted); font-size: 10px; font-weight: 750; white-space: nowrap; }
 .finance-status--paid { border-color: var(--finance-green); color: var(--finance-green); }
-.finance-status--partial { border-color: var(--finance-amber); color: var(--finance-amber); }
-.finance-status--pending { border-color: var(--finance-pending-line); color: var(--finance-pending-ink); }
+.finance-status--pending { border-color: var(--finance-amber); color: var(--finance-amber); }
 .finance-status--overdue { border-color: var(--finance-red); color: var(--finance-red); }
 .finance-row-open { display: grid; place-items: center; width: 29px; height: 29px; border: 1px solid var(--finance-line); border-radius: 4px; background: var(--finance-white); color: var(--finance-teal-dark); }
 .finance-row-open:hover { border-color: var(--finance-teal); background: var(--finance-teal-soft); }

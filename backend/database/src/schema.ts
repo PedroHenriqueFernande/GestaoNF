@@ -4,6 +4,7 @@ import {
   boolean,
   check,
   char,
+  customType,
   date,
   foreignKey,
   bigint,
@@ -13,6 +14,7 @@ import {
   numeric,
   pgTable,
   primaryKey,
+  smallint,
   timestamp,
   unique,
   uniqueIndex,
@@ -22,6 +24,9 @@ import {
   type PgTableExtraConfigValue,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
+
+/** `bytea` com `Buffer` (o driver devolve e recebe Buffer). */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
 
 const timestamps = {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -1277,19 +1282,33 @@ export const whatsappConnections = pgTable(
     ownership: varchar('ownership', { length: 16 }).default('PLATFORM').notNull(),
     companyId: uuid('company_id').references(() => companies.id, { onDelete: 'restrict' }),
     environment: varchar('environment', { length: 16 }).default('DEVELOPMENT').notNull(),
-    metaAppId: varchar('meta_app_id', { length: 80 }).notNull(),
+    // Provedor do transporte. Os campos `meta_*`/`phone_number_id` só valem para META; `waha_*` só para WAHA (CHECKs abaixo).
+    provider: varchar('provider', { length: 8 }).default('META').notNull(),
+    metaAppId: varchar('meta_app_id', { length: 80 }),
     businessPortfolioId: varchar('business_portfolio_id', { length: 80 }),
-    messagingAccountId: varchar('messaging_account_id', { length: 80 }).notNull(),
-    phoneNumberId: varchar('phone_number_id', { length: 80 }).notNull(),
+    messagingAccountId: varchar('messaging_account_id', { length: 80 }),
+    phoneNumberId: varchar('phone_number_id', { length: 80 }),
     whatsappAccountId: varchar('whatsapp_account_id', { length: 80 }),
+    wahaSession: varchar('waha_session', { length: 80 }),
+    wahaAccountId: varchar('waha_account_id', { length: 120 }),
     displayPhoneNumber: varchar('display_phone_number', { length: 32 }).notNull(),
-    graphApiVersion: varchar('graph_api_version', { length: 16 }).default('v26.0').notNull(),
+    graphApiVersion: varchar('graph_api_version', { length: 16 }).default('v26.0'),
     status: varchar('status', { length: 20 }).default('ACTIVE').notNull(),
+    // Geração da ativação (versão, sem FK). Só a conexão de plataforma ativa em cada ambiente a possui.
+    activationId: uuid('activation_id'),
+    activatedAt: timestamp('activated_at', { withTimezone: true }),
     ...timestamps,
   },
   (table) => [
     unique('whatsapp_connections_environment_phone_uq').on(table.environment, table.phoneNumberId),
+    unique('whatsapp_connections_environment_waha_uq').on(table.environment, table.wahaSession, table.wahaAccountId),
+    uniqueIndex('whatsapp_connections_platform_activation_uq').on(table.environment)
+      .where(sql`${table.ownership} = 'PLATFORM' AND ${table.activationId} IS NOT NULL`),
     index('whatsapp_connections_company_status_idx').on(table.companyId, table.status),
+    check('whatsapp_connections_provider_chk', sql`${table.provider} IN ('META', 'WAHA')`),
+    check('whatsapp_connections_meta_fields_chk', sql`${table.provider} <> 'META' OR (${table.metaAppId} IS NOT NULL AND ${table.messagingAccountId} IS NOT NULL AND ${table.phoneNumberId} IS NOT NULL AND ${table.graphApiVersion} IS NOT NULL AND ${table.wahaSession} IS NULL AND ${table.wahaAccountId} IS NULL)`),
+    check('whatsapp_connections_waha_fields_chk', sql`${table.provider} <> 'WAHA' OR (${table.wahaSession} IS NOT NULL AND ${table.wahaAccountId} IS NOT NULL AND ${table.metaAppId} IS NULL AND ${table.businessPortfolioId} IS NULL AND ${table.messagingAccountId} IS NULL AND ${table.phoneNumberId} IS NULL AND ${table.whatsappAccountId} IS NULL AND ${table.graphApiVersion} IS NULL)`),
+    check('whatsapp_connections_activation_chk', sql`${table.activationId} IS NULL OR (${table.activatedAt} IS NOT NULL AND ${table.status} = 'ACTIVE')`),
     check('whatsapp_connections_ownership_chk', sql`${table.ownership} IN ('PLATFORM', 'COMPANY')`),
     check('whatsapp_connections_environment_chk', sql`${table.environment} IN ('DEVELOPMENT', 'PRODUCTION')`),
     check('whatsapp_connections_status_chk', sql`${table.status} IN ('ACTIVE', 'INACTIVE', 'ERROR')`),
@@ -1322,6 +1341,32 @@ export const whatsappLinks = pgTable(
   ],
 );
 
+// Endereço de chat (`@lid`) comprovado para um vínculo. Nasce na confirmação do usuário (ou, para vínculo já confirmado,
+// no mapeamento autenticado do WAHA) e nunca de um candidato. Uma linha revogada é histórico: não autoriza ninguém.
+export const whatsappIdentityAliases = pgTable(
+  'whatsapp_identity_aliases',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    connectionId: uuid('connection_id').notNull(),
+    linkId: uuid('link_id').notNull(),
+    userId: uuid('user_id').notNull(),
+    aliasChatId: varchar('alias_chat_id', { length: 120 }).notNull(),
+    source: varchar('source', { length: 16 }).notNull(),
+    status: varchar('status', { length: 16 }).default('ACTIVE').notNull(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    foreignKey({ name: 'whatsapp_identity_aliases_identity_fk', columns: [table.linkId, table.connectionId, table.userId], foreignColumns: [whatsappLinks.id, whatsappLinks.connectionId, whatsappLinks.userId] }).onDelete('restrict'),
+    uniqueIndex('whatsapp_identity_aliases_active_uq').on(table.connectionId, table.aliasChatId).where(sql`${table.status} = 'ACTIVE'`),
+    uniqueIndex('whatsapp_identity_aliases_link_active_uq').on(table.linkId).where(sql`${table.status} = 'ACTIVE'`),
+    check('whatsapp_identity_aliases_status_chk', sql`${table.status} IN ('ACTIVE', 'REVOKED')`),
+    check('whatsapp_identity_aliases_revoked_chk', sql`(${table.status} = 'REVOKED') = (${table.revokedAt} IS NOT NULL)`),
+    check('whatsapp_identity_aliases_source_chk', sql`${table.source} IN ('CONFIRMATION', 'WAHA_MAPPING')`),
+    check('whatsapp_identity_aliases_lid_chk', sql`${table.aliasChatId} ~ '^[0-9]{5,30}@lid$'`),
+  ],
+);
+
 export const whatsappLinkChallenges = pgTable(
   'whatsapp_link_challenges',
   {
@@ -1334,6 +1379,10 @@ export const whatsappLinkChallenges = pgTable(
     expectedLinkId: uuid('expected_link_id').references(() => whatsappLinks.id, { onDelete: 'restrict' }),
     candidateSenderId: varchar('candidate_sender_id', { length: 80 }),
     candidatePhoneE164: varchar('candidate_phone_e164', { length: 20 }),
+    // Chat declarado pelo evento autenticado que gerou o candidato (WAHA). A confirmação o promove a alias.
+    candidateChatId: varchar('candidate_chat_id', { length: 120 }),
+    // Geração da ativação em que o desafio nasceu. Nulo = histórico sem autoridade.
+    activationId: uuid('activation_id'),
     attempts: integer('attempts').default(0).notNull(),
     status: varchar('status', { length: 16 }).default('PENDING').notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
@@ -1409,6 +1458,10 @@ export const neroConversations = pgTable(
     companyId: uuid('company_id').references(() => companies.id, { onDelete: 'restrict' }),
     companyLinkId: uuid('company_link_id').references(() => whatsappLinkCompanies.id, { onDelete: 'restrict' }),
     status: varchar('status', { length: 20 }).default('AWAITING_COMPANY').notNull(),
+    activationId: uuid('activation_id'),
+    // Lista de empresas apresentada ao usuário no WAHA (posição -> vínculo), gravada com a saída da pergunta.
+    // A escolha por número resolve contra este snapshot, nunca contra a lista recalculada.
+    companyOptions: jsonb('company_options').$type<{ position: number; companyLinkId: string }[]>(),
     lastActivityAt: timestamp('last_activity_at', { withTimezone: true }).defaultNow().notNull(),
     closedAt: timestamp('closed_at', { withTimezone: true }),
     closedReason: varchar('closed_reason', { length: 20 }),
@@ -1423,7 +1476,8 @@ export const neroConversations = pgTable(
     check('nero_conversations_status_chk', sql`${table.status} IN ('AWAITING_COMPANY', 'ACTIVE', 'CLOSED')`),
     check('nero_conversations_company_chk', sql`${table.status} <> 'ACTIVE' OR (${table.companyId} IS NOT NULL AND ${table.companyLinkId} IS NOT NULL)`),
     check('nero_conversations_closed_chk', sql`(${table.status} = 'CLOSED') = (${table.closedAt} IS NOT NULL)`),
-    check('nero_conversations_reason_chk', sql`${table.closedReason} IS NULL OR ${table.closedReason} IN ('IDLE', 'NEW_TOPIC', 'COMPANY_SWITCH', 'LINK_REVOKED')`),
+    check('nero_conversations_company_options_chk', sql`${table.companyOptions} IS NULL OR jsonb_typeof(${table.companyOptions}) = 'array'`),
+    check('nero_conversations_reason_chk', sql`${table.closedReason} IS NULL OR ${table.closedReason} IN ('IDLE', 'NEW_TOPIC', 'COMPANY_SWITCH', 'LINK_REVOKED', 'TRANSPORT_SWITCH')`),
   ],
 );
 
@@ -1472,8 +1526,13 @@ export const whatsappInboxEvents = pgTable(
   {
     id: uuid('id').defaultRandom().primaryKey(),
     connectionId: uuid('connection_id').notNull().references(() => whatsappConnections.id, { onDelete: 'restrict' }),
-    providerMessageId: varchar('provider_message_id', { length: 160 }).notNull(),
-    senderId: varchar('sender_id', { length: 80 }).notNull(),
+    providerMessageId: varchar('provider_message_id', { length: 256 }).notNull(),
+    // Nulo enquanto o remetente WAHA não foi resolvido (`sender_resolution`). Meta sempre chega resolvido.
+    senderId: varchar('sender_id', { length: 80 }),
+    senderResolution: varchar('sender_resolution', { length: 12 }).default('RESOLVED').notNull(),
+    activationId: uuid('activation_id'),
+    chatId: varchar('chat_id', { length: 120 }),
+    providerOccurredAt: timestamp('provider_occurred_at', { withTimezone: true }),
     eventType: varchar('event_type', { length: 32 }).notNull(),
     messageType: varchar('message_type', { length: 24 }),
     messageText: text('message_text'),
@@ -1505,6 +1564,7 @@ export const whatsappInboxEvents = pgTable(
       columns: [table.mediaConversationId],
       foreignColumns: [neroConversations.id],
     }).onDelete('restrict'),
+    check('whatsapp_inbox_events_sender_resolution_chk', sql`${table.senderResolution} IN ('PENDING', 'RESOLVED', 'UNRESOLVED') AND ((${table.senderResolution} = 'RESOLVED') = (${table.senderId} IS NOT NULL))`),
     check('whatsapp_inbox_events_redacted_chk', sql`${table.redactedAt} IS NULL OR (${table.messageText} IS NULL AND ${table.payload} = '{}'::jsonb AND ${table.processingError} IS NULL)`),
     check('whatsapp_inbox_events_transcription_chk', sql`${table.transcriptionStatus} IS NULL OR ${table.transcriptionStatus} IN ('DONE', 'EMPTY', 'REJECTED', 'FAILED')`),
     check('whatsapp_inbox_events_media_seconds_chk', sql`${table.mediaSeconds} IS NULL OR ${table.mediaSeconds} >= 0`),
@@ -1580,12 +1640,20 @@ export const whatsappOutboundMessages = pgTable(
     requestId: uuid('request_id').references(() => whatsappRequests.id, { onDelete: 'restrict' }),
     conversationId: uuid('conversation_id').references(() => neroConversations.id, { onDelete: 'restrict' }),
     interactive: jsonb('interactive').$type<{ buttons: { id: string; title: string }[] }>(),
-    document: jsonb('document').$type<{ mediaId: string; fileName: string }>(),
+    // Meta guarda `{ mediaId, fileName }`; WAHA guarda a referência do PDF preparado (bytes só em `whatsapp_waha_pdf_staging`).
+    document: jsonb('document').$type<{ mediaId: string; fileName: string } | { kind: 'WAHA_STAGED'; stagingId: string; fileName: string }>(),
     recipientId: varchar('recipient_id', { length: 80 }).notNull(),
+    // Endereço de resposta do transporte (WAHA) e geração da ativação em que a saída nasceu.
+    chatId: varchar('chat_id', { length: 120 }),
+    activationId: uuid('activation_id'),
+    // Horário original da entrada WAHA que originou a resposta: o prazo de entrega conta daqui, não do enfileiramento.
+    originAt: timestamp('origin_at', { withTimezone: true }),
+    // Proposta do Nero que esta saída apresenta (WAHA: a referência de confirmação vai no texto). Referência interna, sem UUID na conversa.
+    assistantActionId: uuid('assistant_action_id').references(() => assistantActions.id, { onDelete: 'restrict' }),
     messageType: varchar('message_type', { length: 24 }).default('TEXT').notNull(),
     body: text('body').notNull(),
     logicalKey: varchar('logical_key', { length: 160 }).notNull(),
-    providerMessageId: varchar('provider_message_id', { length: 160 }),
+    providerMessageId: varchar('provider_message_id', { length: 256 }),
     status: varchar('status', { length: 20 }).default('QUEUED').notNull(),
     sentAt: timestamp('sent_at', { withTimezone: true }),
     deliveredAt: timestamp('delivered_at', { withTimezone: true }),
@@ -1601,11 +1669,14 @@ export const whatsappOutboundMessages = pgTable(
       .where(sql`${table.providerMessageId} IS NOT NULL`),
     index('whatsapp_outbound_messages_link_date_idx').on(table.linkId, table.createdAt),
     index('whatsapp_outbound_messages_retention_idx').on(table.createdAt).where(sql`${table.redactedAt} IS NULL`),
-    check('whatsapp_outbound_messages_type_chk', sql`${table.messageType} IN ('TEXT', 'TEMPLATE', 'DOCUMENT', 'INTERACTIVE')`),
+    index('whatsapp_outbound_messages_action_idx').on(table.assistantActionId).where(sql`${table.assistantActionId} IS NOT NULL`),
+    check('whatsapp_outbound_messages_type_chk', sql`${table.messageType} IN ('TEXT', 'TEMPLATE', 'DOCUMENT', 'INTERACTIVE', 'POLL')`),
+    // Enquete de proposta (WAHA): precisa da proposta, do chat de resposta, da conversa e do vínculo.
+    check('whatsapp_outbound_messages_poll_chk', sql`${table.messageType} <> 'POLL' OR (${table.assistantActionId} IS NOT NULL AND ${table.chatId} IS NOT NULL AND ${table.conversationId} IS NOT NULL AND ${table.linkId} IS NOT NULL)`),
     check('whatsapp_outbound_messages_interactive_chk', sql`(${table.messageType} = 'INTERACTIVE') = (${table.interactive} IS NOT NULL)`),
     check('whatsapp_outbound_messages_document_chk', sql`(${table.messageType} = 'DOCUMENT') = (${table.document} IS NOT NULL)`),
     check('whatsapp_outbound_messages_document_context_chk', sql`${table.messageType} <> 'DOCUMENT' OR (${table.linkId} IS NOT NULL AND ${table.companyId} IS NOT NULL AND ${table.companyLinkId} IS NOT NULL AND ${table.conversationId} IS NOT NULL)`),
-    check('whatsapp_outbound_messages_status_chk', sql`${table.status} IN ('QUEUED', 'SENDING', 'SENT', 'DELIVERED', 'READ', 'FAILED', 'CANCELED')`),
+    check('whatsapp_outbound_messages_status_chk', sql`${table.status} IN ('QUEUED', 'SENDING', 'SENT', 'DELIVERED', 'READ', 'FAILED', 'CANCELED', 'UNKNOWN')`),
     check('whatsapp_outbound_messages_body_chk', sql`length(btrim(${table.body})) > 0`),
   ],
 );
@@ -1620,10 +1691,59 @@ export const whatsappSendAttempts = pgTable(
     providerErrorCode: varchar('provider_error_code', { length: 80 }),
     errorMessage: text('error_message'),
     attemptedAt: timestamp('attempted_at', { withTimezone: true }).defaultNow().notNull(),
+    // Tentativa durável do WAHA: dono e início gravados antes da chamada HTTP; `outcome` nulo = sem desfecho (pendente ou ambígua).
+    ownerId: uuid('owner_id'),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    outcome: varchar('outcome', { length: 16 }),
+    providerMessageId: varchar('provider_message_id', { length: 256 }),
   },
   (table) => [
     unique('whatsapp_send_attempts_message_attempt_uq').on(table.outboundMessageId, table.attempt),
+    // No máximo uma tentativa durável sem desfecho por saída: a barreira do banco para o claim único.
+    uniqueIndex('whatsapp_send_attempts_pending_uq').on(table.outboundMessageId).where(sql`${table.ownerId} IS NOT NULL AND ${table.outcome} IS NULL`),
+    index('whatsapp_send_attempts_reconcile_idx').on(table.startedAt).where(sql`${table.ownerId} IS NOT NULL AND ${table.outcome} IS NULL`),
     check('whatsapp_send_attempts_attempt_chk', sql`${table.attempt} > 0`),
+    check('whatsapp_send_attempts_outcome_chk', sql`${table.outcome} IS NULL OR ${table.outcome} IN ('ACCEPTED', 'REJECTED', 'UNKNOWN', 'NOT_SENT')`),
+    check('whatsapp_send_attempts_owner_chk', sql`(${table.ownerId} IS NULL) = (${table.startedAt} IS NULL)`),
+  ],
+);
+
+/**
+ * PDF de relatório preparado para o envio WAHA: bytes criptografados (AES-256-GCM) só pelo tempo da saída. `payload` nulo
+ * = bytes apagados (desfecho, expiração ou órfão); a linha vira só uma marca até a limpeza. `size_bytes` é o tamanho em
+ * claro e entra na reserva de capacidade do ambiente enquanto os bytes existirem.
+ */
+export const whatsappWahaPdfStaging = pgTable(
+  'whatsapp_waha_pdf_staging',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    environment: varchar('environment', { length: 16 }).notNull(),
+    connectionId: uuid('connection_id').notNull().references(() => whatsappConnections.id, { onDelete: 'restrict' }),
+    // Geração da ativação em que o PDF foi preparado (versão, sem FK).
+    activationId: uuid('activation_id').notNull(),
+    companyId: uuid('company_id').notNull().references(() => companies.id, { onDelete: 'restrict' }),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'restrict' }),
+    linkId: uuid('link_id').notNull().references(() => whatsappLinks.id, { onDelete: 'restrict' }),
+    conversationId: uuid('conversation_id').notNull().references(() => neroConversations.id, { onDelete: 'restrict' }),
+    // Saída que consome este PDF: associação única, gravada no mesmo commit da saída e da outbox.
+    outboundMessageId: uuid('outbound_message_id').references(() => whatsappOutboundMessages.id, { onDelete: 'restrict' }),
+    payload: bytea('payload'),
+    sizeBytes: integer('size_bytes').notNull(),
+    formatVersion: smallint('format_version').default(1).notNull(),
+    keyId: varchar('key_id', { length: 64 }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    clearedAt: timestamp('cleared_at', { withTimezone: true }),
+    clearedReason: varchar('cleared_reason', { length: 24 }),
+  },
+  (table) => [
+    uniqueIndex('whatsapp_waha_pdf_staging_outbound_uq').on(table.outboundMessageId).where(sql`${table.outboundMessageId} IS NOT NULL`),
+    index('whatsapp_waha_pdf_staging_live_idx').on(table.environment, table.expiresAt).where(sql`${table.payload} IS NOT NULL`),
+    index('whatsapp_waha_pdf_staging_cleared_idx').on(table.clearedAt).where(sql`${table.clearedAt} IS NOT NULL`),
+    check('whatsapp_waha_pdf_staging_size_chk', sql`${table.sizeBytes} > 0 AND ${table.sizeBytes} <= 26214400`),
+    check('whatsapp_waha_pdf_staging_cleared_chk', sql`(${table.payload} IS NULL) = (${table.clearedAt} IS NOT NULL)`),
+    check('whatsapp_waha_pdf_staging_environment_chk', sql`${table.environment} IN ('DEVELOPMENT', 'PRODUCTION')`),
   ],
 );
 
@@ -1632,7 +1752,8 @@ export const whatsappStatusEvents = pgTable(
   {
     id: uuid('id').defaultRandom().primaryKey(),
     connectionId: uuid('connection_id').notNull().references(() => whatsappConnections.id, { onDelete: 'restrict' }),
-    providerMessageId: varchar('provider_message_id', { length: 160 }).notNull(),
+    providerMessageId: varchar('provider_message_id', { length: 256 }).notNull(),
+    activationId: uuid('activation_id'),
     status: varchar('status', { length: 20 }).notNull(),
     payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
     occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
@@ -1714,6 +1835,8 @@ export const assistantActions = pgTable(
     uniqueIndex('assistant_actions_conversation_pending_uq').on(table.conversationId).where(sql`${table.status} = 'AWAITING_CONFIRMATION' AND ${table.conversationId} IS NOT NULL`),
     index('assistant_actions_run_idx').on(table.assistantRunId, table.createdAt),
     index('assistant_actions_confirmation_idx').on(table.confirmationTokenHash, table.confirmationExpiresAt),
+    // Hash da referência de confirmação WAHA: único enquanto a linha da ação existir (a retenção só limpa argumentos e resumo).
+    uniqueIndex('assistant_actions_confirmation_hash_uq').on(table.confirmationTokenHash).where(sql`${table.confirmationTokenHash} IS NOT NULL`),
     index('assistant_actions_retention_idx').on(table.createdAt).where(sql`${table.redactedAt} IS NULL`),
     check('assistant_actions_redacted_chk', sql`${table.redactedAt} IS NULL OR (${table.arguments} = '{}'::jsonb AND ${table.operations} IS NULL)`),
     foreignKey({

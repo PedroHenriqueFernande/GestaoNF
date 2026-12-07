@@ -30,7 +30,8 @@ function decodeSha256(expected: string) {
   return Buffer.from(value.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
 }
 
-function sha256Matches(bytes: Buffer, expected: string) {
+/** Confere o SHA-256 informado (hex, base64 ou base64url) contra os bytes recebidos, em tempo constante. */
+export function sha256Matches(bytes: Buffer, expected: string) {
   const digest = createHash('sha256').update(bytes).digest();
   const decoded = decodeSha256(expected);
   return decoded !== null && decoded.length === digest.length && timingSafeEqual(decoded, digest);

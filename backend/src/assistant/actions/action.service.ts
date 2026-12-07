@@ -1,8 +1,8 @@
 // backend/src/assistant/actions/action.service.ts
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
-import { assistantActions, neroConversations, type NeroProposedOperation } from '@gestaonf/database/schema';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { assistantActions, neroConversations, whatsappOutboundMessages, type NeroProposedOperation } from '@gestaonf/database/schema';
+import { and, desc, eq, gt, isNull, like, not, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { DatabaseService } from '../../database/database.module.js';
 import type { DbExecutor } from '../db-types.js';
@@ -13,8 +13,12 @@ import { VERSION_CONFLICT_MESSAGE } from '../tools/write-support.js';
 import { buildSummary } from './action-summary.js';
 import { translateError, type FailureCause } from './error-translator.js';
 import { assertPolicy, toolPolicy } from '../../permissions/actor.js';
+import { messageKeyId } from '../../whatsapp/waha.client.js';
 
 export type ProposedOperation = NeroProposedOperation;
+/** Onde uma decisão WAHA vale: conexão, geração, destinatário, vínculo, conversa, empresa e usuário. */
+export type DecisionScope = { connectionId: string; activationId: string; linkId: string; recipientId: string; conversationId: string; companyId: string; userId: string };
+export type TypedDecisionCheck = 'OK' | 'NOT_PENDING' | 'NOT_SEEN' | 'NOT_LAST' | 'QUOTE_MISMATCH';
 export type ProposeResult = { ok: true; actionId: string; summary: string } | { ok: false; cause: FailureCause };
 export type ConfirmResult =
   | { status: 'EXECUTED' | 'ALREADY_EXECUTED'; labels: string[] }
@@ -110,7 +114,7 @@ export class ActionService {
     }
     const labels = dryResults.map((result) => result.label);
     const lines = operations.map((operation, index) => dryResults[index]?.summary ?? this.registry.write(operation.tool)!.summarize(operation.args, labels));
-    const summary = buildSummary(ctx.companyName, lines, ttlMinutes());
+    const summary = buildSummary(ctx.companyName, lines, ttlMinutes(), ctx.confirmation === 'POLL' ? 'POLL' : 'BUTTONS');
     if (summary.length > 1024) {
       return { ok: false, cause: { kind: 'VALIDATION', operationIndex: null, operation: null, message: 'O resumo ficou grande demais para uma confirmação. Divida em partes menores.', fields: [] } };
     }
@@ -159,21 +163,98 @@ export class ActionService {
     return action ?? null;
   }
 
-  private async closePending(status: 'REJECTED' | 'SUPERSEDED', actionId: string, conversationId: string, userId: string) {
+  /** `unexpired` (comandos WAHA): a atualização só vale com a proposta pendente E dentro do prazo, na mesma instrução. */
+  private async closePending(status: 'REJECTED' | 'SUPERSEDED', actionId: string, conversationId: string, userId: string, unexpired = false) {
     if (!isUuid(actionId)) return false;
     const rows = await this.database.db.update(assistantActions).set({ status, updatedAt: new Date() })
-      .where(and(eq(assistantActions.id, actionId), eq(assistantActions.conversationId, conversationId), eq(assistantActions.userId, userId), eq(assistantActions.status, 'AWAITING_CONFIRMATION')))
+      .where(and(eq(assistantActions.id, actionId), eq(assistantActions.conversationId, conversationId), eq(assistantActions.userId, userId), eq(assistantActions.status, 'AWAITING_CONFIRMATION'),
+        ...(unexpired ? [gt(assistantActions.confirmationExpiresAt, new Date())] : [])))
       .returning({ id: assistantActions.id });
     return rows.length > 0;
   }
 
-  reject(actionId: string, conversationId: string, userId: string) {
-    return this.closePending('REJECTED', actionId, conversationId, userId);
+  reject(actionId: string, conversationId: string, userId: string, options: { unexpired?: boolean } = {}) {
+    return this.closePending('REJECTED', actionId, conversationId, userId, options.unexpired);
   }
 
   /** Substitui a proposta pendente (ex.: usuário tocou em Corrigir): ela deixa de poder ser confirmada. */
-  supersede(actionId: string, conversationId: string, userId: string) {
-    return this.closePending('SUPERSEDED', actionId, conversationId, userId);
+  supersede(actionId: string, conversationId: string, userId: string, options: { unexpired?: boolean } = {}) {
+    return this.closePending('SUPERSEDED', actionId, conversationId, userId, options.unexpired);
+  }
+
+  /**
+   * Proposta do usuário nesta conversa e empresa identificada pelo hash da referência WAHA. Qualquer divergência de
+   * conversa, empresa ou usuário é "não encontrada": a referência de outro contexto não revela nem age.
+   */
+  async byReference(hash: string, scope: { conversationId: string; companyId: string; userId: string }) {
+    const [action] = await this.database.db.select().from(assistantActions)
+      .where(and(eq(assistantActions.confirmationTokenHash, hash), eq(assistantActions.conversationId, scope.conversationId),
+        eq(assistantActions.companyId, scope.companyId), eq(assistantActions.userId, scope.userId))).limit(1);
+    return action ?? null;
+  }
+
+  /**
+   * Grava o hash da referência na proposta, no mesmo commit da resposta WAHA. Atualização condicional: só a proposta
+   * ainda pendente, válida e sem referência recebe o hash. Colisão do índice único sobe como violação de unicidade.
+   */
+  async bindReference(tx: Pick<DbExecutor, 'update'>, actionId: string, hash: string) {
+    const rows = await tx.update(assistantActions).set({ confirmationTokenHash: hash, updatedAt: new Date() })
+      .where(and(eq(assistantActions.id, actionId), eq(assistantActions.status, 'AWAITING_CONFIRMATION'), gt(assistantActions.confirmationExpiresAt, new Date()), isNull(assistantActions.confirmationTokenHash)))
+      .returning({ id: assistantActions.id });
+    return rows.length > 0;
+  }
+
+  /** Trava a proposta pendente e válida até o commit da saída que a apresenta (a confirmação usa FOR UPDATE). */
+  async holdPending(tx: Pick<DbExecutor, 'select'>, actionId: string) {
+    const [row] = await tx.select({ id: assistantActions.id }).from(assistantActions)
+      .where(and(eq(assistantActions.id, actionId), eq(assistantActions.status, 'AWAITING_CONFIRMATION'), gt(assistantActions.confirmationExpiresAt, new Date())))
+      .limit(1).for('share');
+    return Boolean(row);
+  }
+
+  /** Proposta apresentada pela enquete `pollMessageId`, só no mesmo escopo (conexão, ativação, destinatário, vínculo, conversa, empresa, usuário). */
+  async byPoll(pollMessageId: string, scope: DecisionScope) {
+    const [row] = await this.database.db.select({ action: assistantActions }).from(whatsappOutboundMessages)
+      .innerJoin(assistantActions, eq(assistantActions.id, whatsappOutboundMessages.assistantActionId))
+      .where(and(eq(whatsappOutboundMessages.connectionId, scope.connectionId), eq(whatsappOutboundMessages.providerMessageId, pollMessageId),
+        eq(whatsappOutboundMessages.messageType, 'POLL'), eq(whatsappOutboundMessages.activationId, scope.activationId),
+        eq(whatsappOutboundMessages.linkId, scope.linkId), eq(whatsappOutboundMessages.recipientId, scope.recipientId),
+        eq(whatsappOutboundMessages.conversationId, scope.conversationId), eq(assistantActions.conversationId, scope.conversationId),
+        eq(assistantActions.companyId, scope.companyId), eq(assistantActions.userId, scope.userId))).limit(1);
+    return row?.action ?? null;
+  }
+
+  /**
+   * Condições da resposta digitada (Spec 5.4): proposta pendente e no prazo; resumo da apresentação vigente entregue antes do
+   * horário da mensagem; e, sem citação, nenhuma outra fala do Nero depois dela. Com citação, ela precisa apontar o resumo ou
+   * a enquete (ou o texto do recurso com código) da apresentação vigente.
+   */
+  async typedDecisionCheck(actionId: string, scope: DecisionScope, inbound: { occurredAt: Date; quote: string | null | undefined }): Promise<TypedDecisionCheck> {
+    const db = this.database.db, m = whatsappOutboundMessages;
+    const [action] = await db.select({ id: assistantActions.id }).from(assistantActions).where(and(eq(assistantActions.id, actionId),
+      eq(assistantActions.conversationId, scope.conversationId), eq(assistantActions.companyId, scope.companyId), eq(assistantActions.userId, scope.userId),
+      eq(assistantActions.status, 'AWAITING_CONFIRMATION'), gt(assistantActions.confirmationExpiresAt, new Date()))).limit(1);
+    if (!action) return 'NOT_PENDING';
+    const recipient = and(eq(m.connectionId, scope.connectionId), eq(m.recipientId, scope.recipientId));
+    // Apresentação vigente: a saída mais recente ligada à proposta e as linhas do mesmo commit (mesmo now() da transação).
+    const [anchor] = await db.select({ id: m.id }).from(m).where(and(recipient, eq(m.assistantActionId, actionId),
+      eq(m.conversationId, scope.conversationId), eq(m.linkId, scope.linkId), eq(m.activationId, scope.activationId))).orderBy(desc(m.createdAt)).limit(1);
+    if (!anchor) return 'NOT_SEEN';
+    // O horário é comparado no banco (microssegundos): trazê-lo para o JS o truncaria para milissegundos e quebraria a igualdade.
+    const anchorTime = sql`(select ${m.createdAt} from ${m} where ${m.id} = ${anchor.id})`;
+    const presentation = await db.select({ messageType: m.messageType, status: m.status, sentAt: m.sentAt, providerMessageId: m.providerMessageId })
+      .from(m).where(and(recipient, eq(m.conversationId, scope.conversationId), sql`${m.createdAt} = ${anchorTime}`));
+    const text = presentation.find((row) => row.messageType === 'TEXT');
+    if (!text?.sentAt || !['SENT', 'DELIVERED', 'READ'].includes(text.status)) return 'NOT_SEEN';
+    if (inbound.occurredAt.getTime() < Math.floor(text.sentAt.getTime() / 1000) * 1000) return 'NOT_SEEN';
+    if (inbound.quote !== undefined) {
+      const quoted = inbound.quote ? messageKeyId(inbound.quote) : null;
+      const keys = presentation.flatMap((row) => row.providerMessageId ? [messageKeyId(row.providerMessageId)] : []);
+      return quoted && keys.includes(quoted) ? 'OK' : 'QUOTE_MISMATCH';
+    }
+    const [later] = await db.select({ id: m.id }).from(m).where(and(recipient, sql`${m.createdAt} > ${anchorTime}`,
+      not(like(m.logicalKey, `nero-action:${actionId}:%`)))).limit(1);
+    return later ? 'NOT_LAST' : 'OK';
   }
 
   /** Executa o lote em uma transação. Clique repetido encontra EXECUTED e não grava de novo. */

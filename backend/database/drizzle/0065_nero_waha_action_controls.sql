@@ -1,0 +1,6 @@
+ALTER TABLE "nero_conversations" ADD COLUMN "company_options" jsonb;--> statement-breakpoint
+ALTER TABLE "whatsapp_outbound_messages" ADD COLUMN "assistant_action_id" uuid;--> statement-breakpoint
+ALTER TABLE "whatsapp_outbound_messages" ADD CONSTRAINT "whatsapp_outbound_messages_assistant_action_id_assistant_actions_id_fk" FOREIGN KEY ("assistant_action_id") REFERENCES "public"."assistant_actions"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "assistant_actions_confirmation_hash_uq" ON "assistant_actions" USING btree ("confirmation_token_hash") WHERE "assistant_actions"."confirmation_token_hash" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "whatsapp_outbound_messages_action_idx" ON "whatsapp_outbound_messages" USING btree ("assistant_action_id") WHERE "whatsapp_outbound_messages"."assistant_action_id" IS NOT NULL;--> statement-breakpoint
+ALTER TABLE "nero_conversations" ADD CONSTRAINT "nero_conversations_company_options_chk" CHECK ("nero_conversations"."company_options" IS NULL OR jsonb_typeof("nero_conversations"."company_options") = 'array');

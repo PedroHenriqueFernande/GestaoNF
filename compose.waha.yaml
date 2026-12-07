@@ -1,0 +1,88 @@
+# Camada opcional do WhatsApp via WAHA (GOWS) para o Nero. Uso: acrescentar este arquivo ao Compose base e ativar o perfil:
+#   docker compose -f compose.yaml -f compose.waha.yaml --profile waha up -d waha             (API/worker no host)
+#   docker compose -f compose.yaml -f compose.waha.yaml --profile full --profile waha up -d   (tudo no Compose)
+# Roteiro completo, topologias, segredos e operação: docs/operations/nero-whatsapp-waha.md.
+#
+# Nenhum segredo tem valor padrão aqui: o Compose recusa renderizar sem eles. O dashboard e a porta da API do WAHA ficam
+# publicados somente em 127.0.0.1. O pareamento do número central é feito só no dashboard do WAHA, nunca pelo GestãoNF.
+
+services:
+  waha:
+    profiles: [waha]
+    # Referência fixada por digest (índice multi-arquitetura). ARM64: devlikeapro/waha:gows-arm-2026.11.1@sha256:748ea1b7d5d58fda52f1041a6e69c9d84fd8d491fdef055086b25b683e4df720
+    image: ${NERO_WAHA_IMAGE:-devlikeapro/waha:gows-2026.11.1@sha256:21fe3a3be3f500764ab7705609ad045e147845726423e896a90f7ba4ca179b76}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${NERO_WAHA_DASHBOARD_PORT:-3002}:3000"
+    volumes:
+      # A sessão pareada vive neste volume: apagá-lo exige parear de novo. Mídia temporária fica à parte, só em memória.
+      - waha_sessions:/app/.sessions
+    tmpfs:
+      - /app/.media:size=268435456
+    networks:
+      nero_waha:
+        ipv4_address: ${NERO_WAHA_PRIVATE_IP:-172.31.248.10}
+    # Permite o retorno ao host no modo API/worker fora do Compose (o Docker Desktop já resolve este nome).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # /ping responde sem autenticação e só prova que o processo vive. O estado da sessão (WORKING) é verificado pelo GestãoNF.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:3000/ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    environment:
+      WHATSAPP_DEFAULT_ENGINE: GOWS
+      WHATSAPP_FILES_FOLDER: /app/.media
+      WHATSAPP_FILES_LIFETIME: "180"
+      # Reinicia as sessões já existentes quando o contêiner sobe. Não cria sessão nenhuma sozinho.
+      WHATSAPP_RESTART_ALL_SESSIONS: "true"
+      WAHA_DASHBOARD_ENABLED: "true"
+      WAHA_DASHBOARD_USERNAME: ${NERO_WAHA_DASHBOARD_USERNAME:?Defina NERO_WAHA_DASHBOARD_USERNAME}
+      WAHA_DASHBOARD_PASSWORD: ${NERO_WAHA_DASHBOARD_PASSWORD:?Defina NERO_WAHA_DASHBOARD_PASSWORD}
+      # Chave administrativa do WAHA, só para o operador. Use o hash (sha512:...) para que o valor não apareça no ambiente do contêiner.
+      WAHA_API_KEY: ${NERO_WAHA_ADMIN_API_KEY:?Defina NERO_WAHA_ADMIN_API_KEY}
+      # Swagger com as mesmas credenciais do dashboard: sem elas o WAHA gera e imprime nos logs credenciais próprias a cada início.
+      WHATSAPP_SWAGGER_USERNAME: ${NERO_WAHA_DASHBOARD_USERNAME:?Defina NERO_WAHA_DASHBOARD_USERNAME}
+      WHATSAPP_SWAGGER_PASSWORD: ${NERO_WAHA_DASHBOARD_PASSWORD:?Defina NERO_WAHA_DASHBOARD_PASSWORD}
+      WAHA_PRINT_QR: "false"
+      WAHA_EVENTS_DOWNLOAD_MEDIA: "false"
+      WAHA_API_DOWNLOAD_MEDIA: "false"
+      # Endereço pelo qual API/worker alcançam o WAHA. Precisa ser igual ao NERO_WAHA_BASE_URL que eles usam: a origem de
+      # `media.url` vem daqui e o GestãoNF recusa qualquer outra.
+      WAHA_BASE_URL: ${NERO_WAHA_CONTAINER_BASE_URL:-http://waha:3000}
+      # Endereço do dashboard anunciado ao operador (loopback do host).
+      WAHA_PUBLIC_URL: http://127.0.0.1:${NERO_WAHA_DASHBOARD_PORT:-3002}
+      # Retorno ao GestãoNF. Compose completo: a própria API. API no host: host.docker.internal e a porta da API no host.
+      WHATSAPP_HOOK_URL: ${NERO_WAHA_CONTAINER_HOOK_URL:-http://api:${API_PORT:-4030}/integrations/whatsapp/waha/webhook}
+      WHATSAPP_HOOK_EVENTS: message,message.ack,session.status,poll.vote,poll.vote.failed
+      WHATSAPP_HOOK_HMAC_KEY: ${NERO_WAHA_WEBHOOK_SECRET:?Defina NERO_WAHA_WEBHOOK_SECRET}
+      WHATSAPP_HOOK_RETRIES_POLICY: exponential
+      WHATSAPP_HOOK_RETRIES_DELAY_SECONDS: "2"
+      WHATSAPP_HOOK_RETRIES_ATTEMPTS: "15"
+
+  api:
+    networks: [default, nero_waha]
+    environment:
+      NERO_WAHA_BASE_URL: http://waha:3000
+  worker:
+    networks: [default, nero_waha]
+    environment:
+      NERO_WAHA_BASE_URL: http://waha:3000
+
+networks:
+  nero_waha:
+    driver: bridge
+    ipam:
+      config:
+        # Sub-rede privada configurável: confira as outras bridges do host antes (docker network inspect) para não sobrepor.
+        - subnet: ${NERO_WAHA_SUBNET:-172.31.248.0/24}
+
+volumes:
+  waha_sessions:

@@ -29,18 +29,20 @@ import { DatabaseService } from '../src/database/database.module.js';
 import { FilesService } from '../src/files/files.service.js';
 import { ActionService } from '../src/assistant/actions/action.service.js';
 import { NeroDocumentDelivery } from '../src/assistant/documents/document-delivery.js';
+import { WahaPdfStagingService } from '../src/assistant/documents/waha-pdf-staging.service.js';
 import { ReceivedMediaService } from '../src/assistant/media/received-media.service.js';
 import { createToolRegistry } from '../src/assistant/tools/index.js';
 import { loadExecutionContext, type ExecutionContext } from '../src/assistant/execution-context.js';
 import type { CreateSaleInput } from '../src/sales/sales.schemas.js';
 import { MetaCloudClient } from '../src/whatsapp/meta-cloud.client.js';
-import { MetaMediaClient } from '../src/whatsapp/meta-media.client.js';
+import { WhatsAppMediaService } from '../src/whatsapp/whatsapp-media.service.js';
 
 class OfflineMeta extends MetaCloudClient {
   override async uploadMedia(): Promise<{ mediaId: string }> { throw new Error('Upload indisponível no teste de vendas'); }
 }
 
-class OfflineMedia extends MetaMediaClient {
+class OfflineMedia extends WhatsAppMediaService {
+  constructor() { super(undefined as never, undefined as never, undefined as never, undefined as never); }
   override async download(): Promise<never> { throw new Error('Download indisponível no teste de vendas'); }
 }
 
@@ -119,7 +121,7 @@ export async function setupNeroSales(prefix: string) {
     const registry = createToolRegistry(databaseService, {
       customers: app.get(CustomersService), services: app.get(ServicesService), sales, payments: app.get(SalesPaymentsService),
       finance: app.get(FinanceReadService), reports: app.get(ReportsReadService), financeDates: dates,
-      pdfs: app.get(ReportsPdfService), delivery: new NeroDocumentDelivery(databaseService, new OfflineMeta()),
+      pdfs: app.get(ReportsPdfService), delivery: new NeroDocumentDelivery(databaseService, new OfflineMeta(), new WahaPdfStagingService(databaseService)),
       media: new ReceivedMediaService(databaseService, new OfflineMedia(), app.get(FilesService)),
     });
     return { registry, actions: new ActionService(databaseService, registry) };

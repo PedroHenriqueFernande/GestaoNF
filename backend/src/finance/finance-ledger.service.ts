@@ -102,8 +102,7 @@ function conditions(filters: FinanceLedgerFilters, overdue: SQL): SQL {
   if (filters.paycode) terms.push(sql`p.paycode = ${filters.paycode}`);
   if (filters.workOrderNumber) terms.push(sql`position(lower(${filters.workOrderNumber}) in lower(coalesce(p.work_order_number, ''))) > 0`);
   if (filters.paymentMethod) terms.push(sql`p.payment_method = ${filters.paymentMethod}`);
-  if (filters.settlement === 'PENDING') terms.push(sql`p.paid_amount = 0`);
-  if (filters.settlement === 'PARTIAL') terms.push(sql`p.kind = 'SALE' AND p.paid_amount > 0 AND p.remaining_amount > 0`);
+  if (filters.settlement === 'PENDING') terms.push(sql`p.remaining_amount > 0`);
   if (filters.settlement === 'PAID') terms.push(sql`p.remaining_amount = 0`);
   if (filters.overdue === 'ONLY') terms.push(overdue);
   if (filters.overdue === 'EXCLUDE') terms.push(sql`NOT (${overdue})`);
@@ -164,7 +163,7 @@ function payment(row: LedgerRow) {
 }
 
 function salePayment(row: SaleRow) {
-  const settlement = row.remaining_amount === '0.00' ? 'PAID' : row.paid_amount === '0.00' ? 'PENDING' : 'PARTIAL';
+  const settlement = row.remaining_amount === '0.00' ? 'PAID' : 'PENDING';
   return {
     ...payment(row), settlement, receivableId: row.receivable_id, paymentMethod: row.payment_method,
     paycode: row.paycode, initialReceivedOn: row.initial_received_on,

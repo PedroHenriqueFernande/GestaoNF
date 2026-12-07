@@ -6,13 +6,13 @@ import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
-import rawBody from 'fastify-raw-body';
 import { AppModule } from './app.module.js';
 import { allowedWebOrigins } from './common/origins.js';
 import { localHttpsOptions } from './common/local-https.js';
 import { PublicRequestExceptionFilter } from './common/public-request-exception.filter.js';
 import { createPublicLogController, publicRouterOptions, registerPublicRequestHandling, registerPublicRouteLimits } from './common/public-routes.js';
 import { trustProxySetting } from './common/trust-proxy.js';
+import { registerWebhookTransport } from './whatsapp/webhook-transport.js';
 
 config({ path: fileURLToPath(new URL('../../.env', import.meta.url)) });
 
@@ -30,7 +30,7 @@ async function bootstrap() {
   app.useGlobalFilters(new PublicRequestExceptionFilter(adapter));
   await app.register(cookie);
   await app.register(multipart, { limits: { fileSize: 2 * 1024 * 1024, fieldSize: 1024, files: 1, fields: 1, parts: 2 } });
-  await app.register(rawBody, { field: 'rawBody', global: false, encoding: 'utf8', runFirst: true });
+  await registerWebhookTransport(app);
   app.enableCors({
     origin: allowedWebOrigins(),
     credentials: true,

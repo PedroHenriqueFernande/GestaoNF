@@ -19,7 +19,7 @@ const methods: { value: PaymentMethod; label: string }[] = [
   { value: 'DEBIT_CARD', label: 'Cartão de débito' }, { value: 'BOLETO', label: 'Boleto' }, { value: 'TRANSFER', label: 'Transferência' }, { value: 'OTHER', label: 'Outra' },
 ];
 const methodName = (value: PaymentMethod) => methods.find((item) => item.value === value)?.label ?? value;
-const paymentName = { DRAFT: 'A confirmar', PENDING: 'Pendente', PARTIALLY_PAID: 'Parcial', PAID: 'Recebida', OVERDUE: 'Vencida' };
+const paymentName = { DRAFT: 'A confirmar', PENDING: 'Pendente', PAID: 'Recebida', OVERDUE: 'Vencida' };
 
 export function SaleDetailPanel({ userId, companyId, saleId, onClose, onChanged, onRemoved, onEdit }: {
   userId: string; companyId: string; saleId: string; onClose: () => void;

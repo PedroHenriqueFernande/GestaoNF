@@ -51,7 +51,7 @@ async function prepare() {
   if (existsSync(leafCertPath) && existsSync(leafKeyPath)) {
     try {
       const leaf = new X509Certificate(await readFile(leafCertPath));
-      reuse = leaf.verify(caX509.publicKey) && leaf.checkPrivateKey(createPrivateKey(await readFile(leafKeyPath))) && !!leaf.checkHost('localhost') && !!leaf.checkIP('127.0.0.1') && !!leaf.checkIP('::1') && Date.parse(leaf.validTo) > Date.now() + 30 * 86400000;
+      reuse = leaf.verify(caX509.publicKey) && leaf.checkPrivateKey(createPrivateKey(await readFile(leafKeyPath))) && !!leaf.checkHost('localhost') && !!leaf.checkHost('host.docker.internal') && !!leaf.checkIP('127.0.0.1') && !!leaf.checkIP('::1') && Date.parse(leaf.validTo) > Date.now() + 30 * 86400000;
     } catch { reuse = false; }
   }
   if (!reuse) {
@@ -66,7 +66,7 @@ async function prepare() {
       { name: 'basicConstraints', cA: false, critical: true },
       { name: 'keyUsage', digitalSignature: true, keyEncipherment: true, critical: true },
       { name: 'extKeyUsage', serverAuth: true },
-      { name: 'subjectAltName', altNames: [{ type: 2, value: 'localhost' }, { type: 7, ip: '127.0.0.1' }, { type: 7, ip: '::1' }] },
+      { name: 'subjectAltName', altNames: [{ type: 2, value: 'localhost' }, { type: 2, value: 'host.docker.internal' }, { type: 7, ip: '127.0.0.1' }, { type: 7, ip: '::1' }] },
       { name: 'subjectKeyIdentifier' },
     ]);
     cert.sign(forge.pki.privateKeyFromPem(caKey), forge.md.sha256.create());

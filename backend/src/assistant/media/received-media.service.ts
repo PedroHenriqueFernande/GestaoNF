@@ -6,7 +6,8 @@ import { FILE_TYPES, maxFileBytes, safeFileName, type FileMime } from '../../fil
 import { FileRejected, FilesService, type FileContext } from '../../files/files.service.js';
 import { can, NOT_ALLOWED_GUIDANCE } from '../../permissions/actor.js';
 import { resolveActor } from '../../permissions/permission-resolver.js';
-import { MediaRejectedError, MetaMediaClient } from '../../whatsapp/meta-media.client.js';
+import { MediaRejectedError } from '../../whatsapp/meta-media.client.js';
+import { WhatsAppMediaService, wahaMediaOf } from '../../whatsapp/whatsapp-media.service.js';
 import type { NewMessage } from '../conversation.service.js';
 import type { DbExecutor } from '../db-types.js';
 import type { ExecutionContext } from '../execution-context.js';
@@ -61,6 +62,13 @@ const unambiguousOrdinal = sql`NOT EXISTS (SELECT 1 FROM whatsapp_inbox_events d
 const text = (value: unknown) => typeof value === 'string' ? value.trim() || null : null;
 
 function mediaOf(event: InboxEventRow) {
+  // WAHA: a entrada guarda só o tipo e o nome tipados; a legenda é o texto (já sem referência de proposta) da própria entrada.
+  const waha = wahaMediaOf(event);
+  if (waha) {
+    const declared = waha.mimeType?.split(';')[0].trim().toLowerCase();
+    const wahaMime = FILE_TYPES.find((mime) => mime === declared);
+    return wahaMime ? { mimeType: wahaMime, sha256: null, caption: text(event.messageText), fileName: waha.fileName } : null;
+  }
   const body = event.payload[event.messageType ?? ''];
   if (!body || typeof body !== 'object' || !('id' in body) || !('mime_type' in body)) return null;
   const id = text(body.id);
@@ -68,7 +76,7 @@ function mediaOf(event: InboxEventRow) {
   const mimeType = FILE_TYPES.find((mime) => mime === declaredType);
   if (!id || !mimeType) return null;
   return {
-    id, mimeType,
+    mimeType,
     sha256: 'sha256' in body ? text(body.sha256) : null,
     caption: 'caption' in body ? text(body.caption) : null,
     fileName: 'filename' in body ? text(body.filename) : null,
@@ -90,13 +98,13 @@ export class ReceivedMediaService {
 
   constructor(
     @Inject(DatabaseService) private readonly database: DatabaseService,
-    @Inject(MetaMediaClient) private readonly media: MetaMediaClient,
+    @Inject(WhatsAppMediaService) private readonly media: WhatsAppMediaService,
     @Inject(FilesService) private readonly files: FilesService,
   ) {}
 
   private async activeSender(executor: DbExecutor, conversationId: string, ctx: FileContext) {
     const [sender] = await executor.select({
-      senderId: whatsappLinks.senderId, connectionId: whatsappLinks.connectionId, phoneNumberId: whatsappConnections.phoneNumberId,
+      senderId: whatsappLinks.senderId, connectionId: whatsappLinks.connectionId,
       linkId: whatsappLinks.id, companyLinkId: whatsappLinkCompanies.id,
     }).from(neroConversations)
       .innerJoin(whatsappLinks, eq(whatsappLinks.id, neroConversations.linkId))
@@ -236,9 +244,10 @@ export class ReceivedMediaService {
     const media = mediaOf(event);
     if (!media) return reject('INVALID');
 
+    // Vínculo ativo, permissão, armazenamento e unicidade do apelido já foram conferidos: só agora os bytes são buscados.
     let bytes: Buffer;
     try {
-      ({ bytes } = await this.media.download(media.id, sender.phoneNumberId, { maxBytes: maxFileBytes(media.mimeType), sha256: media.sha256 }));
+      ({ bytes } = await this.media.download(event, { maxBytes: maxFileBytes(media.mimeType), sha256: media.sha256, mimeType: media.mimeType }));
     } catch (error) {
       if (error instanceof MediaRejectedError) return reject(error.reason);
       this.logger.warn({ event: 'nero_media_download_failed', inboxEventId: eventId, errorType: error instanceof Error ? error.name : 'Unknown' });

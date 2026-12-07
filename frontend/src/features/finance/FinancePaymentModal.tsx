@@ -8,7 +8,7 @@ import { currency, methodName, methodOptions, moneyCents, normalizeMoney, shortD
 
 function paymentLabel(payment: FinancePayment): string {
   if (payment.isOverdue) return 'Vencido';
-  return payment.settlement === 'PAID' ? 'Recebido' : payment.settlement === 'PARTIAL' ? 'Parcial' : 'Pendente';
+  return payment.settlement === 'PAID' ? 'Recebido' : 'Pendente';
 }
 
 export function FinancePaymentModal({ companyId, saleId, installmentId, onClose, onChanged }: {

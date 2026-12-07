@@ -6,9 +6,18 @@ export const ACTION_BUTTON_PREFIX = 'nero:';
 const VERBS = ['confirm', 'correct', 'cancel'] as const;
 export type ActionVerb = typeof VERBS[number];
 
-/** Resumo determinístico: é exatamente o que será gravado. Nunca gerado pela IA. */
-export function buildSummary(companyName: string, lines: string[], ttlMinutes: number) {
-  return [`Posso gravar na ${bold(companyName)}?`, '', ...lines.map((line, index) => `${index + 1}. ${line}`), '', `Toque em *Confirmar* para gravar. Vale por ${ttlMinutes} minutos.`].join('\n');
+/** Como o usuário decide uma proposta: botões (Meta) ou enquete enviada com o resumo (WAHA). */
+export type ConfirmationStyle = 'BUTTONS' | 'POLL';
+
+/**
+ * Resumo determinístico: é exatamente o que será gravado. Nunca gerado pela IA. Em `POLL` o resumo não leva comando nem código
+ * (a enquete segue como outra mensagem): é este texto que fica no histórico, na memória do modelo e em `summaryText`.
+ */
+export function buildSummary(companyName: string, lines: string[], ttlMinutes: number, style: ConfirmationStyle = 'BUTTONS') {
+  const closing = style === 'POLL'
+    ? `Vale por ${ttlMinutes} minutos. Se quiser mudar algo, é só me dizer.`
+    : `Toque em *Confirmar* para gravar. Vale por ${ttlMinutes} minutos.`;
+  return [`Posso gravar na ${bold(companyName)}?`, '', ...lines.map((line, index) => `${index + 1}. ${line}`), '', closing].join('\n');
 }
 
 export function actionButtons(actionId: string): OutboundButton[] {

@@ -428,6 +428,55 @@
       "when": 1796416651516,
       "tag": "0060_finance_manual_entries",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796494565732,
+      "tag": "0061_whatsapp_waha_transport",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1796511678010,
+      "tag": "0062_whatsapp_waha_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1796523052655,
+      "tag": "0063_whatsapp_waha_delivery",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1796524709216,
+      "tag": "0064_whatsapp_waha_outbound_origin",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1796526796684,
+      "tag": "0065_nero_waha_action_controls",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1796529882695,
+      "tag": "0066_whatsapp_waha_pdf_staging",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1796576398340,
+      "tag": "0067_whatsapp_waha_proposal_poll",
+      "breakpoints": true
     }
   ]
 }

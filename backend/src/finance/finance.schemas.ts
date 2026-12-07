@@ -10,7 +10,7 @@ const filters = {
   dateFrom: date.optional(),
   dateTo: date.optional(),
   dateBasis: z.enum(['SALE', 'DUE', 'RECEIPT']).default('SALE'),
-  settlement: z.enum(['ALL', 'PENDING', 'PARTIAL', 'PAID']).default('ALL'),
+  settlement: z.enum(['ALL', 'PENDING', 'PAID']).default('ALL'),
   overdue: z.enum(['ALL', 'ONLY', 'EXCLUDE']).default('ALL'),
   paymentMethod: z.enum(['PIX', 'CASH', 'CREDIT_CARD', 'DEBIT_CARD', 'BOLETO', 'TRANSFER', 'OTHER']).optional(),
 };

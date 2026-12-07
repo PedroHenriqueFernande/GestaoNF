@@ -46,7 +46,7 @@ function PaymentStatus({ row }: { row: Row }) {
   const { payment } = row;
   const label = payment.isOverdue ? (row.kind === 'SALE' ? 'Vencido' : 'Vencida')
     : payment.settlement === 'PAID' ? (row.kind === 'SALE' ? 'Recebido' : row.group.type === 'EXPENSE' ? 'Paga' : 'Recebida')
-    : payment.settlement === 'PARTIAL' ? 'Parcial' : 'Pendente';
+    : 'Pendente';
   return <span className={'finance-status finance-status--' + (payment.isOverdue ? 'overdue' : payment.settlement.toLowerCase())}>{label}</span>;
 }
 
@@ -244,8 +244,8 @@ export function FinancePage({ user }: { user: User }) {
               <label className="finance-field finance-field--sm"><span>Nº da OS</span><input value={draft.workOrderNumber ?? ''} onChange={(event) => changeDraft('workOrderNumber', event.target.value)} maxLength={40} /></label>
               <label className="finance-field finance-field--sm"><span>Situação</span><span className="finance-native-select"><select value={draft.settlement} onChange={(event) => {
                 const value = event.target.value;
-                changeDraft('settlement', value === 'PENDING' || value === 'PARTIAL' || value === 'PAID' ? value : 'ALL');
-              }}><option value="ALL">Todas</option><option value="PENDING">Pendente</option><option value="PARTIAL">Parcial</option><option value="PAID">Baixada</option></select><ChevronDown size={15} /></span></label>
+                changeDraft('settlement', value === 'PENDING' || value === 'PAID' ? value : 'ALL');
+              }}><option value="ALL">Todas</option><option value="PENDING">Pendente</option><option value="PAID">Baixada</option></select><ChevronDown size={15} /></span></label>
             </div>
             <div className="finance-filters__row">
               <label className="finance-field finance-field--md"><span>Vencimento</span><span className="finance-native-select"><select value={draft.overdue} onChange={(event) => changeDraft('overdue', event.target.value === 'ONLY' || event.target.value === 'EXCLUDE' ? event.target.value : 'ALL')}><option value="ALL">Todos</option><option value="ONLY">Somente vencidos</option><option value="EXCLUDE">Não vencidos</option></select><ChevronDown size={15} /></span></label>

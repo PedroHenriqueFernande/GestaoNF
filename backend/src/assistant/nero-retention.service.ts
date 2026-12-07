@@ -8,7 +8,7 @@ export const NERO_RETENTION_DAYS = 30;
 export const REDACTED_TEXT = '[conteúdo removido após 30 dias]';
 const BATCH = 500;
 const MAX_BATCHES = 20;
-const FINISHED_OUTBOUND = sql`('SENT', 'DELIVERED', 'READ', 'FAILED', 'CANCELED')`;
+const FINISHED_OUTBOUND = sql`('SENT', 'DELIVERED', 'READ', 'FAILED', 'CANCELED', 'UNKNOWN')`;
 const ACTION_ID_PATTERN = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const FIXED_BUTTON = sql.join(actionButtons('').map(({ id, title }) => {
   const pattern = `^${id}${ACTION_ID_PATTERN}$`;

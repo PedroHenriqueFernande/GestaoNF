@@ -1,0 +1,3 @@
+ALTER TABLE "whatsapp_outbound_messages" DROP CONSTRAINT "whatsapp_outbound_messages_type_chk";--> statement-breakpoint
+ALTER TABLE "whatsapp_outbound_messages" ADD CONSTRAINT "whatsapp_outbound_messages_poll_chk" CHECK ("whatsapp_outbound_messages"."message_type" <> 'POLL' OR ("whatsapp_outbound_messages"."assistant_action_id" IS NOT NULL AND "whatsapp_outbound_messages"."chat_id" IS NOT NULL AND "whatsapp_outbound_messages"."conversation_id" IS NOT NULL AND "whatsapp_outbound_messages"."link_id" IS NOT NULL));--> statement-breakpoint
+ALTER TABLE "whatsapp_outbound_messages" ADD CONSTRAINT "whatsapp_outbound_messages_type_chk" CHECK ("whatsapp_outbound_messages"."message_type" IN ('TEXT', 'TEMPLATE', 'DOCUMENT', 'INTERACTIVE', 'POLL'));

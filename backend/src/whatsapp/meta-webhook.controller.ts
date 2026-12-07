@@ -4,7 +4,7 @@ import { RouteConfig } from '@nestjs/platform-fastify';
 import { MetaSignatureService } from './meta-signature.service.js';
 import { WhatsAppIngressService } from './whatsapp-ingress.service.js';
 
-type RawRequest = FastifyRequest & { rawBody?: string };
+type RawRequest = FastifyRequest & { rawBody?: Buffer };
 
 @Controller('integrations/whatsapp/meta/webhook')
 export class MetaWebhookController {
@@ -27,8 +27,7 @@ export class MetaWebhookController {
   @Post()
   @RouteConfig({ rawBody: true })
   async receive(@Req() request: RawRequest, @Headers('x-hub-signature-256') signature: string | undefined) {
-    const rawBody = request.rawBody ?? JSON.stringify(request.body ?? {});
-    this.signatures.verify(Buffer.from(rawBody, 'utf8'), signature);
+    this.signatures.verify(request.rawBody ?? Buffer.from(JSON.stringify(request.body ?? {}), 'utf8'), signature);
     return this.ingress.persist((request.body ?? {}) as Record<string, unknown>);
   }
 }

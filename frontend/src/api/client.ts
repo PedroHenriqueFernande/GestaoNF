@@ -132,7 +132,7 @@ export type SaleListItem = Sale & { createdByUserName: string };
 export type SaleMovement = { id: string; kind: 'RECEIPT' | 'REVERSAL'; amount: string; effectiveOn: string; paymentMethod: PaymentMethod | null; reference: string | null; reversesMovementId: string | null; recordedAt: string };
 export type SaleInstallment = { id: string; number: number; paycode: string | null; paymentMethod: PaymentMethod;
   amount: string; dueOn: string | null; initialReceivedOn: string | null; receivableId: string | null; paidAmount: string; remainingAmount: string;
-  paymentStatus: 'DRAFT' | 'PENDING' | 'PARTIALLY_PAID' | 'PAID' | 'OVERDUE'; movements: SaleMovement[] };
+  paymentStatus: 'DRAFT' | 'PENDING' | 'PAID' | 'OVERDUE'; movements: SaleMovement[] };
 export type SaleItem = { id: string; serviceId: string; position: number; serviceNameSnapshot: string; descriptionSnapshot: string | null;
   quantity: string; unitPrice: string; grossAmount: string; discountAmount: string; totalAmount: string; performedOn: string | null;
   taxProfileRevisionId: string | null; taxSnapshot: TaxSnapshot | null };
@@ -141,7 +141,7 @@ export type SaleList = { items: SaleListItem[]; total: number; limit: number; of
 export type SalesOverview = SaleList & { summary: { amount: string; excludesCanceled: boolean }; companyIds: string[] };
 export type CompanyScopeParam = { companies: 'all' } | { companyIds: string };
 type Consolidated = { companyIds: string[] };
-export type FinanceSettlement = 'ALL' | 'PENDING' | 'PARTIAL' | 'PAID';
+export type FinanceSettlement = 'ALL' | 'PENDING' | 'PAID';
 export type FinanceDateBasis = 'SALE' | 'DUE' | 'RECEIPT';
 export type FinanceOverdue = 'ALL' | 'ONLY' | 'EXCLUDE';
 export type FinanceFilters = {

@@ -31,9 +31,9 @@ export class EmailsController {
 export class ResendWebhookController {
   constructor(@Inject(EmailsService) private readonly emails: EmailsService) {}
   @Post('webhook') @HttpCode(200) @RouteConfig({ rawBody: true }) @ApiOperation({ summary: 'Recebe eventos Resend com assinatura Svix e deduplicação' })
-  webhook(@Req() r: RequestContext & { rawBody?: string }) {
+  webhook(@Req() r: RequestContext & { rawBody?: Buffer }) {
     const id = r.headers['svix-id'], timestamp = r.headers['svix-timestamp'], signature = r.headers['svix-signature'];
     if (!r.rawBody || typeof id !== 'string' || id.length > 200 || typeof timestamp !== 'string' || typeof signature !== 'string') throw new BadRequestException('Corpo e cabeçalhos Svix necessários');
-    return this.emails.webhook(r.rawBody, { id, timestamp, signature });
+    return this.emails.webhook(r.rawBody.toString('utf8'), { id, timestamp, signature });
   }
 }

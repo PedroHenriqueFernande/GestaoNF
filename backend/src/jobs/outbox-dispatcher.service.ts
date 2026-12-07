@@ -1,9 +1,12 @@
-import { Inject, Injectable } from '@nestjs/common';
-import { integrationOutbox, whatsappOutboundMessages } from '@gestaonf/database/schema';
-import { and, asc, eq, exists, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { integrationOutbox, whatsappConnections, whatsappOutboundMessages } from '@gestaonf/database/schema';
+import { and, asc, eq, exists, inArray, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { Queue } from 'bullmq';
 import { DatabaseService } from '../database/database.module.js';
+import { WahaDeliveryService } from '../whatsapp/waha-delivery.service.js';
+import { clearWahaStagingForOutbound } from '../whatsapp/waha-pdf-staging.js';
+import { readWhatsAppConfig } from '../whatsapp/whatsapp-config.js';
 import { MAX_PUBLICATIONS, staleDecision } from './outbox-stale.js';
 import { WHATSAPP_INBOUND_QUEUE, WHATSAPP_OUTBOUND_QUEUE, redisConnection } from './queue.js';
 
@@ -15,18 +18,32 @@ export class OutboxDispatcherService {
   private readonly inbound = new Queue(WHATSAPP_INBOUND_QUEUE, { connection: this.redis as never });
   private readonly outbound = new Queue(WHATSAPP_OUTBOUND_QUEUE, { connection: this.redis as never });
 
-  constructor(@Inject(DatabaseService) private readonly database: DatabaseService) {}
+  private readonly logger = new Logger(OutboxDispatcherService.name);
+
+  constructor(
+    @Inject(DatabaseService) private readonly database: DatabaseService,
+    @Inject(WahaDeliveryService) private readonly delivery: WahaDeliveryService,
+  ) {}
 
   private queueFor(topic: string) {
     return topic === 'whatsapp.inbound' ? this.inbound : topic === 'whatsapp.outbound' ? this.outbound : null;
   }
 
-  /** Fecha como FAILED a mensagem de saída ligada a um registro de outbox encerrado. */
+  /**
+   * Fecha como FAILED a mensagem de saída ligada a um registro de outbox encerrado. Um `SENDING` WAHA nunca é
+   * convertido aqui: o job perdido ou esgotado não prova que a mensagem não saiu, e só a conciliação decide.
+   */
   private async failOutbound(executor: Pick<DatabaseService['db'], 'update'>, topic: string, payload: unknown, reason: string) {
     const outboundMessageId = (payload as { outboundMessageId?: string } | null)?.outboundMessageId;
     if (topic !== 'whatsapp.outbound' || !outboundMessageId) return;
-    await executor.update(whatsappOutboundMessages).set({ status: 'FAILED', failedAt: new Date(), failureReason: reason, updatedAt: new Date() })
-      .where(and(eq(whatsappOutboundMessages.id, outboundMessageId), inArray(whatsappOutboundMessages.status, ['QUEUED', 'SENDING'])));
+    const wahaConnections = this.database.db.select({ id: whatsappConnections.id }).from(whatsappConnections).where(eq(whatsappConnections.provider, 'WAHA'));
+    const failed = await executor.update(whatsappOutboundMessages).set({ status: 'FAILED', failedAt: new Date(), failureReason: reason, updatedAt: new Date() })
+      .where(and(eq(whatsappOutboundMessages.id, outboundMessageId), or(
+        eq(whatsappOutboundMessages.status, 'QUEUED'),
+        and(eq(whatsappOutboundMessages.status, 'SENDING'), notInArray(whatsappOutboundMessages.connectionId, wahaConnections)),
+      ))).returning({ id: whatsappOutboundMessages.id });
+    // Falha terminal sem despacho: o PDF preparado não tem mais destino.
+    if (failed.length) await clearWahaStagingForOutbound(executor, outboundMessageId, 'OUTCOME');
   }
 
   /** Trata um registro PUBLISHED vencido. Retorna true quando ele deve ser republicado. */
@@ -49,7 +66,19 @@ export class OutboxDispatcherService {
     return false;
   }
 
+  /** Conciliação só toca o banco (nenhuma chamada ao provedor), então vale também sem provedor selecionado: libera o corte. */
+  private async reconcile() {
+    try {
+      await this.delivery.reconcile();
+    } catch (error) {
+      this.logger.error({ event: 'waha_reconcile_failed', errorType: error instanceof Error ? error.name : 'Unknown' });
+    }
+  }
+
   private async dispatchBatch() {
+    await this.reconcile();
+    // Todos os tópicos deste despachante são do WhatsApp: sem provedor selecionado nada é publicado.
+    if (readWhatsAppConfig().provider === 'OFF') return;
     const stalePublication = new Date(Date.now() - 5 * 60_000);
     const predecessorKey = sql<string>`${integrationOutbox.payload}->>'predecessorLogicalKey'`;
     const previousOutbox = alias(integrationOutbox, 'previous_outbox');

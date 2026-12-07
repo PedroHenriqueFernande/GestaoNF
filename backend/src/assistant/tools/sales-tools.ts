@@ -10,7 +10,7 @@ import { compact, compactList, label, optionalSearch, orderCodeFrom, parseToolAr
 import type { ReadTool } from './types.js';
 
 const SALE_STATUS = { CONFIRMADAS: 'CONFIRMED', RASCUNHOS: 'DRAFT', CANCELADAS: 'CANCELED', TODAS: 'ALL' } as const;
-const SITUATION_TEXT = { CONFIRMADAS: 'confirmadas', RASCUNHOS: 'rascunhos', CANCELADAS: 'canceladas', TODAS: 'todas as situações' } as const;
+const SITUATION_TEXT = { CONFIRMADAS: 'confirmadas', RASCUNHOS: 'rascunhos', CANCELADAS: 'canceladas', TODAS: 'todas, exceto canceladas' } as const;
 const RESULT_LIMIT = 10;
 const listSchema = z.object({
   periodo: z.enum(PERIOD_VALUES), inicio: z.string().nullable(), fim: z.string().nullable(),

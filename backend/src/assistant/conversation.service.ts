@@ -1,6 +1,6 @@
 // backend/src/assistant/conversation.service.ts
 import { Inject, Injectable } from '@nestjs/common';
-import { neroConversations, neroMessages, whatsappInboxEvents } from '@gestaonf/database/schema';
+import { neroConversations, neroMessages, whatsappConnections, whatsappInboxEvents, whatsappLinks } from '@gestaonf/database/schema';
 import { and, asc, desc, eq, gte, isNull, lt, ne, or } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.module.js';
 import type { DbExecutor } from './db-types.js';
@@ -8,7 +8,7 @@ import type { DbExecutor } from './db-types.js';
 export type Conversation = typeof neroConversations.$inferSelect;
 export type ConversationRole = 'USER' | 'ASSISTANT' | 'TOOL';
 export type ConversationSource = 'TEXT' | 'AUDIO' | 'BUTTON' | 'SYSTEM' | 'MEDIA';
-export type CloseReason = 'IDLE' | 'NEW_TOPIC' | 'COMPANY_SWITCH' | 'LINK_REVOKED';
+export type CloseReason = 'IDLE' | 'NEW_TOPIC' | 'COMPANY_SWITCH' | 'LINK_REVOKED' | 'TRANSPORT_SWITCH';
 export type HistoryItem = { role: ConversationRole; content: string; source: string; createdAt: Date };
 export type NewMessage = { role: ConversationRole; content: string; source?: ConversationSource; inboxEventId?: string | null; outboundMessageId?: string | null };
 type LinkRef = { id: string; userId: string };
@@ -39,6 +39,13 @@ export class ConversationService {
     return open ?? null;
   }
 
+  /** Geração vigente da conexão do vínculo. Nula para uma conexão que nunca foi ativada. */
+  private async activationOf(linkId: string) {
+    const [connection] = await this.database.db.select({ activationId: whatsappConnections.activationId }).from(whatsappLinks)
+      .innerJoin(whatsappConnections, eq(whatsappConnections.id, whatsappLinks.connectionId)).where(eq(whatsappLinks.id, linkId)).limit(1);
+    return connection?.activationId ?? null;
+  }
+
   async close(conversationId: string, reason: CloseReason, now = new Date(), executor: DbExecutor = this.database.db) {
     await executor.update(neroConversations).set({ status: 'CLOSED', closedAt: now, closedReason: reason, updatedAt: now })
       .where(and(eq(neroConversations.id, conversationId), ne(neroConversations.status, 'CLOSED')));
@@ -46,7 +53,7 @@ export class ConversationService {
 
   async open(link: LinkRef, company: CompanyRef | null, now = new Date()) {
     const [created] = await this.database.db.insert(neroConversations).values({
-      linkId: link.id, userId: link.userId, status: company ? 'ACTIVE' : 'AWAITING_COMPANY',
+      linkId: link.id, userId: link.userId, activationId: await this.activationOf(link.id), status: company ? 'ACTIVE' : 'AWAITING_COMPANY',
       companyId: company?.companyId ?? null, companyLinkId: company?.companyLinkId ?? null, lastActivityAt: now,
     }).onConflictDoNothing().returning();
     if (created) return created;
@@ -57,7 +64,12 @@ export class ConversationService {
 
   /** Retoma a conversa aberta ou abre outra (expiração, empresa sem acesso). Uma empresa elegível dispensa a pergunta. */
   async resumeOrOpen(link: LinkRef, eligible: CompanyRef[], now = new Date(), selection: { eventId?: string; defer?: boolean } = {}) {
-    const existing = await this.openOf(link.id);
+    let existing: Conversation | null = await this.openOf(link.id);
+    // Conversa de outra geração não continua: a ativação mudou desde que ela foi aberta.
+    if (existing && existing.activationId !== await this.activationOf(link.id)) {
+      await this.close(existing.id, 'TRANSPORT_SWITCH', now);
+      existing = null;
+    }
     if (existing) {
       if (existing.lastActivityAt.getTime() < now.getTime() - idleMs()) await this.close(existing.id, 'IDLE', now);
       else if (existing.status === 'ACTIVE' && !eligible.some((item) => item.companyLinkId === existing.companyLinkId)) await this.close(existing.id, 'LINK_REVOKED', now);
@@ -97,6 +109,12 @@ export class ConversationService {
       eq(neroMessages.role, 'TOOL'), eq(neroMessages.source, 'SYSTEM'), eq(neroMessages.content, SELECTION_MEMORY),
     )).limit(1);
     return Boolean(found);
+  }
+
+  /** Grava a lista de empresas apresentada (WAHA), no mesmo commit da saída que a mostrou. A escolha por número resolve contra ela. */
+  async setCompanyOptions(conversationId: string, options: { position: number; companyLinkId: string }[], executor: DbExecutor = this.database.db) {
+    await executor.update(neroConversations).set({ companyOptions: options, updatedAt: new Date() })
+      .where(and(eq(neroConversations.id, conversationId), eq(neroConversations.status, 'AWAITING_COMPANY')));
   }
 
   async touch(conversationId: string, now = new Date(), executor: DbExecutor = this.database.db) {

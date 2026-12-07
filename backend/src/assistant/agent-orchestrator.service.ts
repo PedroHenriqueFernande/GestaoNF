@@ -104,7 +104,7 @@ export class AgentOrchestrator {
     const reads = this.registry.readTools(ctx);
     const writes = this.registry.writeOperations(ctx);
     const tools = [...reads.map(functionTool), ...(writes.length ? [proposeTool(writes)] : [])];
-    const instructions = buildInstructions({ companyName: ctx.companyName, today: ctx.today, companyCount: ctx.companyCount, canWrite: writes.length > 0, pendingSummary: input.pendingSummary });
+    const instructions = buildInstructions({ companyName: ctx.companyName, today: ctx.today, companyCount: ctx.companyCount, canWrite: writes.length > 0, pendingSummary: input.pendingSummary, confirmation: ctx.confirmation });
     const conversation: unknown[] = historyInput(input.history);
     if (input.developerNote) conversation.push({ role: 'developer', content: input.developerNote });
     const state: Omit<TurnResult, 'outcome'> = { memories: [], documents: [], closeAfterTurn: false, toolCallCount: 0, inputTokens: 0, outputTokens: 0 };

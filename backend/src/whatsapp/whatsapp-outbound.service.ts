@@ -1,10 +1,17 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
-import { integrationOutbox, whatsappOutboundMessages } from '@gestaonf/database/schema';
+import { integrationOutbox, whatsappConnections, whatsappOutboundMessages } from '@gestaonf/database/schema';
+import { and, eq, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.module.js';
+import { WAHA_PROPOSAL_POLL } from '../assistant/actions/waha-action-command.js';
 import type { OutboundButton } from './meta-cloud.client.js';
+import { associateWahaStaging } from './waha-pdf-staging.js';
 
-type Executor = Pick<DatabaseService['db'], 'insert'>;
-export type OutboundDocument = { mediaId: string; fileName: string };
+type Executor = Pick<DatabaseService['db'], 'insert' | 'select' | 'update'>;
+/** Meta: `media_id` já enviado. WAHA: PDF preparado no banco (`stagingId`), criptografado e de vida curta. */
+export type OutboundDocument = { mediaId: string; fileName: string } | { kind: 'WAHA_STAGED'; stagingId: string; fileName: string };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isStagedDocument = (document: OutboundDocument | null | undefined): document is Extract<OutboundDocument, { kind: 'WAHA_STAGED' }> =>
+  Boolean(document && 'kind' in document && document.kind === 'WAHA_STAGED');
 export type OutboundInput = {
   connectionId: string;
   recipientId: string;
@@ -15,6 +22,14 @@ export type OutboundInput = {
   companyLinkId?: string | null;
   requestId?: string | null;
   conversationId?: string | null;
+  /** Endereço de chat da entrada de origem (WAHA). Autorização usa `recipientId`; este campo só diz para onde responder. */
+  chatId?: string | null;
+  /** Geração herdada da entrada de origem. Sem ela, vale a geração vigente da conexão no enfileiramento. */
+  activationId?: string | null;
+  /** Horário original da entrada WAHA de origem; o prazo de entrega da saída conta dele. */
+  originAt?: Date | null;
+  /** Proposta que esta saída apresenta (WAHA). A mesma referência interna vai no payload da outbox. */
+  assistantActionId?: string | null;
 };
 
 @Injectable()
@@ -25,21 +40,38 @@ export class WhatsAppOutboundService {
     | { messageType: 'TEXT' }
     | { messageType: 'INTERACTIVE'; buttons: OutboundButton[] }
     | { messageType: 'DOCUMENT'; document: OutboundDocument; predecessorLogicalKey?: string }
+    | { messageType: 'POLL'; predecessorLogicalKey: string }
   ), transaction?: Executor) {
     const insert = async (tx: Executor) => {
+      // Geração da conexão no momento do enfileiramento: o consumidor recusa a saída se a ativação mudar.
+      const [connection] = await tx.select({ activationId: whatsappConnections.activationId }).from(whatsappConnections).where(eq(whatsappConnections.id, input.connectionId)).limit(1);
+      const activationId = input.activationId !== undefined ? input.activationId : connection?.activationId ?? null;
       const [message] = await tx.insert(whatsappOutboundMessages).values({
-        connectionId: input.connectionId, recipientId: input.recipientId, body: input.body, messageType: input.messageType,
+        connectionId: input.connectionId, activationId, recipientId: input.recipientId, chatId: input.chatId ?? null, originAt: input.originAt ?? null, assistantActionId: input.assistantActionId ?? null, body: input.body, messageType: input.messageType,
         interactive: input.messageType === 'INTERACTIVE' ? { buttons: input.buttons } : null,
         document: input.messageType === 'DOCUMENT' ? input.document : null,
         logicalKey: input.logicalKey, linkId: input.linkId ?? null, companyId: input.companyId ?? null,
         companyLinkId: input.companyLinkId ?? null, requestId: input.requestId ?? null, conversationId: input.conversationId ?? null,
       }).onConflictDoNothing({ target: whatsappOutboundMessages.logicalKey }).returning({ id: whatsappOutboundMessages.id });
       if (!message) return null;
+      // O PDF preparado só é ligado à saída no mesmo commit que a cria; falha de ligação desfaz a saída e a outbox.
+      let stagingId: string | null = null;
+      if (input.messageType === 'DOCUMENT' && isStagedDocument(input.document)) {
+        stagingId = input.document.stagingId;
+        if (!activationId) throw new BadRequestException('PDF preparado indisponível');
+        const linked = await associateWahaStaging(tx, {
+          stagingId, outboundMessageId: message.id, connectionId: input.connectionId, activationId,
+          companyId: input.companyId ?? '', linkId: input.linkId ?? '', conversationId: input.conversationId ?? '',
+        });
+        if (!linked) throw new BadRequestException('PDF preparado indisponível');
+      }
       await tx.insert(integrationOutbox).values({
         topic: 'whatsapp.outbound', aggregateId: message.id,
         payload: {
-          outboundMessageId: message.id,
-          ...(input.messageType === 'DOCUMENT' && input.predecessorLogicalKey !== undefined
+          outboundMessageId: message.id, activationId,
+          ...(stagingId ? { stagingId } : {}),
+          ...(input.assistantActionId ? { assistantActionId: input.assistantActionId } : {}),
+          ...((input.messageType === 'DOCUMENT' || input.messageType === 'POLL') && input.predecessorLogicalKey !== undefined
             ? { predecessorLogicalKey: input.predecessorLogicalKey }
             : {}),
         },
@@ -68,7 +100,25 @@ export class WhatsAppOutboundService {
       throw new BadRequestException('Documento exige vínculo, empresa e conversa');
     }
     if (!input.body.trim() || input.body.length > 1024) throw new BadRequestException('Legenda do documento deve ter de 1 a 1024 caracteres');
-    if (!input.document.mediaId || !input.document.fileName) throw new BadRequestException('Documento inválido');
+    const { document } = input;
+    const reference = isStagedDocument(document) ? UUID.test(document.stagingId) : 'mediaId' in document && Boolean(document.mediaId);
+    if (!document.fileName || !reference) throw new BadRequestException('Documento inválido');
     return this.enqueue({ ...input, messageType: 'DOCUMENT' }, transaction);
+  }
+
+  /**
+   * Enquete "Posso gravar?" que apresenta uma proposta (WAHA). Só sai depois do resumo (`predecessorLogicalKey`) e só se a
+   * proposta seguir pendente; o contexto obrigatório permite revalidar o acesso no worker.
+   */
+  async enqueuePoll(input: OutboundInput & { assistantActionId: string; predecessorLogicalKey: string }, transaction?: Executor) {
+    if (!input.chatId || !input.linkId || !input.conversationId || !input.assistantActionId) throw new BadRequestException('Enquete exige chat, vínculo, conversa e proposta');
+    return this.enqueue({ ...input, body: WAHA_PROPOSAL_POLL.name, messageType: 'POLL' }, transaction);
+  }
+
+  /** Enquetes já criadas para a proposta (limita a reapresentação) e se alguma terminou em falha. */
+  async proposalPolls(actionId: string) {
+    const [row] = await this.database.db.select({ total: sql<number>`count(*)::int`, failed: sql<number>`(count(*) filter (where ${whatsappOutboundMessages.status} = 'FAILED'))::int` })
+      .from(whatsappOutboundMessages).where(and(eq(whatsappOutboundMessages.assistantActionId, actionId), eq(whatsappOutboundMessages.messageType, 'POLL')));
+    return { total: row?.total ?? 0, failed: (row?.failed ?? 0) > 0 };
   }
 }

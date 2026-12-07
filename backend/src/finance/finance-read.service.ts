@@ -21,7 +21,7 @@ type Payment = {
   remainingAmount: string;
   dueOn: string | null;
   initialReceivedOn: string | null;
-  settlement: 'PENDING' | 'PARTIAL' | 'PAID';
+  settlement: 'PENDING' | 'PAID';
   isOverdue: boolean;
   matchesFilter: boolean;
 };
@@ -62,8 +62,7 @@ export class FinanceReadService {
     if (input.paycode) parts.push(sql`b.paycode = ${input.paycode}`);
     if (input.workOrderNumber) parts.push(sql`position(lower(${input.workOrderNumber}) in lower(coalesce(s.work_order_number, ''))) > 0`);
     if (input.paymentMethod) parts.push(sql`b.payment_method = ${input.paymentMethod}`);
-    if (input.settlement === 'PENDING') parts.push(sql`b.paid_amount = 0`);
-    if (input.settlement === 'PARTIAL') parts.push(sql`b.paid_amount > 0 AND b.remaining_amount > 0`);
+    if (input.settlement === 'PENDING') parts.push(sql`b.remaining_amount > 0`);
     if (input.settlement === 'PAID') parts.push(sql`b.remaining_amount = 0`);
     const overdue = sql`b.remaining_amount > 0 AND b.due_on IS NOT NULL AND b.due_on < ${today}::date`;
     if (input.overdue === 'ONLY') parts.push(overdue);
@@ -143,7 +142,7 @@ export class FinanceReadService {
         paycode: asText(row.paycode), paymentMethod: asText(row.payment_method), originalAmount: asText(row.original_amount),
         paidAmount: amount(paid), remainingAmount: amount(remaining), dueOn,
         initialReceivedOn: asNullableText(row.initial_received_on),
-        settlement: remaining === 0n ? 'PAID' : paid > 0n ? 'PARTIAL' : 'PENDING',
+        settlement: remaining === 0n ? 'PAID' : 'PENDING',
         isOverdue: remaining > 0n && dueOn !== null && dueOn < today,
         matchesFilter: Boolean(row.matches_filter),
       });

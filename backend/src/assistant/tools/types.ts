@@ -3,11 +3,12 @@ import type { z } from 'zod';
 import type { DbExecutor } from '../db-types.js';
 import type { ToolPermission } from '../../permissions/actor.js';
 import type { ExecutionContext } from '../execution-context.js';
+import type { OutboundDocument } from '../../whatsapp/whatsapp-outbound.service.js';
 
 export type ToolControl = { kind: 'SWITCH_COMPANY'; companyName: string | null } | { kind: 'NEW_TOPIC' };
 
 /** Documento enviado com a resposta do turno. O título é uma legenda curta, sem IDs. */
-export type OutgoingDocument = { mediaId: string; fileName: string; title: string };
+export type OutgoingDocument = OutboundDocument & { title: string };
 
 /** output vai para o modelo; memory é o resumo curto que fica no histórico da conversa. */
 export type ToolResult = { output: Record<string, unknown>; memory: string; control?: ToolControl; documents?: OutgoingDocument[] };

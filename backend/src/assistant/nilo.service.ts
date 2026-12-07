@@ -1,16 +1,19 @@
-import { Inject, Injectable } from '@nestjs/common';
-import { assistantRuns, integrationOutbox, neroConversations, neroMessages, users, whatsappInboxEvents, whatsappLinks, whatsappOutboundMessages, whatsappSessions } from '@gestaonf/database/schema';
-import { and, asc, eq, gte, inArray, isNull, like, lte, or, sql } from 'drizzle-orm';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { assistantActions, assistantRuns, integrationOutbox, neroConversations, neroMessages, users, whatsappInboxEvents, whatsappLinks, whatsappOutboundMessages, whatsappSessions } from '@gestaonf/database/schema';
+import { and, asc, eq, gte, inArray, isNotNull, isNull, like, lte, or, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.module.js';
 import { connectionToken, WhatsAppLinkService } from '../whatsapp/whatsapp-link.service.js';
-import { WhatsAppOutboundService } from '../whatsapp/whatsapp-outbound.service.js';
+import { WhatsAppOutboundService, type OutboundDocument } from '../whatsapp/whatsapp-outbound.service.js';
+import { WhatsAppConnectionService, PROVIDER_DEACTIVATED } from '../whatsapp/whatsapp-connection.service.js';
+import { isInboundExpired, inboundOriginAt, isResolvedInboxEvent, isWahaEvent, type ResolvedInboxEvent } from '../whatsapp/inbox-event.js';
 import type { OutboundButton } from '../whatsapp/meta-cloud.client.js';
 import { ActionService } from './actions/action.service.js';
 import { actionButtons, parseActionButton } from './actions/action-summary.js';
 import { describeCause } from './actions/error-translator.js';
+import { hashWahaReference, isBareWahaControl, newWahaActionReference, storedQuote, storedWahaCommand, typedDecision, wahaCommandLines, WAHA_CODE_FALLBACK_INTRO, WAHA_POLL_VOTE_TYPE, WAHA_PROPOSAL_POLL, type StoredWahaCommand, type WahaVerb } from './actions/waha-action-command.js';
 import { AgentOrchestrator } from './agent-orchestrator.service.js';
 import { AUDIO_REPLIES, AudioTranscriptionService } from './audio/audio-transcription.service.js';
-import { COMPANY_BUTTON_PREFIX, companyQuestion, findCompanyByName, resolveCompany, type CompanyOption } from './company-selection.js';
+import { COMPANY_BUTTON_PREFIX, companyQuestion, findCompanyByName, resolveCompany, resolveWahaCompany, STALE_COMPANY_CHOICE, type CompanyListSnapshot, type CompanyOption, type WahaCompanyChoice } from './company-selection.js';
 import { ConversationService, type Conversation, type NewMessage } from './conversation.service.js';
 import type { Tx } from './db-types.js';
 import { splitReply } from './documents/document-delivery.js';
@@ -21,7 +24,7 @@ import { NERO_RETENTION_DAYS } from './nero-retention.service.js';
 import { NERO_PROMPT_VERSION } from './prompt.js';
 import type { OutgoingDocument } from './tools/types.js';
 
-type Event = typeof whatsappInboxEvents.$inferSelect;
+type Event = ResolvedInboxEvent;
 type Link = { id: string; userId: string; mode: string };
 type MediaRefusal = { eventId: string; refusal: MediaRejection | null; reply?: string };
 
@@ -30,9 +33,27 @@ const CONFIRM_TEXT = /^(?:sim|pode|confirmo|confirma|confirmar|pode (?:gravar|co
 const CANCEL_TEXT = /^(?:cancela|cancelar|n[aã]o|deixa pra l[aá]|esquece)[.!]*$/i;
 const LINK_ACK = /^(?:confirmado|confirmei|j[aá] confirmei|ok|pronto|feito)[.!]*$/i;
 const replyKey = (eventId: string) => `nero:${eventId}`;
+/** Chave lógica da enquete que acompanha o resumo gerado pela entrada `eventId`. */
+const pollKey = (eventId: string) => `nero-poll:${eventId}`;
+/** Enquetes por proposta: depois da terceira, o único recurso é o comando com código. */
+const MAX_PROPOSAL_POLLS = 3;
 const eventIds = (events: Event[]) => events.map((event) => event.id);
 
 class ProposalReplyCheckError extends Error {}
+/** A proposta deixou de estar pendente e válida antes de a resposta com a referência ser registrada. */
+class ProposalUnavailableError extends Error {}
+/** Colisões do índice único do hash: até cinco gerações de referência por proposta. */
+const MAX_REFERENCE_GENERATIONS = 5;
+const REFERENCE_HASH_INDEX = 'assistant_actions_confirmation_hash_uq';
+
+function isReferenceCollision(error: unknown) {
+  for (let current: unknown = error, depth = 0; current && typeof current === 'object' && depth < 4; depth += 1) {
+    const { code, constraint_name: constraint, constraint: altConstraint, cause } = current as { code?: unknown; constraint_name?: unknown; constraint?: unknown; cause?: unknown };
+    if (code === '23505' && (constraint === REFERENCE_HASH_INDEX || altConstraint === REFERENCE_HASH_INDEX)) return true;
+    current = cause;
+  }
+  return false;
+}
 
 const TEXT = {
   unlinked: 'Este número ainda não está vinculado ao GestãoNF. Entre em Nero no sistema, gere o QR Code e envie a mensagem pronta.',
@@ -50,10 +71,18 @@ const TEXT = {
   canceled: 'Cancelado. Nada foi gravado.',
   retry: 'Não consegui gravar agora e nada foi alterado. Toque em Confirmar de novo em instantes.',
   noPending: 'Não há nada aguardando confirmação.',
+  // WAHA: a decisão é um voto na enquete ou uma resposta digitada do vocabulário fechado.
+  retryWaha: 'Não consegui gravar agora e nada foi alterado. Tente confirmar de novo em instantes.',
+  usePoll: 'Para decidir, toque numa opção da enquete abaixo.',
+  voteFailed: 'Não consegui ler sua escolha na enquete. Toque de novo numa opção, por favor.',
+  pollUnknown: 'Não reconheci essa enquete. Esta é a proposta que está valendo:',
+  useSentCommand: 'Para decidir, envie o comando com o código que mandei acima.',
+  staleCompany: 'Essa opção não está mais disponível.',
 };
 
 @Injectable()
 export class NiloService {
+  private readonly logger = new Logger(NiloService.name);
   /** Eventos que já receberam alguma resposta nesta execução: um erro posterior não deve mandar o aviso de falha por cima. */
   private readonly replied = new Set<string>();
 
@@ -61,6 +90,7 @@ export class NiloService {
     @Inject(DatabaseService) private readonly database: DatabaseService,
     @Inject(WhatsAppLinkService) private readonly links: WhatsAppLinkService,
     @Inject(WhatsAppOutboundService) private readonly outbound: WhatsAppOutboundService,
+    @Inject(WhatsAppConnectionService) private readonly connections: WhatsAppConnectionService,
     @Inject(ConversationService) private readonly conversations: ConversationService,
     @Inject(ActionService) private readonly actions: ActionService,
     @Inject(AgentOrchestrator) private readonly orchestrator: AgentOrchestrator,
@@ -68,9 +98,18 @@ export class NiloService {
     @Inject(ReceivedMediaService) private readonly media: ReceivedMediaService,
   ) {}
 
-  async processInboxEvent(eventId: string) {
+  /** `jobActivationId` é a geração do payload do outbox. Quando informada, precisa coincidir com a da entrada. */
+  async processInboxEvent(eventId: string, jobActivationId?: string | null) {
     const [event] = await this.database.db.select().from(whatsappInboxEvents).where(eq(whatsappInboxEvents.id, eventId)).limit(1);
     if (!event || event.processedAt) return;
+    // Sem remetente comprovado a entrada não chega ao lock nem ao Nero.
+    if (!isResolvedInboxEvent(event)) return;
+    // Entrada WAHA velha (queda longa): termina sem resposta, antes do lock e do modelo.
+    if (isInboundExpired(event)) return this.finish([event.id], 'INBOUND_EXPIRED');
+    // Entrada de outra geração (ou de conexão desativada) não gera efeito, mesmo se o connectionId voltou a ser ativo.
+    const generation = jobActivationId !== undefined && jobActivationId !== event.activationId ? 'STALE' : await this.connections.generation(event.connectionId, event.activationId);
+    if (generation === 'STALE') return this.finish([event.id], PROVIDER_DEACTIVATED);
+    if (generation === 'UNAVAILABLE') throw new Error('Canal do WhatsApp fora da seleção deste processo');
     // Mensagens de um mesmo remetente são processadas em ordem, mesmo com vários workers.
     await this.database.db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${event.connectionId + ':' + event.senderId}, 0))`);
@@ -103,9 +142,19 @@ export class NiloService {
   }
 
   /** A transação de saída pode ter sido confirmada mesmo quando a conexão perdeu a resposta do COMMIT. */
-  private async hasProposalReply(eventId: string, conversationId: string, actionId: string) {
+  private async hasProposalReply(event: Event, conversationId: string, actionId: string) {
+    const eventId = event.id;
     try {
       await this.settledInboxEvent(eventId);
+      if (isWahaEvent(event)) {
+        // WAHA: a proposta é o resumo mais a enquete. Vale a enquete ligada à ação, à conversa e à outbox (mesma referência interna).
+        const [row] = await this.database.db.select({ id: whatsappOutboundMessages.id }).from(whatsappOutboundMessages)
+          .innerJoin(integrationOutbox, and(eq(integrationOutbox.aggregateId, whatsappOutboundMessages.id), eq(integrationOutbox.topic, 'whatsapp.outbound'),
+            sql`${integrationOutbox.payload}->>'assistantActionId' = ${actionId}`))
+          .where(and(eq(whatsappOutboundMessages.logicalKey, pollKey(eventId)), eq(whatsappOutboundMessages.conversationId, conversationId),
+            eq(whatsappOutboundMessages.assistantActionId, actionId), eq(whatsappOutboundMessages.messageType, 'POLL'))).limit(1);
+        return Boolean(row);
+      }
       const [reply] = await this.database.db.select({ interactive: whatsappOutboundMessages.interactive }).from(whatsappOutboundMessages)
         .innerJoin(integrationOutbox, and(eq(integrationOutbox.aggregateId, whatsappOutboundMessages.id), eq(integrationOutbox.topic, 'whatsapp.outbound')))
         .where(and(eq(whatsappOutboundMessages.logicalKey, replyKey(eventId)), eq(whatsappOutboundMessages.conversationId, conversationId),
@@ -120,26 +169,48 @@ export class NiloService {
   }
 
   private async plain(event: Event, body: string, key: string, linkId?: string) {
-    await this.outbound.enqueueText({ connectionId: event.connectionId, recipientId: event.senderId, linkId: linkId ?? null, logicalKey: `${key}:${event.id}`, body });
+    await this.outbound.enqueueText({ connectionId: event.connectionId, recipientId: event.senderId, chatId: event.chatId, originAt: inboundOriginAt(event), activationId: event.activationId, linkId: linkId ?? null, logicalKey: `${key}:${event.id}`, body });
     this.replied.add(event.id);
   }
 
   /** Enfileira a resposta e os documentos e registra a fala do Nero na mesma transação. */
   private async say(event: Event, link: Link, conversation: Conversation, body: string, key: string,
-    options: { buttons?: OutboundButton[]; memory?: string; itemRefusal?: boolean; refusalEvents?: string[]; documents?: OutgoingDocument[]; finishEvents?: string[]; closeTopic?: boolean } = {}) {
+    options: { buttons?: OutboundButton[]; memory?: string; itemRefusal?: boolean; refusalEvents?: string[]; documents?: OutgoingDocument[]; finishEvents?: string[]; closeTopic?: boolean;
+      /** WAHA: resumo seguido da enquete "Posso gravar?" da proposta, no mesmo commit; sem comando nem código no texto. */
+      proposal?: { actionId: string };
+      /** WAHA, último recurso: a proposta com os três comandos e o código (que só existe na mensagem; na ação fica o hash). */
+      codeFallback?: { actionId: string; reference: string };
+      /** WAHA: lista de empresas apresentada nesta saída, gravada na conversa no mesmo commit. */
+      companySnapshot?: CompanyListSnapshot } = {}) {
     await this.database.db.transaction(async (tx) => {
       const input = {
-        connectionId: event.connectionId, recipientId: event.senderId, linkId: link.id, conversationId: conversation.id,
+        connectionId: event.connectionId, recipientId: event.senderId, chatId: event.chatId, originAt: inboundOriginAt(event), activationId: event.activationId, linkId: link.id, conversationId: conversation.id,
         companyId: conversation.status === 'ACTIVE' ? conversation.companyId : null, companyLinkId: conversation.status === 'ACTIVE' ? conversation.companyLinkId : null,
         logicalKey: key, body,
       };
-      const asDocument = ({ mediaId, fileName }: OutgoingDocument) => ({ mediaId, fileName });
-      const { captioned, separate } = splitReply(body, options.documents ?? [], Boolean(options.buttons));
+      // A legenda não segue na referência: ela só vale para a saída, que ganha o corpo próprio.
+      const asDocument = ({ title: _title, ...document }: OutgoingDocument): OutboundDocument => document;
+      // A proposta WAHA é sempre uma mensagem de texto própria (os documentos seguem separados), como a Meta com botões.
+      const { captioned, separate } = splitReply(body, options.documents ?? [], Boolean(options.buttons) || Boolean(options.proposal) || Boolean(options.codeFallback));
+      // A proposta precisa seguir pendente e válida até o commit da saída que a apresenta (a confirmação trava a linha para atualizar).
+      if (options.proposal && !await this.actions.holdPending(tx, options.proposal.actionId)) throw new ProposalUnavailableError('A proposta não está mais pendente');
+      if (options.codeFallback) {
+        // Hash e saída no mesmo commit; a colisão do índice único desfaz a transação inteira e sobe para uma nova geração.
+        if (!await this.actions.bindReference(tx, options.codeFallback.actionId, hashWahaReference(options.codeFallback.reference))) throw new ProposalUnavailableError('A proposta não está mais pendente');
+      }
       const outboundMessageId = options.buttons
         ? await this.outbound.enqueueInteractive({ ...input, buttons: options.buttons }, tx)
         : captioned
           ? await this.outbound.enqueueDocument({ ...input, document: asDocument(captioned) }, tx)
-          : await this.outbound.enqueueText(input, tx);
+          : options.codeFallback
+            ? await this.outbound.enqueueText({ ...input, body: `${body}\n\n${WAHA_CODE_FALLBACK_INTRO}\n${wahaCommandLines(options.codeFallback.reference)}`, assistantActionId: options.codeFallback.actionId }, tx)
+            : options.proposal
+              ? await this.outbound.enqueueText({ ...input, assistantActionId: options.proposal.actionId }, tx)
+              : await this.outbound.enqueueText(input, tx);
+      if (outboundMessageId && options.proposal) {
+        await this.outbound.enqueuePoll({ ...input, logicalKey: pollKey(event.id), body: WAHA_PROPOSAL_POLL.name, assistantActionId: options.proposal.actionId, predecessorLogicalKey: key }, tx);
+      }
+      if (outboundMessageId && options.companySnapshot) await this.conversations.setCompanyOptions(conversation.id, options.companySnapshot, tx);
       if (outboundMessageId) {
         let predecessorLogicalKey = key;
         for (const [index, item] of separate.entries()) {
@@ -179,13 +250,31 @@ export class NiloService {
   private async collectBurst(event: Event) {
     const rows = await this.database.db.select().from(whatsappInboxEvents)
       .where(and(
-        eq(whatsappInboxEvents.connectionId, event.connectionId), eq(whatsappInboxEvents.senderId, event.senderId),
+        eq(whatsappInboxEvents.connectionId, event.connectionId), eq(whatsappInboxEvents.senderId, event.senderId), eq(whatsappInboxEvents.senderResolution, 'RESOLVED'),
+        event.activationId === null ? isNull(whatsappInboxEvents.activationId) : eq(whatsappInboxEvents.activationId, event.activationId),
         inArray(whatsappInboxEvents.messageType, ['text', 'audio', 'image', 'document']), isNull(whatsappInboxEvents.processedAt),
         isNull(whatsappInboxEvents.redactedAt), or(eq(whatsappInboxEvents.id, event.id), lte(whatsappInboxEvents.receivedAt, new Date())),
       ))
       .orderBy(asc(whatsappInboxEvents.receivedAt), asc(whatsappInboxEvents.id));
-    return rows.filter((row) => row.id === event.id || row.messageType === 'audio' || isMediaEvent(row)
-      || (row.messageText?.trim() && !connectionToken(row.messageText) && !OPT_OUT.test(row.messageText.trim())));
+    const resolved = rows.filter(isResolvedInboxEvent);
+    // Entrada pendente que já passou da janela (queda longa) não entra no turno de uma mensagem nova: termina sem resposta.
+    const expired = resolved.filter((row) => row.id !== event.id && isInboundExpired(row));
+    if (expired.length) await this.finish(expired.map((row) => row.id), 'INBOUND_EXPIRED');
+    const expiredIds = new Set(expired.map((row) => row.id));
+    return resolved.filter((row) => !expiredIds.has(row.id)).filter((row) => row.id === event.id || row.messageType === 'audio' || isMediaEvent(row)
+      || (row.messageText?.trim() && !connectionToken(row.messageText) && !OPT_OUT.test(row.messageText.trim()) && !this.isWahaControl(row)));
+  }
+
+  /**
+   * Decisão WAHA com turno próprio, que nunca entra no texto entregue ao modelo: voto na enquete, comando com código e verbo
+   * com token extra. Uma palavra do vocabulário fechado (ex.: "sim") não é controle: segue para a rajada, o que garante que
+   * ela só decide quando está sozinha nela.
+   */
+  private isWahaControl(event: Event) {
+    if (!isWahaEvent(event) || isMediaEvent(event)) return false;
+    if (event.messageType === WAHA_POLL_VOTE_TYPE) return true;
+    return event.messageType === 'text' && (storedWahaCommand(event.payload) !== null
+      || (isBareWahaControl(event.messageText) && typedDecision(event.messageText) === null));
   }
 
   /** Transcreve os áudios do lote. Recusas recebem resposta própria e saem do turno; os textos seguem. */
@@ -206,7 +295,7 @@ export class NiloService {
 
   private async processLockedEvent(eventId: string) {
     const [event] = await this.database.db.select().from(whatsappInboxEvents).where(eq(whatsappInboxEvents.id, eventId)).limit(1);
-    if (!event || event.processedAt) return;
+    if (!event || event.processedAt || !isResolvedInboxEvent(event)) return;
     if (event.redactedAt) return this.finish([event.id]);
     if (await this.hasPrimaryReply(event.id)) return this.finish([event.id]);
     let batchIds = [event.id];
@@ -217,11 +306,16 @@ export class NiloService {
       const token = text ? connectionToken(text) : null;
       const optOut = OPT_OUT.test(text);
       const linkAck = LINK_ACK.test(text);
+      // WAHA: comando exato (gravado na entrada como verbo + hash) ou verbo de controle sem referência. Só texto direto.
+      const wahaControl = this.isWahaControl(event);
+      const command = wahaControl ? storedWahaCommand(event.payload) : null;
+      const bareControl = wahaControl && !command;
       const controlBatch = token || optOut || linkAck ? await this.collectBurst(event) : null;
       const canUseControl = !controlBatch?.some(isMediaEvent);
       // Um remetente conhecido pode provar outra empresa; token de QR nunca vai para a IA.
       if (token && canUseControl) {
-        const challenge = await this.links.captureCandidate(event.connectionId, event.senderId, event.senderId, text);
+        // WAHA (com `chatId`): telefone canônico com `+` e chat declarado como prova do candidato. Meta mantém o formato atual.
+        const challenge = await this.links.captureCandidate(event.connectionId, event.senderId, event.chatId ? `+${event.senderId}` : event.senderId, text, event.chatId);
         if (challenge) { await this.plain(event, challenge.message, 'link'); await this.finish(batchIds); return; }
       }
       const link = await this.activeLink(event);
@@ -240,7 +334,7 @@ export class NiloService {
       if (linkAck && canUseControl && !buttonId && await this.links.hasPendingCandidate(event.connectionId, event.senderId)) {
         await this.plain(event, TEXT.pendingLink, 'link-pending', link.id); await this.finish(batchIds); return;
       }
-      if (!buttonId && !isAudio && !isMediaEvent(event) && (event.messageType !== 'text' || !text)) { await this.plain(event, TEXT.unsupported, 'unsupported', link.id); await this.finish(batchIds); return; }
+      if (!buttonId && !isAudio && !isMediaEvent(event) && !wahaControl && (event.messageType !== 'text' || !text)) { await this.plain(event, TEXT.unsupported, 'unsupported', link.id); await this.finish(batchIds); return; }
       const eligible: CompanyOption[] = await this.links.eligibleCompanies(link.id, link.userId);
       if (!eligible.length) {
         const linked = await this.links.hasLinkedCompanies(link.id, link.userId);
@@ -249,16 +343,20 @@ export class NiloService {
       }
       // resumeOrOpen também seleciona automaticamente quando só resta uma empresa elegível.
       // Essa transição precisa tratar a mídia pendente como a seleção explícita.
-      const [awaiting] = eligible.length === 1 ? await this.database.db.select({ id: neroConversations.id }).from(neroConversations)
+      const [awaiting] = eligible.length === 1 ? await this.database.db.select().from(neroConversations)
         .where(and(eq(neroConversations.linkId, link.id), eq(neroConversations.status, 'AWAITING_COMPANY'))).limit(1) : [];
-      const selectionBatch = awaiting && !buttonId ? controlBatch ?? await this.collectBurst(event) : null;
-      const selection = awaiting && (buttonId || selectionBatch?.length === 1)
-        ? resolveCompany(eligible, { text: buttonId ? null : event.messageText, buttonId }) : null;
+      const selectionBatch = awaiting && !buttonId && !wahaControl ? controlBatch ?? await this.collectBurst(event) : null;
+      const picked = awaiting && (buttonId || selectionBatch?.length === 1)
+        ? this.pickCompany(event, awaiting, eligible, buttonId ? null : event.messageText, buttonId) : null;
+      // Posição obsoleta não é escolha: segue como texto e é recusada quando a conversa for retomada.
+      const selection = picked === STALE_COMPANY_CHOICE ? null : picked;
       const deferAudioSelection = Boolean(awaiting && selectionBatch?.length === 1 && event.messageType === 'audio');
       // Se esta entrada é a própria escolha, seu marcador acompanha o UPDATE de autoativação.
       let conversation = await this.conversations.resumeOrOpen(link, eligible, new Date(), { eventId: selection ? event.id : undefined, defer: deferAudioSelection });
       let automaticallySelected = awaiting?.id === conversation.id && conversation.status === 'ACTIVE';
-      if (buttonId) {
+      if (command) await this.handleWahaCommand(event, link, conversation, eligible, command);
+      else if (bareControl && await this.refuseBareControl(event, link, conversation)) { /* recusa segura enviada; nada foi gravado */ }
+      else if (buttonId) {
         if (automaticallySelected && resolveCompany(eligible, { text: null, buttonId })) {
           await this.respondAfterSelection(event, link, conversation, eligible, batchIds);
         } else await this.handleButton(event, link, conversation, eligible, buttonId);
@@ -268,14 +366,21 @@ export class NiloService {
         batchIds = [...new Set([event.id, ...eventIds(batch)])];
         const ready = await this.transcribeBatch(token ? batch.filter((item) => item.id !== event.id) : batch, link, conversation);
         if (deferAudioSelection && conversation.status === 'AWAITING_COMPANY') {
-          const spokenChoice = ready.length === 1 ? resolveCompany(eligible, { text: ready[0].messageText, buttonId: null }) : null;
+          const spoken = ready.length === 1 ? this.pickCompany(ready[0], conversation, eligible, ready[0].messageText, null) : null;
+          const spokenChoice = spoken !== STALE_COMPANY_CHOICE ? spoken : null;
           const active = await this.conversations.selectCompany(conversation.id, eligible[0], spokenChoice ? ready[0].id : undefined);
           if (active) { conversation = active; automaticallySelected = true; }
         }
         if (ready.length) {
           const choice = automaticallySelected && ready.length === 1 && !isMediaEvent(ready[0])
-            ? resolveCompany(eligible, { text: ready[0].messageText, buttonId: null }) : null;
-          if (choice) await this.respondAfterSelection(ready[0], link, conversation, eligible, batchIds);
+            ? this.pickCompany(ready[0], conversation, eligible, ready[0].messageText, null) : null;
+          // A posição que o usuário viu não vale mais (a empresa saiu da lista): nunca vira outra empresa.
+          if (choice === STALE_COMPANY_CHOICE) {
+            // A conversa já está ativa na única empresa restante: a resposta diz qual é, em vez de deixar o usuário adivinhar.
+            const remaining = eligible.find((company) => company.companyLinkId === conversation.companyLinkId) ?? eligible[0];
+            await this.say(ready[0], link, conversation, `Essa escolha não está mais disponível. Agora só a ${bold(remaining.tradeName)} está disponível; me diga o que precisa nela.`, `nero:${ready[0].id}`, { finishEvents: batchIds });
+          }
+          else if (choice) await this.respondAfterSelection(ready[0], link, conversation, eligible, batchIds);
           else {
             if (automaticallySelected) await this.storeMedia(link, conversation);
             await this.handleTurn(ready, link, conversation, eligible, batchIds);
@@ -311,7 +416,8 @@ export class NiloService {
         inArray(whatsappInboxEvents.id, ids),
         isNull(whatsappInboxEvents.redactedAt), gte(whatsappInboxEvents.receivedAt, cutoff),
       )).orderBy(asc(whatsappInboxEvents.receivedAt), asc(whatsappInboxEvents.id));
-    return tx ? query.for(lock) : query;
+    const rows = await (tx ? query.for(lock) : query);
+    return rows.filter(isResolvedInboxEvent);
   }
 
   private async currentTextEvents(batch: Event[], tx?: Tx) {
@@ -350,7 +456,9 @@ export class NiloService {
     if (conversation.status === 'AWAITING_COMPANY') {
       // Só interpreta "1"/nome como escolha se já houver um pedido guardado nesta conversa.
       const hasRequest = (await this.conversations.history(conversation.id)).some((item) => item.role === 'USER');
-      const choice = hasRequest && texts.length === 1 ? resolveCompany(eligible, { text: texts[0], buttonId: null }) : null;
+      const choice = hasRequest && texts.length === 1 ? this.pickCompany(last, conversation, eligible, texts[0], null) : null;
+      // WAHA: a posição que o usuário viu não vale mais. Nova lista, sem tratar o número como outra empresa nem como pedido.
+      if (choice === STALE_COMPANY_CHOICE) return this.askCompany(last, link, conversation, eligible, batchIds, TEXT.staleCompany);
       if (choice) {
         const active = await this.conversations.selectCompany(conversation.id, choice, last.id);
         if (active) return this.respondAfterSelection(last, link, active, eligible, batchIds);
@@ -361,9 +469,11 @@ export class NiloService {
     }
 
     const pending = await this.actions.pending(conversation.id);
+    // Em WAHA nenhum texto genérico confirma ou cancela: só o comando com a referência da proposta (tratado antes do modelo).
+    const legacyText = !isWahaEvent(last);
     // "sim"/"cancelar" digitados só valem quando a última fala do Nero é a própria proposta pendente.
-    const answersProposal = pending ? await this.lastSpeechIs(conversation.id, pending.summaryText) : false;
-    if (texts.length === 1 && CONFIRM_TEXT.test(texts[0])) {
+    const answersProposal = pending && legacyText ? await this.lastSpeechIs(conversation.id, pending.summaryText) : false;
+    if (legacyText && texts.length === 1 && CONFIRM_TEXT.test(texts[0])) {
       if (pending && answersProposal) return this.confirmAction(last, link, conversation, eligible, pending.id, batchIds);
       if (!pending) {
         // Proposta que venceu: "sim" digitado logo depois dela recebe o aviso de expiração, não vai ao modelo.
@@ -372,7 +482,12 @@ export class NiloService {
         if (/^(?:confirmo|confirma|confirmar)[.!]*$/i.test(texts[0])) return this.say(last, link, conversation, TEXT.noPending, `nero:${last.id}`);
       }
     }
-    if (pending && answersProposal && texts.length === 1 && CANCEL_TEXT.test(texts[0])) return this.cancelAction(last, link, conversation, pending.id);
+    if (legacyText && pending && answersProposal && texts.length === 1 && CANCEL_TEXT.test(texts[0])) return this.cancelAction(last, link, conversation, pending.id);
+    // WAHA: resposta digitada do vocabulário fechado, sozinha na rajada e com proposta pendente (as demais condições, em 5.4).
+    if (isWahaEvent(last) && current.length === 1 && last.messageType === 'text' && !isMediaEvent(last)) {
+      const verb = typedDecision(texts[0]);
+      if (verb && pending) return this.handleTypedDecision(last, link, conversation, eligible, pending, verb, batchIds);
+    }
     const saved = await this.appendTurn(conversation.id, current);
     if (saved) return this.respond(saved, link, conversation, eligible, batchIds);
   }
@@ -498,9 +613,9 @@ export class NiloService {
     return this.respond(event, link, conversation, eligible, batchIds);
   }
 
-  private async askCompany(event: Event, link: Link, conversation: Conversation, eligible: CompanyOption[], batchIds?: string[]) {
-    const question = companyQuestion(eligible);
-    return this.say(event, link, conversation, question.body, `nero-company:${event.id}`, { buttons: question.buttons, finishEvents: batchIds });
+  private async askCompany(event: Event, link: Link, conversation: Conversation, eligible: CompanyOption[], batchIds?: string[], prefix?: string) {
+    const question = companyQuestion(eligible, isWahaEvent(event) ? 'TEXT' : 'BUTTONS', prefix);
+    return this.say(event, link, conversation, question.body, `nero-company:${event.id}`, { buttons: question.buttons, finishEvents: batchIds, companySnapshot: question.snapshot });
   }
 
   /** Modelo e versão do prompt, para rastrear o comportamento; a coluna aceita 80 caracteres. */
@@ -523,6 +638,7 @@ export class NiloService {
     const ctx = await loadExecutionContext(this.database.db, {
       channel: 'WHATSAPP', userId: link.userId, companyId: company.companyId, companyLinkId: company.companyLinkId, companyName: company.tradeName,
       companyCount: eligible.length, linkId: link.id, conversationId: conversation.id, runId,
+      confirmation: isWahaEvent(event) ? 'POLL' : undefined,
     });
     return ctx ? { ctx, company } : null;
   }
@@ -561,11 +677,14 @@ export class NiloService {
     }
     if (result.outcome.kind === 'PROPOSAL') {
       try {
-        await this.say(event, link, conversation, result.outcome.summary, key, {
-          buttons: actionButtons(result.outcome.actionId), documents: result.documents, finishEvents: batchIds,
-        });
+        if (isWahaEvent(event)) await this.say(event, link, conversation, result.outcome.summary, key, { proposal: { actionId: result.outcome.actionId }, documents: result.documents, finishEvents: batchIds });
+        else {
+          await this.say(event, link, conversation, result.outcome.summary, key, {
+            buttons: actionButtons(result.outcome.actionId), documents: result.documents, finishEvents: batchIds,
+          });
+        }
       } catch (error) {
-        if (await this.hasProposalReply(event.id, conversation.id, result.outcome.actionId)) {
+        if (await this.hasProposalReply(event, conversation.id, result.outcome.actionId)) {
           this.replied.add(event.id);
           return;
         }
@@ -578,6 +697,116 @@ export class NiloService {
         memory: result.outcome.text, documents: result.documents, finishEvents: batchIds, closeTopic: result.closeAfterTurn,
       });
     }
+  }
+
+  /**
+   * WAHA, último recurso: gera a referência, grava o hash e enfileira o texto com os comandos no mesmo commit. A colisão do
+   * índice único desfaz a transação inteira e tenta outra referência (até cinco gerações); outro erro, ou o fim das gerações, sobe.
+   */
+  private async sayWahaCodeFallback(event: Event, link: Link, conversation: Conversation, body: string, key: string, actionId: string) {
+    for (let generation = 1; ; generation += 1) {
+      try {
+        const sent = await this.say(event, link, conversation, body, key, { codeFallback: { actionId, reference: newWahaActionReference() } });
+        this.logger.log({ event: 'waha_poll_code_fallback', actionId });
+        return sent;
+      } catch (error) {
+        if (!isReferenceCollision(error) || generation >= MAX_REFERENCE_GENERATIONS) throw error;
+      }
+    }
+  }
+
+  /** Voto ilegível, enquete não reconhecida ou resposta digitada fora das condições: reapresenta a MESMA proposta. Código só no último recurso. */
+  private async representProposal(event: Event, link: Link, conversation: Conversation, action: { id: string; summaryText: string | null; confirmationTokenHash: string | null }, prefix: string) {
+    const key = replyKey(event.id);
+    const body = [prefix, action.summaryText ?? ''].filter(Boolean).join('\n\n');
+    const polls = await this.outbound.proposalPolls(action.id);
+    try {
+      if (polls.total < MAX_PROPOSAL_POLLS && !polls.failed) return await this.say(event, link, conversation, body, key, { proposal: { actionId: action.id } });
+      // Com o código já enviado, não se manda outro: o usuário usa o que recebeu.
+      if (action.confirmationTokenHash) return await this.say(event, link, conversation, TEXT.useSentCommand, key);
+      return await this.sayWahaCodeFallback(event, link, conversation, body, key, action.id);
+    } catch (error) {
+      if (error instanceof ProposalUnavailableError) return this.say(event, link, conversation, TEXT.expired, key);
+      throw error;
+    }
+  }
+
+  /** Decisão WAHA (voto na enquete ou comando com código): escopo conversa + empresa + usuário + ativação; qualquer falha é recusa segura, sem efeito. */
+  private async handleWahaCommand(event: Event, link: Link, conversation: Conversation, eligible: CompanyOption[], command: StoredWahaCommand) {
+    const stale = () => this.say(event, link, conversation, TEXT.stale, replyKey(event.id));
+    if (conversation.status !== 'ACTIVE' || !conversation.companyId || conversation.activationId !== event.activationId) return stale();
+    const scope = { conversationId: conversation.id, companyId: conversation.companyId, userId: link.userId };
+    const action = command.kind === 'REFERENCE'
+      ? await this.actions.byReference(command.hash, scope)
+      : await this.actions.byPoll(command.pollMessageId, { ...scope, connectionId: event.connectionId, activationId: event.activationId!, linkId: link.id, recipientId: event.senderId });
+    if (!action) {
+      if (command.kind === 'REFERENCE') return stale();
+      // Enquete que não é de nenhuma proposta deste contexto: com proposta pendente, reapresenta a que vale; sem ela, é recusa segura.
+      const pending = await this.actions.pending(conversation.id);
+      if (!pending) return stale();
+      this.logger.log({ event: 'waha_poll_vote_unmatched', actionId: pending.id });
+      return this.representProposal(event, link, conversation, pending, TEXT.pollUnknown);
+    }
+    if (command.kind === 'POLL_VOTE_FAILED') {
+      const open = action.status === 'AWAITING_CONFIRMATION' && action.confirmationExpiresAt !== null && action.confirmationExpiresAt > new Date();
+      this.logger.log({ event: 'waha_poll_vote_failed', actionId: action.id, open });
+      if (open) return this.representProposal(event, link, conversation, action, TEXT.voteFailed);
+      return this.say(event, link, conversation, action.status === 'AWAITING_CONFIRMATION' || action.status === 'EXPIRED' ? TEXT.expired : TEXT.stale, replyKey(event.id));
+    }
+    const key = `nero-action:${action.id}:${event.id}`;
+    if (command.verb === 'CONFIRMAR') return this.confirmAction(event, link, conversation, eligible, action.id, [event.id]);
+    if (action.status === 'EXECUTED') return this.say(event, link, conversation, TEXT.already, key);
+    const closed = command.verb === 'CANCELAR'
+      ? await this.actions.reject(action.id, conversation.id, link.userId, { unexpired: true })
+      : await this.actions.supersede(action.id, conversation.id, link.userId, { unexpired: true });
+    if (!closed) return this.say(event, link, conversation, action.status === 'AWAITING_CONFIRMATION' || action.status === 'EXPIRED' ? TEXT.expired : TEXT.stale, key);
+    if (command.verb === 'CANCELAR') {
+      await this.conversations.append(conversation.id, [{ role: 'TOOL', content: 'Usuário cancelou a proposta. Nada foi gravado.', source: 'SYSTEM' }]);
+      return this.say(event, link, conversation, TEXT.canceled, key);
+    }
+    await this.conversations.append(conversation.id, [{ role: 'USER', content: 'Quero corrigir a proposta.', source: 'TEXT', inboxEventId: event.id }]);
+    return this.respond(event, link, conversation, eligible, [event.id], 'O usuário pediu para corrigir a proposta. Pergunte o que ele quer mudar e depois prepare uma nova proposta completa.');
+  }
+
+  /** CONFIRMAR/CORRIGIR/CANCELAR sem código válido: com proposta pendente, reapresenta a proposta (sem modelo, sem gravar); sem ela, é texto comum. */
+  private async refuseBareControl(event: Event, link: Link, conversation: Conversation) {
+    if (conversation.status !== 'ACTIVE') return false;
+    const pending = await this.actions.pending(conversation.id);
+    if (!pending) return false;
+    await this.representProposal(event, link, conversation, pending, TEXT.usePoll);
+    return true;
+  }
+
+  private typedScope(event: Event, link: Link, conversation: Conversation) {
+    return { connectionId: event.connectionId, activationId: event.activationId!, linkId: link.id, recipientId: event.senderId,
+      conversationId: conversation.id, companyId: conversation.companyId!, userId: link.userId };
+  }
+
+  /** Resposta digitada do vocabulário fechado: decide só sob as condições de 5.4; fora delas, reapresenta a proposta. */
+  private async handleTypedDecision(event: Event, link: Link, conversation: Conversation, eligible: CompanyOption[], pending: { id: string; summaryText: string | null; confirmationTokenHash: string | null }, verb: WahaVerb, batchIds: string[]) {
+    if (!conversation.companyId || conversation.activationId !== event.activationId) return this.say(event, link, conversation, TEXT.stale, replyKey(event.id));
+    const check = await this.actions.typedDecisionCheck(pending.id, this.typedScope(event, link, conversation),
+      { occurredAt: event.providerOccurredAt ?? event.receivedAt, quote: storedQuote(event.payload) });
+    if (check !== 'OK') {
+      this.logger.log({ event: 'waha_typed_decision_refused', actionId: pending.id, reason: check });
+      return this.representProposal(event, link, conversation, pending, TEXT.usePoll);
+    }
+    if (verb === 'CONFIRMAR') return this.confirmAction(event, link, conversation, eligible, pending.id, batchIds);
+    const key = `nero-action:${pending.id}:${event.id}`;
+    if (verb === 'CANCELAR') {
+      if (!await this.actions.reject(pending.id, conversation.id, link.userId, { unexpired: true })) return this.say(event, link, conversation, TEXT.expired, key);
+      await this.conversations.append(conversation.id, [{ role: 'TOOL', content: 'Usuário cancelou a proposta. Nada foi gravado.', source: 'SYSTEM' }]);
+      return this.say(event, link, conversation, TEXT.canceled, key);
+    }
+    if (!await this.actions.supersede(pending.id, conversation.id, link.userId, { unexpired: true })) return this.say(event, link, conversation, TEXT.expired, key);
+    await this.conversations.append(conversation.id, [{ role: 'USER', content: 'Quero corrigir a proposta.', source: 'TEXT', inboxEventId: event.id }]);
+    return this.respond(event, link, conversation, eligible, batchIds, 'O usuário pediu para corrigir a proposta. Pergunte o que ele quer mudar e depois prepare uma nova proposta completa.');
+  }
+
+  /** Escolha de empresa por canal: Meta resolve contra a lista atual; WAHA contra o snapshot apresentado. */
+  private pickCompany(event: Event, conversation: Conversation | undefined, eligible: CompanyOption[], text: string | null, buttonId: string | null): WahaCompanyChoice {
+    if (!isWahaEvent(event)) return resolveCompany(eligible, { text, buttonId });
+    return resolveWahaCompany(conversation?.companyOptions ?? null, eligible, text);
   }
 
   private async confirmAction(event: Event, link: Link, conversation: Conversation, eligible: CompanyOption[], actionId: string, batchIds: string[]) {
@@ -593,7 +822,7 @@ export class NiloService {
     if (result.status === 'ALREADY_EXECUTED') return this.say(event, link, conversation, TEXT.already, key);
     if ('current' in result) return this.say(event, link, conversation, result.current === 'EXPIRED' ? TEXT.expired : TEXT.stale, key);
     if (!('cause' in result)) return;
-    if (result.status === 'RETRYABLE') return this.say(event, link, conversation, TEXT.retry, key);
+    if (result.status === 'RETRYABLE') return this.say(event, link, conversation, isWahaEvent(event) ? TEXT.retryWaha : TEXT.retry, key);
     const cause = describeCause(result.cause);
     await this.conversations.append(conversation.id, [{ role: 'TOOL', content: `A gravação confirmada falhou e nada foi salvo. Motivo: ${cause}`, source: 'SYSTEM' }]);
     if (!this.orchestrator.enabled()) return this.say(event, link, conversation, `⚠️ Nada foi gravado. ${result.cause.message}`, key);
