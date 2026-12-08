@@ -9,6 +9,7 @@ import { DatabaseService } from '../src/database/database.module.js';
 import type { ProposedOperation } from '../src/assistant/actions/action.service.js';
 import { localParts } from '../src/assistant/tools/local-time.js';
 import { setupNeroCrm, type CrmFixture } from './nero-crm-fixture.js';
+import { dashOutsideToolData, toolOutputsOf } from './nero-eval-dash.js';
 
 const live = process.env.NERO_LIVE_EVAL === '1';
 const TODAY = '2041-01-15'; // terça-feira
@@ -35,7 +36,10 @@ const INTERNAL_NAMES = /\b(?:uuid|propor_operacoes|dados_json|buscar_leads|consu
 class ObservedModel extends OpenAINeroModel {
   readonly calls: { name: string; args: string }[] = [];
 
+  /** Saídas das ferramentas da última chamada: dados delas podem ter travessão sem que o modelo o tenha escrito. */
+  toolOutputs: string[] = [];
   override async respond(request: ModelRequest) {
+    this.toolOutputs = toolOutputsOf(request.input);
     try {
       const response = await super.respond(request);
       for (const call of response.output.filter((item) => item.type === 'function_call')) {
@@ -65,6 +69,7 @@ async function ask(scenario: string, text: string, today: string | null = TODAY)
     ops = action.operations ?? [];
   }
   const userText = outcome.kind === 'PROPOSAL' ? outcome.summary : outcome.kind === 'REPLY' ? outcome.text : '';
+  if (outcome.kind === 'REPLY') expect(dashOutsideToolData(outcome.text, model.toolOutputs), `${scenario}: travessão na resposta do Nero`).toBe(false);
   const hasUuid = Boolean(userText.match(UUID));
   const hasJargon = INTERNAL_NAMES.test(userText);
   console.info(JSON.stringify({ scenario, outcome: outcome.kind, calls: model.calls, hasUuid, hasJargon, text: userText.slice(0, 400) }));

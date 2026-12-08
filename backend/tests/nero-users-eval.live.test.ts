@@ -22,6 +22,7 @@ import { UsersModule } from '../src/users/users.module.js';
 import { createHttpApp, createTestDatabase, seedCompany, type TestDb } from './helpers/crm-test-env.js';
 import { createNeroContext, createTestNeroRegistry } from './helpers/nero-test-kit.js';
 import { seedInvitation, seedPerson, stubInvitationEmailEnv } from './helpers/users-test-kit.js';
+import { dashOutsideToolData, toolOutputsOf } from './nero-eval-dash.js';
 
 @Module({ imports: [SalesModule, FinanceModule, CrmModule, CustomersModule, ServicesModule, ReportsModule, CompaniesModule, FiscalModule, UsersModule] })
 class LiveFeature {}
@@ -37,7 +38,10 @@ let manager: string;
 
 class ObservedModel extends OpenAINeroModel {
   readonly calls: string[] = [];
+  /** Saídas das ferramentas da última chamada: dados delas podem ter travessão sem que o modelo o tenha escrito. */
+  toolOutputs: string[] = [];
   override async respond(request: ModelRequest) {
+    this.toolOutputs = toolOutputsOf(request.input);
     try {
       const response = await super.respond(request);
       for (const item of response.output) if (item.type === 'function_call') this.calls.push(String(item.name));
@@ -85,6 +89,7 @@ async function ask(scenario: string, text: string, userId = seed.ownerId) {
     ops = (action.operations ?? []) as typeof ops;
   }
   const reply = outcome.kind === 'PROPOSAL' ? outcome.summary : outcome.kind === 'REPLY' ? outcome.text : '';
+  if (outcome.kind === 'REPLY') expect(dashOutsideToolData(outcome.text, model.toolOutputs), `${scenario}: travessão na resposta do Nero`).toBe(false);
   console.info(JSON.stringify({ scenario, outcome: outcome.kind, calls: model.calls, ops: ops.map((op) => op.tool) }));
   expect(reply.match(UUID), scenario).toBeNull();
   return { kind: outcome.kind, text: reply, calls: model.calls, ops };
