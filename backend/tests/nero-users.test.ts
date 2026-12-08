@@ -25,6 +25,7 @@ import { VERSION_CONFLICT_MESSAGE } from '../src/assistant/tools/write-support.j
 import { buildInstructions, NERO_PROMPT_VERSION, ONLY_ON_WEB_GUIDANCE } from '../src/assistant/prompt.js';
 import { NOT_ALLOWED_GUIDANCE } from '../src/permissions/actor.js';
 import { createNeroContext, createTestNeroRegistry } from './helpers/nero-test-kit.js';
+import { ACCOUNTANT, emailStack, PRODUCTION_EMAIL_ENV } from './accountant-xml-fixtures.js';
 import { linkNero, seedInvitation, seedNeroBacklog, seedPerson, stubInvitationEmailEnv, userTablesSnapshot } from './helpers/users-test-kit.js';
 
 // Mesmos módulos dos testes da C2, mais UsersModule. Se A ou B acrescentaram serviços a ReadServices vindos de outro módulo, acrescente-o aqui.
@@ -565,9 +566,31 @@ describe('gravações de usuários pelo Nero', () => {
     expect(await userTablesSnapshot(db)).toBe(before);
   });
 
-  it('tradutor único: destinatário bloqueado, código desconhecido e falha que não é HTTP', () => {
-    expect(userCommandError(new ConflictException('Envio bloqueado: destinatário rejeitado ou marcado como spam'), 'resend'))
+  it('tradutor único: recusas reais da base de e-mail (destinatário bloqueado, modo de teste e autor sem acesso)', async () => {
+    const seed = await seedCompany(db, 'Empresa E-mail');
+    const ctx = { companyId: seed.companyId, userId: seed.ownerId };
+    const input = (to: string) => ({ to, subject: 'Convite', message: 'Texto' });
+    // Destinatário bloqueado em produção: o histórico da empresa já tem um e-mail devolvido para esse endereço.
+    await db.insert(s.emailMessages).values({ companyId: seed.companyId, createdByUserId: seed.ownerId, requestKey: `bounce/${randomUUID()}`, requestHash: '0'.repeat(64), purpose: 'MESSAGE', fromAddress: 'x@gestaonf.test', toAddress: 'rejeitado@example.test', subject: 'x', textBody: 'x', htmlBody: 'x', testMode: false, deliveryStatus: 'BOUNCED' });
+    const suppressed = await emailStack(db, PRODUCTION_EMAIL_ENV).emails.enqueue(ctx, input('rejeitado@example.test'), `k/${randomUUID()}`, 'MESSAGE').catch(error => error);
+    expect(userCommandError(suppressed, 'resend'))
       .toMatchObject({ message: 'O e-mail do convidado recusou mensagens anteriores. Corrija o convite no GestãoNF, em Usuários.' });
+    // Modo de teste do Resend e autor sem vínculo com a empresa: a mensagem original segue como veio.
+    const test = emailStack(db);
+    const notAllowed = await test.emails.enqueue(ctx, input('outro@example.test'), `k/${randomUUID()}`, 'MESSAGE').catch(error => error);
+    expect(userCommandError(notAllowed, 'resend')).toBe(notAllowed);
+    const stranger = await test.emails.enqueue({ companyId: seed.companyId, userId: randomUUID() }, input(ACCOUNTANT), `k/${randomUUID()}`, 'MESSAGE').catch(error => error);
+    expect(userCommandError(stranger, 'resend')).toBe(stranger);
+    expect(userCommandError(stranger, 'member')).toBe(stranger);
+    // Limite diário e envio desativado seguem traduzidos pelo status.
+    const limited = emailStack(db, { EMAIL_COMPANY_DAILY_LIMIT: '1' });
+    const daily = await limited.emails.enqueue(ctx, input(ACCOUNTANT), `k/${randomUUID()}`, 'MESSAGE').catch(error => error);
+    expect(userCommandError(daily, 'resend')).toMatchObject({ message: 'O limite diário de e-mails desta empresa foi atingido. Tente amanhã.' });
+    const disabled = await emailStack(db, { RESEND_ENABLED: 'false' }).emails.enqueue(ctx, input(ACCOUNTANT), `k/${randomUUID()}`, 'MESSAGE').catch(error => error);
+    expect(userCommandError(disabled, 'resend')).toMatchObject({ message: 'O envio de e-mails está indisponível agora. Tente mais tarde.' });
+  });
+
+  it('tradutor único: código desconhecido, chave de e-mail repetida e falha que não é HTTP', () => {
     expect(userCommandError(new ServiceUnavailableException('Proteção de convites não configurada'), 'resend'))
       .toMatchObject({ message: 'O envio de e-mails está indisponível agora. Tente mais tarde.' });
     expect(userCommandError(new ConflictException({ code: 'IDEMPOTENCY_CONFLICT', message: 'IDEMPOTENCY_CONFLICT' }), 'member'))

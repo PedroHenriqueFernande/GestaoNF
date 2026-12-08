@@ -21,10 +21,11 @@ import { CompaniesModule } from '../companies/companies.module.js';
 import { CompanyLogoCleanupWorkerService } from './company-logo-cleanup-worker.service.js';
 import { PublicLimitsCleanupWorkerService } from './public-limits-cleanup-worker.service.js';
 import { WahaPdfStagingWorkerService } from './waha-pdf-staging-worker.service.js';
+import { AccountantXmlWorkerService } from './accountant-xml-worker.service.js';
 
 @Module({
   imports: [DatabaseModule, WhatsAppModule, AssistantModule, CrmModule, FilesModule, EmailsModule, UsersModule, FiscalModule, ProfileModule, CompaniesModule],
-  providers: [OutboxDispatcherService, WhatsAppWorkersService, MeetingReminderWorkerService, ProfileAvatarCleanupWorkerService, CompanyLogoCleanupWorkerService, EmailWorkerService, InvitationExpiryWorkerService, NfseWorkerService, NeroRetentionWorkerService, PublicLimitsCleanupWorkerService, WahaPdfStagingWorkerService],
+  providers: [OutboxDispatcherService, WhatsAppWorkersService, MeetingReminderWorkerService, ProfileAvatarCleanupWorkerService, CompanyLogoCleanupWorkerService, EmailWorkerService, InvitationExpiryWorkerService, NfseWorkerService, NeroRetentionWorkerService, PublicLimitsCleanupWorkerService, WahaPdfStagingWorkerService, AccountantXmlWorkerService],
 })
 export class WorkerModule {}
 

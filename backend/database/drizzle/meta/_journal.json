@@ -505,6 +505,13 @@
       "when": 1796734295796,
       "tag": "0071_nero_multicompany",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1796746412344,
+      "tag": "0072_accountant_xml_delivery",
+      "breakpoints": true
     }
   ]
 }

@@ -35,9 +35,11 @@ const BY_CODE: Record<string, string> = {
   COMPANY_UNAVAILABLE: 'Não consegui tirar só esta empresa porque o usuário tem acesso a uma empresa indisponível. Faça pelo GestãoNF, em Usuários.',
 };
 
+const PASSTHROUGH_CODES = new Set(['EMAIL_RECIPIENT_NOT_ALLOWED', 'EMAIL_SENDER_NOT_MEMBER']);
+
 /**
  * Exceções do UsersService e do outbox de e-mail viram 404/409 com texto em português: nunca 429/5xx (que o tradutor
- * geral trataria como RETRYABLE) nem código técnico. Negação de permissão e falhas que não são HTTP passam como vieram.
+ * geral trataria como RETRYABLE) nem código técnico. Negação de permissão, falhas que não são HTTP e as recusas EMAIL_RECIPIENT_NOT_ALLOWED e EMAIL_SENDER_NOT_MEMBER passam como vieram.
  */
 export function userCommandError(error: unknown, target: ErrorTarget): unknown {
   if (isPermissionDenial(error) || !(error instanceof HttpException)) return error;
@@ -53,12 +55,15 @@ export function userCommandError(error: unknown, target: ErrorTarget): unknown {
   if (error instanceof NotFoundException) return new NotFoundException(NOT_FOUND[target]);
   if (error instanceof GoneException) return new ConflictException(INVITATION_NOT_PENDING_MESSAGE);
   if (target === 'resend') {
-    // Só o reenvio grava e-mail: 429 sem código = limite diário da empresa; 5xx = envio desativado, WEB_ORIGIN ou chave de proteção;
-    // 409 sem código = destinatário bloqueado (a outra origem de 409 sem código, chave de e-mail repetida, não ocorre: a chave leva a versão nova do convite).
+    // Só o reenvio grava e-mail. As recusas da base de e-mail têm código estável (EmailsService): 429 = limite diário da empresa;
+    // 5xx = envio desativado, WEB_ORIGIN ou chave de proteção; EMAIL_RECIPIENT_SUPPRESSED = destinatário bloqueado.
+    // EMAIL_KEY_REUSED não ocorre aqui: a chave do e-mail leva a versão nova do convite.
     if (status === 429) return new ConflictException('O limite diário de e-mails desta empresa foi atingido. Tente amanhã.');
     if (status >= 500) return new ConflictException('O envio de e-mails está indisponível agora. Tente mais tarde.');
-    if (status === 409 && !code) return new ConflictException('O e-mail do convidado recusou mensagens anteriores. Corrija o convite no GestãoNF, em Usuários.');
+    if (code === 'EMAIL_RECIPIENT_SUPPRESSED') return new ConflictException('O e-mail do convidado recusou mensagens anteriores. Corrija o convite no GestãoNF, em Usuários.');
   }
+  // Recusas da base de e-mail que passam como vieram (modo de teste do Resend e autor sem vínculo com a empresa).
+  if (code && PASSTHROUGH_CODES.has(code)) return error;
   if (code) return new ConflictException('Não consegui concluir essa alteração. Peça uma nova proposta para conferir.');
   return error;
 }

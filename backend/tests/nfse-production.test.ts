@@ -832,10 +832,16 @@ describe('migração 0069 (Spec §10)', () => {
   it('limpa sales.fiscal_series_id e cria os índices parciais da trava', async () => {
     const t = await createTestDatabase('nfse_migration');
     try {
-      await t.migrate(t.pending() - 3); // para na 0068 (0069, 0070 e 0071 pendentes)
+      await t.migrate(t.pending() - 4); // para na 0068 (pendentes: 0069, 0070, 0071 e 0072)
+      // createWorld usa o schema atual (coluna e permissão da 0072). Para semear no estado da 0068, cria a coluna e afrouxa o CHECK de permissões.
+      // A coluna sai antes da 0072 e o CHECK é recriado por ela com o nome original.
+      await t.db.execute(sql`ALTER TABLE companies ADD COLUMN accounting_email varchar(254)`);
+      await t.db.execute(sql`ALTER TABLE account_members DROP CONSTRAINT account_members_permissions_chk`);
+      await t.db.execute(sql`ALTER TABLE account_members ADD CONSTRAINT account_members_permissions_chk CHECK (true)`);
       const world = await createWorld(t.db);
       const sale = await createConfirmedSale(t.db, world);
       await t.db.update(s.sales).set({ fiscalSeriesId: world.series.id }).where(eq(s.sales.id, sale.id));
+      await t.db.execute(sql`ALTER TABLE companies DROP COLUMN accounting_email`);
       await t.migrate();
       const [row] = await t.db.select({ fiscalSeriesId: s.sales.fiscalSeriesId }).from(s.sales).where(eq(s.sales.id, sale.id));
       expect(row.fiscalSeriesId).toBeNull();

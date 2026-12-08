@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { accounts, companies, companyUsers, emailMessages, userInvitations, userInvitationCompanies } from '@gestaonf/database/schema';
+import { accounts, companies, companyUsers, emailAttachments, emailMessages, userInvitations, userInvitationCompanies } from '@gestaonf/database/schema';
 import { and, asc, desc, eq, inArray, lte, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../database/database.module.js';
@@ -8,6 +8,10 @@ import { EmailsService } from './emails.service.js';
 import { EmailProviderError, ResendProviderService } from './resend-provider.service.js';
 import { EmailPayloadService } from './email-payload.service.js';
 import { companyAvailable } from '../accounts/account-policy.js';
+
+/** O lease precisa superar o timeout do provedor (15 s, ou 60 s com anexo) mais a leitura e a codificação do anexo, com margem. */
+export const LEASE_MS = 60_000;
+export const LEASE_WITH_ATTACHMENT_MS = 120_000;
 
 @Injectable()
 export class EmailDispatchService {
@@ -46,17 +50,21 @@ export class EmailDispatchService {
         const [suppressed] = await tx.select({ id: emailMessages.id }).from(emailMessages).where(and(eq(emailMessages.companyId, row.companyId), eq(emailMessages.toAddress, row.toAddress), inArray(emailMessages.deliveryStatus, ['BOUNCED', 'COMPLAINED', 'SUPPRESSED']))).limit(1);
         if (suppressed) return finish('recipient_suppressed');
       }
-      const [result] = await tx.update(emailMessages).set({ sendStatus: 'SENDING', attempts: row.attempts + 1, firstAttemptAt: row.firstAttemptAt ?? now, lastAttemptAt: now, leaseToken: randomUUID(), leaseUntil: new Date(now.getTime() + 60_000), mayHaveSent: true, updatedAt: now }).where(eq(emailMessages.id, row.id)).returning();
+      const [attached] = await tx.select({ id: emailAttachments.id }).from(emailAttachments).where(eq(emailAttachments.emailMessageId, row.id)).limit(1);
+      const [result] = await tx.update(emailMessages).set({ sendStatus: 'SENDING', attempts: row.attempts + 1, firstAttemptAt: row.firstAttemptAt ?? now, lastAttemptAt: now, leaseToken: randomUUID(), leaseUntil: new Date(now.getTime() + (attached ? LEASE_WITH_ATTACHMENT_MS : LEASE_MS)), mayHaveSent: true, updatedAt: now }).where(eq(emailMessages.id, row.id)).returning();
       return { row: result, previouslyUncertain: row.mayHaveSent };
     });
     if (!claimed) return;
     const { row, previouslyUncertain } = claimed;
     let providerId: string | null = null, failure: EmailProviderError | null = null;
+    // Bytes congelados no enfileiramento: a retentativa reenvia o mesmo anexo com a mesma Idempotency-Key.
+    const attachments = await this.database.db.select({ filename: emailAttachments.filename, content: emailAttachments.content })
+      .from(emailAttachments).where(eq(emailAttachments.emailMessageId, row.id)).orderBy(asc(emailAttachments.filename));
     try {
       let content: { text: string; html: string };
       try { content = row.invitationId ? this.payloads.decrypt(row.encryptedPayload!, row.encryptionKeyId!, `${row.invitationId}:${row.invitationVersion}`) : { text: row.textBody!, html: row.htmlBody! }; }
       catch { throw new EmailProviderError('sensitive_payload_unavailable', false, false); }
-      providerId = await this.provider.send({ from: row.fromAddress, to: row.toAddress, subject: row.subject, ...content, ...(row.replyTo ? { reply_to: row.replyTo } : {}) }, `gestaonf-email/${row.id}`);
+      providerId = await this.provider.send({ from: row.fromAddress, to: row.toAddress, subject: row.subject, ...content, ...(row.replyTo ? { reply_to: row.replyTo } : {}), ...(attachments.length ? { attachments: attachments.map(item => ({ filename: item.filename, content: item.content.toString('base64') })) } : {}) }, `gestaonf-email/${row.id}`);
     }
     catch (error) { failure = error instanceof EmailProviderError ? error : new EmailProviderError('network_error', true, true); }
     await this.database.db.transaction(async tx => {

@@ -27,8 +27,8 @@ flowchart LR
 1. Validar usuário/empresa, formato e autorização da função. O endpoint direto exige OWNER, ADMIN ou MANAGER. O método interno `enqueueInTx` exige associação ativa; o módulo chamador continua responsável pelas permissões específicas de sua ação.
 2. Reservar o envio na mesma transação da ação de negócio. Se a ação for desfeita, o e-mail também desaparece. Uma chave lógica por empresa identifica o evento; hash detecta reutilização com outro conteúdo. O criador também participa da validação de repetição.
 3. Congelar destinatário, remetente, Reply-To, assunto, HTML e texto. Uma chave repetida nunca recria a mensagem nem usa conteúdo novo silenciosamente.
-4. Worker reserva uma mensagem com lease de 60 segundos. A tentativa e sua possibilidade de ter chegado ao provedor são confirmadas no banco **antes** da requisição externa.
-5. POST HTTPS para o endpoint fixo do Resend, timeout de 15 segundos e chave `gestaonf-email/{uuid}`. A resposta identifica o e-mail aceito; a entrega ainda depende dos eventos do provedor. [API de envio](https://resend.com/docs/api-reference/emails/send-email).
+4. Worker reserva uma mensagem com lease de 60 segundos (120 segundos quando há anexo). Invariante: o lease é maior que o timeout do provedor mais a leitura e a codificação do anexo, com margem; caso contrário outro worker poderia reenviar uma mensagem ainda em voo. A tentativa e sua possibilidade de ter chegado ao provedor são confirmadas no banco **antes** da requisição externa.
+5. POST HTTPS para o endpoint fixo do Resend, timeout de 15 segundos (60 segundos com anexo) e chave `gestaonf-email/{uuid}`. A resposta identifica o e-mail aceito; a entrega ainda depende dos eventos do provedor. [API de envio](https://resend.com/docs/api-reference/emails/send-email).
 6. Webhook verifica assinatura/timestamp sobre o corpo original; grava metadados uma vez por `svix-id`. Não confia em `companyId` vindo do evento. A empresa é resolvida pelo e-mail previamente registrado. Eventos que precedem a resposta de envio ficam armazenados e são conciliados quando o ID externo fica conhecido. [Validação de webhooks](https://resend.com/docs/webhooks/verify-webhooks-requests).
 
 ## Banco de dados
@@ -37,6 +37,7 @@ flowchart LR
 | --- | --- |
 | `email_messages` | Outbox durável e histórico: empresa/autor, chave/hash, finalidade, conteúdo congelado, remetente/destinatário, modo de teste, tentativas, próxima execução, lease, ID do provedor e estados |
 | `email_events` | Metadados dos eventos assinados: ID Svix único, ID do e-mail Resend, tipo, data do evento e de recebimento |
+| `email_attachments` | Anexos congelados por mensagem (bytea, tamanho, sha256). Separados de `email_messages` porque o despachante lê aquela linha a cada segundo |
 
 FK composta garante que o autor pertence à empresa. Chave lógica é única por empresa; ID Resend é único globalmente. Índices atendem fila, cronologia por empresa, destinatários e correlação de eventos. A tabela de eventos admite registro sem relação local conhecida porque o webhook pode chegar antes da resposta do POST.
 
@@ -80,7 +81,7 @@ O modo de teste recusa destinatários externos em vez de redirecionar conteúdos
 
 - Propostas: gerar/congelar revisão e conteúdo; enfileirar com chave baseada no evento/revisão; manter estado comercial separado da entrega pelo provedor.
 - Agenda: regras específicas escolherão destinatários e momento; a ocorrência de lembrete fornece a chave lógica.
-- Anexos R2: uma futura função deverá autorizar empresa/arquivo, congelar o documento e considerar o limite de tamanho do Resend. Não usar URLs de download de 120 segundos em mensagens destinadas à leitura posterior. Esta entrega envia texto/HTML; não vincula automaticamente anexos da venda a e-mails.
+- Anexos: `enqueueInTx` aceita um anexo opcional (até 10 MB brutos), gravado em `email_attachments` na mesma transação; filename e sha256 entram no hash da chave. O despachante envia em base64 e usa timeout de 60 s quando há anexo. Primeiro uso: XMLs das NFS-e ao contador (`ACCOUNTANT_XML`). As recusas têm `code` estável (`EMAIL_DISABLED`, `EMAIL_RECIPIENT_NOT_ALLOWED`, `EMAIL_RECIPIENT_SUPPRESSED`, `EMAIL_DAILY_LIMIT`, `EMAIL_KEY_REUSED`, `EMAIL_SENDER_NOT_MEMBER`, `EMAIL_ATTACHMENT_SIZE`).
 - Domínio: verificar registros DNS indicados pelo Resend e mudar remetente/mode por ambiente. Configuração compartilhada do GestãoNF nesta fase; domínios individuais de empresas exigirão um fluxo próprio.
 - Campanhas de marketing, listas e descadastro exigem regras próprias e não são acionadas por esta base transacional.
 

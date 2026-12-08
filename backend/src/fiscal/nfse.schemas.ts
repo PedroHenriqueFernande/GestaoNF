@@ -14,3 +14,5 @@ export const nfseSubstitutionSchema = z.strictObject({ reasonCode: z.enum(['01',
 export type NfseCancelInput = z.infer<typeof nfseCancelSchema>;
 export type NfseSubstitutionInput = z.infer<typeof nfseSubstitutionSchema>;
 export type NfsePreviewInput = z.infer<typeof nfsePreviewSchema>;
+/** Mês do pacote de XMLs (query e body). */
+export const xmlPeriodSchema = z.strictObject({ year: z.coerce.number().int().min(2000).max(2100), month: z.coerce.number().int().min(1).max(12) });

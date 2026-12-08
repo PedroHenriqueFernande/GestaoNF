@@ -28,7 +28,7 @@ export type ManagedUser = ManagedMember | ManagedInvitation;
 export type ManagedUsersList = { items: ManagedUser[]; total: number };
 export type InvitationPreview = { invitationId: string; name: string; accountName: string; email: string; companies: { id: string; tradeName: string }[]; expiresAt: string; nextStep: 'LOGIN' | 'DEFINE_PASSWORD' };
 export type CompanyProfile = Company & {
-  kind: 'PF' | 'PJ'; legalName: string | null; taxId: string | null; email: string | null; phone: string | null;
+  kind: 'PF' | 'PJ'; legalName: string | null; taxId: string | null; email: string | null; accountingEmail: string | null; phone: string | null;
   street: string | null; number: string | null; complement: string | null; district: string | null;
   postalCode: string | null; cityName: string | null; cityIbgeCode: string | null; stateCode: string | null;
   countryCode: string; municipalRegistration: string | null; cnaeCode: string | null;
@@ -38,7 +38,7 @@ export type CompanyProfile = Company & {
   specialTaxRegime: '0' | '1' | '2' | '3' | '4' | '5' | '6' | '9' | null;
   timezone: string; locale: string; status: 'ACTIVE' | 'INACTIVE'; createdAt: string; updatedAt: string;
 };
-export type CompanyInput = Pick<CompanyProfile, 'tradeName' | 'legalName' | 'taxId' | 'email' | 'phone' | 'street' | 'number' | 'complement' | 'district' | 'postalCode' | 'cityName' | 'cityIbgeCode' | 'stateCode' | 'countryCode' | 'municipalRegistration' | 'simplesNationalOption'> & Partial<Pick<CompanyProfile, 'simplesIbsCbsRegime' | 'nfseEnvironment'>>;
+export type CompanyInput = Pick<CompanyProfile, 'tradeName' | 'legalName' | 'taxId' | 'email' | 'accountingEmail' | 'phone' | 'street' | 'number' | 'complement' | 'district' | 'postalCode' | 'cityName' | 'cityIbgeCode' | 'stateCode' | 'countryCode' | 'municipalRegistration' | 'simplesNationalOption'> & Partial<Pick<CompanyProfile, 'simplesIbsCbsRegime' | 'nfseEnvironment'>>;
 export type Customer = {
   id: string;
   companyId: string;
@@ -107,6 +107,9 @@ export type SaleStatus = 'DRAFT' | 'CONFIRMED' | 'CANCELED';
 export type FiscalSeries = { id: string; companyId: string; environment: 'HOMOLOGATION' | 'PRODUCTION'; issuerTaxIdSnapshot: string;
   municipalityIbgeCode: string; seriesNumber: number; initialNumber: string; nextNumber: string;
   status: 'ACTIVE' | 'INACTIVE'; isDefault: boolean; version: number; createdAt: string };
+export type XmlExportSummary = { period: string; currentPeriod: string; firstYear: number | null; documentCount: number; fileName: string; accountingEmail: { configured: boolean; masked: string | null } };
+export type XmlDeliveryStatus = 'QUEUED' | 'SENT' | 'FAILED' | 'EMPTY';
+export type XmlDelivery = { id: string; createdAt: string; period: string; recipientMasked: string; trigger: 'MANUAL' | 'AUTOMATIC'; documentCount: number; status: XmlDeliveryStatus; failureCode: string | null };
 export type FiscalSeriesAdjustment = { id: string; oldNextNumber: string; newNextNumber: string;
   reason: string; actorName: string; createdAt: string };
 export type TaxRates = { issRatePercent: string | null; pisRatePercent: string | null; cofinsRatePercent: string | null;
@@ -460,6 +463,10 @@ export const api = {
   reconcileNfseCancellation: (companyId: string, eventId: string) => request<NfseCancellation>(`/fiscal/nfse/document-events/${eventId}/reconcile`, { method: 'POST' }, { companyId }),
   openNfseSubstitution: (companyId: string, documentId: string, input: NfseSubstitutionInput) => request<{ documentId: string }>(`/fiscal/nfse/documents/${documentId}/substitution`, { method: 'POST', body: json(input) }, { companyId }),
   discardNfseSubstitution: (companyId: string, documentId: string) => request<void>(`/fiscal/nfse/documents/${documentId}/substitution`, { method: 'DELETE' }, { companyId }),
+  xmlExportSummary: (companyId: string, year: number, month: number) => request<XmlExportSummary>(`/fiscal/nfse/xml-export/summary?year=${year}&month=${month}`, {}, { companyId }),
+  xmlExport: (companyId: string, year: number, month: number) => requestBlob(`/fiscal/nfse/xml-export?year=${year}&month=${month}`, companyId),
+  sendXmlToAccountant: (companyId: string, year: number, month: number, key: string) => request<XmlDelivery>('/fiscal/nfse/xml-deliveries', { method: 'POST', headers: { 'Idempotency-Key': key }, body: json({ year, month }) }, { companyId }),
+  xmlDeliveries: (companyId: string) => request<{ items: XmlDelivery[] }>('/fiscal/nfse/xml-deliveries', {}, { companyId }),
   fiscalSeries: (companyId: string, environment?: FiscalSeries['environment']) => request<FiscalSeries[]>(`/fiscal/series${environment ? `?environment=${environment}` : ''}`, {}, { companyId }),
   fiscalSeriesDetail: (companyId: string, id: string) => request<FiscalSeries & { locked: boolean; adjustments: FiscalSeriesAdjustment[] }>(`/fiscal/series/${id}`, {}, { companyId }),
   createFiscalSeries: (companyId: string, input: { environment: FiscalSeries['environment']; seriesNumber: number; nextNumber: string; isDefault: boolean }) =>

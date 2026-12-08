@@ -53,3 +53,31 @@
 .fiscal-history{margin-top:14px;padding:10px 0 0;border-top:1px solid #e1eaee;color:#496574;font-size:12px}.fiscal-history summary{cursor:pointer}.fiscal-history p{margin:6px 0}
 @media(max-width:950px){.fiscal-form{grid-template-columns:repeat(2,minmax(0,1fr))}.fiscal-form__rates{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.fiscal-page{padding:22px 15px 60px}.fiscal-tabs a{flex:1;text-align:center;padding:10px 6px;font-size:12px}.fiscal-card{padding:17px}.fiscal-form,.fiscal-form--tax,.fiscal-form__rates{grid-template-columns:1fr}.fiscal-form__rates{grid-column:1}.fiscal-form__actions{grid-column:1}.fiscal-row{display:grid}}
+
+/* Envio de XML ao contador */
+.xml-delivery__title{margin:0 0 16px;font-size:22px}
+.xml-delivery__head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:13px}
+.xml-delivery__period{display:grid;grid-template-columns:repeat(2,minmax(0,200px));gap:12px;margin-bottom:14px}
+.xml-delivery__summary{min-height:44px;font-size:13px}.xml-delivery__summary p{margin:0 0 8px}
+.xml-delivery__actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:8px}
+/* Modais da tela: mesmo visual do modal "Cadastro da empresa" (company-modal): cabeçalho, sobrescrito, título, superfície e sombra. */
+.xml-dialog{background:var(--surface);box-shadow:0 22px 65px #0b243640}
+.xml-dialog .drawer__header{align-items:center;padding:21px 26px 18px}
+.xml-dialog .drawer__header .eyebrow{font-size:13px;font-weight:800;letter-spacing:.1em;line-height:1}
+.xml-dialog .drawer__header h2{margin:5px 0 3px;color:var(--text);font-family:var(--display-font);font-size:21px;letter-spacing:-.02em}
+.xml-dialog .drawer__header .icon-button{width:30px;height:30px;display:grid;place-items:center;flex:none;border:0;border-radius:4px;background:transparent;color:var(--muted)}
+.xml-dialog .drawer__header .icon-button:hover:not(:disabled){background:var(--workspace-bg);color:var(--text)}
+.xml-dialog .drawer__header .icon-button:focus-visible{outline:2px solid var(--primary)}
+.xml-dialog--confirm{width:min(480px,100%)}.xml-dialog--history{width:min(860px,100%)}
+.xml-dialog__body{padding:20px 26px 24px;overflow-y:auto;overscroll-behavior:contain;font-size:13px}
+.xml-dialog__body p{margin:0 0 10px}.xml-dialog__body .fiscal-alert{margin:12px 0 0}
+.xml-dialog__actions{display:flex;justify-content:flex-end;gap:9px;margin-top:18px}
+.xml-history__scroll{overflow-x:auto}
+.xml-history{width:100%;border-collapse:collapse;font-size:12px}
+.xml-history th,.xml-history td{padding:9px 8px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+.xml-history th{color:var(--muted);font-weight:700}
+.xml-status{display:inline-block;padding:2px 8px;border-radius:4px;font-weight:700}
+.xml-status--queued{background:#eef4f8;color:#35556a}.xml-status--sent{background:#e8f6ed;color:#196d3a}
+.xml-status--failed{background:#fff0ee;color:#a42d24}.xml-status--empty{background:#f3f4f5;color:#5c6b75}
+.xml-status__detail{display:block;margin-top:3px;color:var(--muted)}
+@media(max-width:740px){.xml-delivery__period{grid-template-columns:1fr 1fr}.xml-dialog__body{padding:16px 18px 20px}.xml-history{min-width:520px}}

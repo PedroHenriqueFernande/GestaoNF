@@ -1,6 +1,6 @@
 import type { AccountDb } from '../accounts/account-policy.js';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
-import { companies, emailEvents, emailMessages } from '@gestaonf/database/schema';
+import { companies, emailAttachments, emailEvents, emailMessages } from '@gestaonf/database/schema';
 import { and, count, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -16,6 +16,16 @@ import { ResendProviderService } from './resend-provider.service.js';
 import { EmailPayloadService } from './email-payload.service.js';
 import { escapeEmailHtml } from './email-template.js';
 
+/** Limite do anexo congelado. 10 MB brutos ficam abaixo dos 40 MB do Resend depois do base64. */
+export const EMAIL_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+export type EmailAttachmentInput = { filename: string; contentType: string; content: Buffer };
+/** Código estável das recusas desta base (`{ code, message }` no corpo do HttpException). */
+export function emailErrorCode(error: unknown): string | undefined {
+  if (!(error instanceof HttpException)) return undefined;
+  const response = error.getResponse();
+  return typeof response === 'object' && response !== null && 'code' in response && typeof response.code === 'string' ? response.code : undefined;
+}
+
 export type EmailContext = { companyId: string; userId: string };
 export type EmailTransaction = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
 export type EmailRow = typeof emailMessages.$inferSelect;
@@ -30,7 +40,7 @@ export class EmailsService {
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(ResendProviderService) readonly provider: ResendProviderService, @Inject(EmailPayloadService) private readonly payloads: EmailPayloadService) {}
   async member(ctx: EmailContext, tx: AccountDb = this.database.db) {
     const [membership] = await resolveMemberships(tx, ctx.userId, [ctx.companyId]);
-    if (!membership) throw new ForbiddenException('Sem acesso à empresa');
+    if (!membership) throw new ForbiddenException({ code: 'EMAIL_SENDER_NOT_MEMBER', message: 'Sem acesso à empresa' });
     const [company] = await tx.select({ name: companies.tradeName }).from(companies).where(eq(companies.id, ctx.companyId)).limit(1);
     return { accountOwner: membership.actor.accountOwner, name: company.name };
   }
@@ -54,28 +64,31 @@ export class EmailsService {
     return this.database.db.transaction(tx => this.enqueueInTx(tx, ctx, input, key, purpose));
   }
   // Future modules can call this inside the same transaction as their business change.
-  async enqueueInTx(tx: EmailTransaction, ctx: EmailContext, rawInput: z.output<typeof sendEmailSchema>, rawKey: string, rawPurpose: string, sensitive?: { id: string; version: number; html: string; text: string }) {
+  async enqueueInTx(tx: EmailTransaction, ctx: EmailContext, rawInput: z.output<typeof sendEmailSchema>, rawKey: string, rawPurpose: string, sensitive?: { id: string; version: number; html: string; text: string }, attachment?: EmailAttachmentInput) {
     const input = parseInput(sendEmailSchema, rawInput), key = parseInput(emailKeySchema, rawKey);
     const purpose = parseInput(z.string().regex(/^[A-Z0-9_]{1,64}$/), rawPurpose);
+    if (attachment && (attachment.content.length < 1 || attachment.content.length > EMAIL_ATTACHMENT_MAX_BYTES)) throw new BadRequestException({ code: 'EMAIL_ATTACHMENT_SIZE', message: 'Anexo acima do limite de 10 MB.' });
+    const attachmentSha256 = attachment ? createHash('sha256').update(attachment.content).digest('hex') : null;
     const member = await this.member(ctx, tx);
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`emails-admission:${ctx.companyId}`},0))`);
-    const hash = createHash('sha256').update(JSON.stringify({ ...input, purpose, ...(sensitive ? { invitationId: sensitive.id, invitationVersion: sensitive.version } : {}) })).digest('hex');
+    const hash = createHash('sha256').update(JSON.stringify({ ...input, purpose, ...(sensitive ? { invitationId: sensitive.id, invitationVersion: sensitive.version } : {}), ...(attachment ? { attachment: { filename: attachment.filename, sha256: attachmentSha256 } } : {}) })).digest('hex');
     const [existing] = await tx.select().from(emailMessages).where(and(eq(emailMessages.companyId, ctx.companyId), eq(emailMessages.requestKey, key))).limit(1);
     if (existing) {
-      if (existing.requestHash !== hash || existing.createdByUserId !== ctx.userId) throw new ConflictException('Chave de envio já usada em outra solicitação');
+      if (existing.requestHash !== hash || existing.createdByUserId !== ctx.userId) throw new ConflictException({ code: 'EMAIL_KEY_REUSED', message: 'Chave de envio já usada em outra solicitação' });
       return publicEmail(existing);
     }
     const c = this.provider.config;
-    if (!c.enabled) throw new ServiceUnavailableException('Envio de e-mails ainda não ativado');
-    if (c.testMode && !allowedTestRecipient(input.to, c)) throw new BadRequestException('Sem domínio próprio, envie ao e-mail da conta Resend ou aos destinatários de simulação');
+    if (!c.enabled) throw new ServiceUnavailableException({ code: 'EMAIL_DISABLED', message: 'Envio de e-mails ainda não ativado' });
+    if (c.testMode && !allowedTestRecipient(input.to, c)) throw new BadRequestException({ code: 'EMAIL_RECIPIENT_NOT_ALLOWED', message: 'Sem domínio próprio, envie ao e-mail da conta Resend ou aos destinatários de simulação' });
     const [suppression] = await tx.select({ id: emailMessages.id }).from(emailMessages).where(and(eq(emailMessages.companyId, ctx.companyId), eq(emailMessages.toAddress, input.to), inArray(emailMessages.deliveryStatus, ['BOUNCED', 'COMPLAINED', 'SUPPRESSED']))).limit(1);
-    if (suppression && !c.testMode) throw new ConflictException('Envio bloqueado: destinatário rejeitado ou marcado como spam');
+    if (suppression && !c.testMode) throw new ConflictException({ code: 'EMAIL_RECIPIENT_SUPPRESSED', message: 'Envio bloqueado: destinatário rejeitado ou marcado como spam' });
     const dayStart = new Date(); dayStart.setUTCHours(0, 0, 0, 0);
     const [usage] = await tx.select({ value: count() }).from(emailMessages).where(and(eq(emailMessages.companyId, ctx.companyId), gte(emailMessages.createdAt, dayStart)));
-    if (usage.value >= c.dailyLimit) throw new HttpException('Limite diário de e-mails desta empresa atingido', 429);
+    if (usage.value >= c.dailyLimit) throw new HttpException({ code: 'EMAIL_DAILY_LIMIT', message: 'Limite diário de e-mails desta empresa atingido' }, 429);
     const content = renderEmail(member.name, input.subject, input.message);
     const encrypted = sensitive ? this.payloads.encrypt(sensitive, `${sensitive.id}:${sensitive.version}`) : {};
     const [row] = await tx.insert(emailMessages).values({ companyId: ctx.companyId, createdByUserId: ctx.userId, requestKey: key, requestHash: hash, purpose, fromAddress: c.from, toAddress: input.to, replyTo: c.replyTo, subject: input.subject, textBody: sensitive ? null : content.text, htmlBody: sensitive ? null : content.html, testMode: c.testMode, ...encrypted, ...(sensitive ? { invitationId: sensitive.id, invitationVersion: sensitive.version } : {}) }).returning();
+    if (attachment) await tx.insert(emailAttachments).values({ emailMessageId: row.id, filename: attachment.filename, contentType: attachment.contentType, content: attachment.content, sizeBytes: attachment.content.length, sha256: attachmentSha256! });
     return publicEmail(row);
   }
   async enqueueInvitationInTx(tx: EmailTransaction, ctx: EmailContext, invite: { id: string; version: number; email: string; name: string; accountName: string; companies: string[] }, token: string) {

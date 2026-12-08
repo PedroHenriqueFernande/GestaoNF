@@ -90,6 +90,22 @@ export const emailMessages = pgTable('email_messages', {
   check('email_messages_accepted_chk', sql`${t.sendStatus} <> 'ACCEPTED' OR (${t.providerEmailId} IS NOT NULL AND ${t.acceptedAt} IS NOT NULL)`),
 ]);
 
+/** Anexos congelados de um e-mail. Ficam fora de email_messages porque o despachante lê aquela linha a cada segundo. */
+export const emailAttachments = pgTable('email_attachments', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  emailMessageId: uuid('email_message_id').notNull().references(() => emailMessages.id, { onDelete: 'restrict' }),
+  filename: varchar('filename', { length: 180 }).notNull(),
+  contentType: varchar('content_type', { length: 80 }).notNull(),
+  content: bytea('content').notNull(),
+  sizeBytes: integer('size_bytes').notNull(),
+  sha256: char('sha256', { length: 64 }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, t => [
+  unique('email_attachments_message_filename_uq').on(t.emailMessageId, t.filename),
+  check('email_attachments_size_chk', sql`${t.sizeBytes} BETWEEN 1 AND 10485760`),
+  check('email_attachments_filename_chk', sql`length(btrim(${t.filename})) > 0`),
+]);
+
 export const accounts = pgTable('accounts', {
   id: uuid('id').defaultRandom().primaryKey(),
   ownerUserId: uuid('owner_user_id').notNull().references(() => users.id, { onDelete: 'restrict' }),
@@ -250,6 +266,7 @@ export const companies = pgTable(
     taxId: varchar('tax_id', { length: 14 }),
     email: varchar('email', { length: 254 }),
     phone: varchar('phone', { length: 32 }),
+    accountingEmail: varchar('accounting_email', { length: 254 }),
     street: varchar('street', { length: 200 }),
     number: varchar('number', { length: 30 }),
     complement: varchar('complement', { length: 100 }),
@@ -958,6 +975,7 @@ export const nfseDocuments = pgTable('nfse_documents', {
   foreignKey({ name: 'nfse_documents_dps_fk', columns: [t.companyId, t.dpsId], foreignColumns: [nfseDps.companyId, nfseDps.id] }).onDelete('restrict'),
   check('nfse_documents_environment_chk', sql`${t.environment} IN ('HOMOLOGATION','PRODUCTION')`),
   check('nfse_documents_archive_status_chk', sql`${t.archiveStatus} IN ('PENDING','ARCHIVED')`),
+  index('nfse_documents_company_env_authorized_idx').on(t.companyId, t.environment, t.authorizedAt),
 ]);
 
 export const nfseDocumentEvents = pgTable('nfse_document_events', {
@@ -1041,6 +1059,37 @@ export const nfseEvents = pgTable('nfse_events', {
   foreignKey({ name: 'nfse_events_emission_fk', columns: [t.companyId, t.emissionId], foreignColumns: [nfseEmissionRequests.companyId, nfseEmissionRequests.id] }).onDelete('restrict'),
   foreignKey({ name: 'nfse_events_dps_fk', columns: [t.companyId, t.dpsId], foreignColumns: [nfseDps.companyId, nfseDps.id] }).onDelete('restrict'),
   index('nfse_events_emission_idx').on(t.companyId, t.emissionId, t.createdAt),
+]);
+
+/** Envios de XML ao contador (manuais e automáticos). Status exibido derivado em accountant-xml-delivery.service.ts. */
+export const accountantXmlDeliveries = pgTable('accountant_xml_deliveries', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  companyId: uuid('company_id').notNull().references(() => companies.id, { onDelete: 'restrict' }),
+  period: date('period', { mode: 'string' }).notNull(),
+  trigger: varchar('trigger', { length: 16 }).notNull(),
+  requestedByUserId: uuid('requested_by_user_id').references(() => users.id, { onDelete: 'restrict' }),
+  requestKey: uuid('request_key'),
+  requestHash: char('request_hash', { length: 64 }),
+  recipient: varchar('recipient', { length: 254 }).notNull(),
+  documentCount: integer('document_count').notNull(),
+  zipSizeBytes: integer('zip_size_bytes'),
+  status: varchar('status', { length: 16 }).notNull(),
+  failureCode: varchar('failure_code', { length: 40 }),
+  emailMessageId: uuid('email_message_id').references(() => emailMessages.id, { onDelete: 'restrict' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, t => [
+  uniqueIndex('accountant_xml_deliveries_auto_uq').on(t.companyId, t.period).where(sql`${t.trigger} = 'AUTOMATIC'`),
+  unique('accountant_xml_deliveries_request_key_uq').on(t.companyId, t.requestKey),
+  index('accountant_xml_deliveries_company_created_idx').on(t.companyId, t.createdAt.desc(), t.id.desc()),
+  check('accountant_xml_deliveries_period_chk', sql`extract(day from ${t.period}) = 1`),
+  check('accountant_xml_deliveries_trigger_chk', sql`${t.trigger} IN ('MANUAL','AUTOMATIC')`),
+  check('accountant_xml_deliveries_manual_chk', sql`(${t.trigger} = 'MANUAL') = (${t.requestedByUserId} IS NOT NULL AND ${t.requestKey} IS NOT NULL AND ${t.requestHash} IS NOT NULL)`),
+  check('accountant_xml_deliveries_status_chk', sql`${t.status} IN ('QUEUED','EMPTY','FAILED')`),
+  check('accountant_xml_deliveries_queued_chk', sql`(${t.status} = 'QUEUED') = (${t.emailMessageId} IS NOT NULL)`),
+  check('accountant_xml_deliveries_failed_chk', sql`(${t.status} = 'FAILED') = (${t.failureCode} IS NOT NULL)`),
+  check('accountant_xml_deliveries_failure_code_chk', sql`${t.failureCode} IS NULL OR ${t.failureCode} IN ('TOO_LARGE','RECIPIENT_NOT_ALLOWED','RECIPIENT_SUPPRESSED','SENDER_UNAVAILABLE')`),
+  check('accountant_xml_deliveries_count_chk', sql`${t.documentCount} >= 0 AND (${t.status} <> 'EMPTY' OR ${t.documentCount} = 0)`),
+  check('accountant_xml_deliveries_manual_status_chk', sql`${t.trigger} = 'AUTOMATIC' OR ${t.status} = 'QUEUED'`),
 ]);
 
 export const saleInstallments = pgTable(

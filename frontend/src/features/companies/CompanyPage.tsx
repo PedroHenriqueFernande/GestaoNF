@@ -19,7 +19,7 @@ type FormState = Record<keyof CompanyInput, string>;
 type FormKey = keyof FormState;
 type Modal = { mode: 'create' } | { mode: 'edit'; companyId: string } | null;
 const emptyForm: FormState = {
-  tradeName: '', legalName: '', taxId: '', email: '', phone: '',
+  tradeName: '', legalName: '', taxId: '', email: '', accountingEmail: '', phone: '',
   street: '', number: '', complement: '', district: '', postalCode: '', cityName: '',
   cityIbgeCode: '', stateCode: '', countryCode: 'BR', municipalRegistration: '',
   simplesNationalOption: '',
@@ -36,7 +36,7 @@ function toInput(form: FormState): CompanyInput {
   return {
     tradeName: form.tradeName.trim(), legalName: optional('legalName'),
     taxId: optional('taxId')?.replace(/[^A-Za-z0-9]/g, '').toUpperCase() ?? null,
-    email: optional('email'), phone: optional('phone'), street: optional('street'), number: optional('number'),
+    email: optional('email'), accountingEmail: optional('accountingEmail'), phone: optional('phone'), street: optional('street'), number: optional('number'),
     complement: optional('complement'), district: optional('district'),
     postalCode: optional('postalCode')?.replace(/\D/g, '') ?? null,
     cityName: optional('cityName'), cityIbgeCode: optional('cityIbgeCode'), stateCode: optional('stateCode')?.toUpperCase() ?? null,
@@ -229,7 +229,8 @@ export function CompanyPage({ user }: { user: User }) {
             <label className="field"><span>CNPJ</span><input value={form.taxId} onChange={(event) => set('taxId', event.target.value)} placeholder="00.000.000/0000-00" disabled={!editable || save.isPending || !!certificate.data} />{certificate.data && <small className="field-hint">Para alterar, desative primeiro o certificado.</small>}</label>
             {field('legalName', 'Razão social', { placeholder: 'Nome legal da empresa', wide: true })}
             {select('simplesNationalOption', 'Opção pelo Simples Nacional', [['1', '1 - Não optante'], ['2', '2 - MEI'], ['3', '3 - ME/EPP'], ['4', '4 - Optante pendente']])}
-            {field('email', 'E-mail', { type: 'email', placeholder: 'contato@empresa.com.br', wide: true })}
+            {field('email', 'E-mail', { type: 'email', placeholder: 'contato@empresa.com.br' })}
+            {field('accountingEmail', 'E-mail contabilidade', { type: 'email', placeholder: 'contabilidade@escritorio.com.br', hint: 'Recebe os XMLs das notas todo dia 1º.' })}
             {field('phone', 'Telefone / WhatsApp', { placeholder: '(00) 00000-0000' })}
             {field('municipalRegistration', 'Inscrição municipal', { placeholder: 'Número da inscrição', hint: form.simplesNationalOption === '2' ? 'O MEI não precisa informar a inscrição na nota.' : undefined })}
             {select('simplesIbsCbsRegime', 'Como apura os novos impostos (IBS e CBS)', [['1', 'Ambos pelo Simples Nacional'], ['2', 'CBS pelo Simples; IBS pelo regime regular'], ['3', 'Ambos pelo regime regular']], 'Opcional para emissão.')}

@@ -1,12 +1,12 @@
 import type { LucideIcon } from 'lucide-react';
-import { BriefcaseBusiness, Bot, Building2, Calculator, CalendarDays, ChartColumn, ClipboardList, FileInput, FileText, FolderOpen, Hash, Landmark, ReceiptText, UserCog, UserRound, UserRoundPlus, UsersRound, Wallet } from 'lucide-react';
+import { BriefcaseBusiness, Bot, Building2, Calculator, CalendarDays, ChartColumn, ClipboardList, FileArchive, FileInput, FileText, FolderOpen, Hash, Landmark, ReceiptText, UserCog, UserRound, UserRoundPlus, UsersRound, Wallet } from 'lucide-react';
 import { SCREENS, SCREEN_IDS, type PermissionKey, type ScreenGroup, type ScreenId } from '@gestaonf/permissions';
 
 export const NO_ACCESS_PATH = '/sem-acesso';
 
 export const SCREEN_ICONS: Record<ScreenId, LucideIcon> = {
   sales: ReceiptText, finance: Wallet, crm: UserRound, agenda: CalendarDays, proposals: FileText, forms: FileInput, reports: ChartColumn,
-  customers: UsersRound, services: ClipboardList, company: Building2, users: UserCog, 'fiscal-series': Hash, 'fiscal-tax': Calculator,
+  customers: UsersRound, services: ClipboardList, company: Building2, users: UserCog, 'fiscal-series': Hash, 'fiscal-tax': Calculator, 'fiscal-xml': FileArchive,
   nero: Bot, profile: UserRound,
 };
 export const SCREEN_GROUPS: Record<ScreenGroup, { label: string; icon: LucideIcon }> = {

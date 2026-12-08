@@ -13,7 +13,7 @@ export const PERMISSION_KEYS = [
   'customers.access', 'customers.create', 'customers.edit', 'customers.deactivate', 'customers.export',
   'services.access', 'services.create', 'services.edit', 'services.edit_price', 'services.deactivate',
   'company.access', 'company.edit', 'company.certificate',
-  'fiscal.series', 'fiscal.tax',
+  'fiscal.series', 'fiscal.tax', 'fiscal.xml_export',
   'nero.use',
   'support.assistant',
 ] as const;
@@ -76,6 +76,7 @@ export const PERMISSIONS: Readonly<Record<PermissionKey, PermissionDefinition>> 
   'company.certificate': { label: 'Certificado digital A1', requires: ['company.access'] },
   'fiscal.series': { label: 'Séries e numeração', requires: [] },
   'fiscal.tax': { label: 'Controle de tributação', requires: [] },
+  'fiscal.xml_export': { label: 'Envio de XML ao contador', requires: [] },
   'nero.use': { label: 'Usar o Nero (WhatsApp)', requires: [] },
   'support.assistant': { label: 'Usar o assistente com IA', requires: [] },
 };

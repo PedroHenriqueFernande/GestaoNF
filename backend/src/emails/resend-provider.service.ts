@@ -3,7 +3,7 @@ import { Resend } from 'resend';
 import { z } from 'zod';
 import { emailConfig } from './emails.config.js';
 
-export type EmailPayload = { from: string; to: string; subject: string; text: string; html: string; reply_to?: string };
+export type EmailPayload = { from: string; to: string; subject: string; text: string; html: string; reply_to?: string; attachments?: { filename: string; content: string }[] };
 export class EmailProviderError extends Error {
   constructor(readonly code: string, readonly retryable: boolean, readonly ambiguous: boolean, readonly retryAfterMs = 0) { super(code); }
 }
@@ -19,7 +19,7 @@ export class ResendProviderService {
     let response: Response;
     try {
       response = await fetch('https://api.resend.com/emails', {
-        method: 'POST', signal: AbortSignal.timeout(15_000),
+        method: 'POST', signal: AbortSignal.timeout(payload.attachments?.length ? 60_000 : 15_000),
         headers: { Authorization: `Bearer ${this.config.apiKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
         body: JSON.stringify(payload),
       });

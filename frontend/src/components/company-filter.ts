@@ -6,7 +6,7 @@ import { companiesWithPermissions } from '../features/permissions/usePermissions
 import { refreshCompanyAccess } from './company-access-refresh';
 
 export type CompanyFilterScreen = 'sales' | 'finance' | 'crm' | 'agenda' | 'proposals' | 'forms'
-  | 'reports' | 'customers' | 'services' | 'fiscal-series' | 'fiscal-tax';
+  | 'reports' | 'customers' | 'services' | 'fiscal-series' | 'fiscal-tax' | 'fiscal-xml';
 export type CompanySelection = 'ALL' | { companyId: string };
 export type EffectiveCompanyScope = { kind: 'none' }
   | { kind: 'single'; companyId: string; key: string }
