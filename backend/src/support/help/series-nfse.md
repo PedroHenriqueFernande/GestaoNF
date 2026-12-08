@@ -15,11 +15,10 @@ A tela fica em **Fiscal › Séries e numeração** e está disponível para que
 3. Em **Nova série**, escolha o **Ambiente**: o mesmo do **Tipo de emissão** da empresa (**Homologação** para testar, **Produção** para a nota real).
 4. Informe o número da **Série** (de 1 a 49999) e o **Próximo número da DPS** (o primeiro número que será usado). Para a nota real, se o CNPJ já emitiu NFS-e por outro sistema, use um número depois do último já usado.
 5. Clique em **Cadastrar série**. A numeração só é consumida quando você emite uma nota.
-6. Com duas ou mais séries compatíveis disponíveis, use **Usar esta série na emissão** para escolher outra. A série escolhida aparece como **Padrão**.
-7. Clique na série cadastrada para abrir **Editar série**. Você pode corrigir o número da série e o próximo número da DPS enquanto a série estiver sem histórico. Depois disso, só é permitido aumentar o próximo número da DPS, e a alteração aparece em **Histórico da numeração** no modal.
-8. Para remover uma série sem histórico, clique em **Excluir** e confirme. Séries com reservas de DPS ou avanços de numeração ficam no histórico.
+6. Clique na série cadastrada para abrir **Editar série**. Você pode corrigir o número da série e o próximo número da DPS enquanto a série estiver sem histórico. Depois disso, só é permitido aumentar o próximo número da DPS, e a alteração aparece em **Histórico da numeração** no modal.
+7. Para remover uma série sem histórico, clique em **Excluir** e confirme. Séries com reservas de DPS ou avanços de numeração ficam no histórico.
 
 ## Problemas comuns
-- "Série não encontrada": não há série ativa do ambiente do **Tipo de emissão** da empresa. Cadastre uma série desse ambiente ou ative a existente. Se houver mais de uma, selecione a que deseja usar.
+- "Série não encontrada": não há série ativa do ambiente do **Tipo de emissão** da empresa. Cadastre uma série desse ambiente ou ative a existente.
 - "Essa numeração já está preenchida, busque a sequência correta para emitir a nota": edite a série e aumente o **Próximo número da DPS** para depois do último número já usado. Depois, emita de novo.
 - O botão **Cadastrar série** está desativado: complete CPF/CNPJ e município em **Cadastros › Empresa**.

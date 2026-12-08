@@ -11,6 +11,9 @@ import type { ProposalReadService } from '../../crm/proposal-read.service.js';
 import type { ProposalsService } from '../../crm/proposals.service.js';
 import type { CompaniesService } from '../../companies/companies.service.js';
 import type { CustomersService } from '../../customers/customers.service.js';
+import type { AccountantXmlDeliveryService } from '../../fiscal/accountant-xml-delivery.service.js';
+import type { NfseXmlExportService } from '../../fiscal/nfse-xml-export.service.js';
+import type { ConversationService } from '../conversation.service.js';
 import type { CertificateService } from '../../fiscal/certificate.service.js';
 import type { FiscalService } from '../../fiscal/fiscal.service.js';
 import type { NfseReadinessService } from '../../fiscal/nfse-readiness.service.js';
@@ -33,6 +36,8 @@ import { createLeadOperation } from './lead-operations.js';
 import { cancelMeetingOperation, createMeetingOperation, meetingOutcomeOperation, rescheduleMeetingOperation } from './meeting-operations.js';
 import { datesOperation } from './date-operations.js';
 import { createReportPdfTool } from './document-tools.js';
+import { accountingEmailOperation } from './company-operations.js';
+import { createXmlWhatsappTool, sendXmlToAccountantOperation } from './xml-tools.js';
 import { createFormEntriesTool, createFormListTool } from './form-tools.js';
 import { createSeriesTool, createTaxProfilesTool } from './fiscal-tools.js';
 import { createReceivablesTool } from './finance-tools.js';
@@ -55,6 +60,7 @@ export type ReadServices = { customers: CustomersService; services: ServicesServ
   companies: CompaniesService; certificates: CertificateService; readiness: NfseReadinessService; fiscal: FiscalService;
   users: UsersService;
   proposals: ProposalsService; proposalReads: ProposalReadService; proposalDocuments: ProposalDocumentService; forms: FormsService;
+  xmlExports: NfseXmlExportService; accountantXml: AccountantXmlDeliveryService; conversations: ConversationService;
 };
 
 /** Registro padrão. Fases seguintes acrescentam operações WRITE aqui. */
@@ -73,6 +79,7 @@ export function createToolRegistry(database: DatabaseService, readers: ReadServi
     .registerRead(createCompanyTool(readers.companies, readers.certificates, readers.readiness))
     .registerRead(createSeriesTool(readers.fiscal, readers.companies))
     .registerRead(createTaxProfilesTool(readers.fiscal, readers.companies))
+    .registerRead(createXmlWhatsappTool(readers.xmlExports, readers.delivery))
     .registerRead(createUsersTool(readers.users))
     .registerRead(createProposalSearchTool(readers.proposalReads))
     .registerRead(createProposalDetailTool(database.db, readers.proposals))
@@ -105,5 +112,7 @@ export function createToolRegistry(database: DatabaseService, readers: ReadServi
     .registerWrite(createProposalOperation(readers.proposals, readers.proposalReads))
     .registerWrite(acceptProposalOperation(readers.proposals))
     .registerWrite(declineProposalOperation(readers.proposals))
-    .registerWrite(convertProposalOperation(readers.proposals));
+    .registerWrite(convertProposalOperation(readers.proposals))
+    .registerWrite(sendXmlToAccountantOperation(readers.accountantXml))
+    .registerWrite(accountingEmailOperation(readers.companies, readers.conversations));
 }

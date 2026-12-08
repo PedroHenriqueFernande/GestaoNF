@@ -1,6 +1,9 @@
 // TEMPORÁRIO (Plan Nero Vendas): apagar na Task 5.5.
 import { CompaniesService } from '../src/companies/companies.service.js';
 import { CertificateService } from '../src/fiscal/certificate.service.js';
+import { NfseXmlExportService } from '../src/fiscal/nfse-xml-export.service.js';
+import { AccountantXmlDeliveryService } from '../src/fiscal/accountant-xml-delivery.service.js';
+import { ConversationService } from '../src/assistant/conversation.service.js';
 import { FiscalService } from '../src/fiscal/fiscal.service.js';
 import { NfseReadinessService } from '../src/fiscal/nfse-readiness.service.js';
 import 'reflect-metadata';
@@ -141,6 +144,7 @@ export async function setupNeroSales(prefix: string) {
       leadCapture: app.get(LeadCaptureService), reminders: app.get(MeetingReminderService),
       companies: app.get(CompaniesService), certificates: app.get(CertificateService), readiness: app.get(NfseReadinessService), fiscal: app.get(FiscalService), users: app.get(UsersService),
       proposals: app.get(ProposalsService), proposalReads: app.get(ProposalReadService), proposalDocuments: app.get(ProposalDocumentService), forms: app.get(FormsService),
+    xmlExports: app.get(NfseXmlExportService), accountantXml: app.get(AccountantXmlDeliveryService), conversations: new ConversationService(databaseService),
     });
     return { registry, actions: new ActionService(databaseService, registry) };
   }

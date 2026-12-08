@@ -13,6 +13,9 @@ import { FilesService } from '../../src/files/files.service.js';
 import { FinanceDatesService } from '../../src/finance/finance-dates.service.js';
 import { FinanceReadService } from '../../src/finance/finance-read.service.js';
 import { CertificateService } from '../../src/fiscal/certificate.service.js';
+import { NfseXmlExportService } from '../../src/fiscal/nfse-xml-export.service.js';
+import { AccountantXmlDeliveryService } from '../../src/fiscal/accountant-xml-delivery.service.js';
+import { ConversationService } from '../../src/assistant/conversation.service.js';
 import { FiscalService } from '../../src/fiscal/fiscal.service.js';
 import { NfseReadinessService } from '../../src/fiscal/nfse-readiness.service.js';
 import { ReportsPdfService } from '../../src/reports/reports-pdf.service.js';
@@ -72,6 +75,7 @@ export function testReadServices(app: INestApplicationContext, overrides: Partia
     leads: app.get(LeadsService), opportunities: app.get(OpportunitiesService), meetings: app.get(MeetingsService), leadCapture: app.get(LeadCaptureService), reminders: app.get(MeetingReminderService),
     users: app.get(UsersService),
     proposals: app.get(ProposalsService), proposalReads: app.get(ProposalReadService), proposalDocuments: app.get(ProposalDocumentService), forms: app.get(FormsService),
+    xmlExports: app.get(NfseXmlExportService), accountantXml: app.get(AccountantXmlDeliveryService), conversations: new ConversationService(database),
     ...overrides,
   };
 }

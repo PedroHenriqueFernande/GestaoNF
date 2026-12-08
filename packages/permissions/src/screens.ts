@@ -20,9 +20,9 @@ export const SCREENS = {
   services: { path: '/servicos', label: 'Serviços', group: 'records', menu: true, requires: 'services.access' },
   company: { path: '/empresa', label: 'Empresa', group: 'records', menu: true, requires: 'company.access' },
   users: { path: '/usuarios', label: 'Usuários', group: 'records', menu: true, requires: 'ACCOUNT_OWNER' },
+  'fiscal-xml': { path: '/envioxml', label: 'Envio de XML', group: 'fiscal', menu: true, requires: 'fiscal.xml_export' },
   'fiscal-series': { path: '/fiscal/series', label: 'Séries e numeração', group: 'fiscal', menu: true, requires: 'fiscal.series' },
   'fiscal-tax': { path: '/fiscal/tributacao', label: 'Controle de tributação', group: 'fiscal', menu: true, requires: 'fiscal.tax' },
-  'fiscal-xml': { path: '/envioxml', label: 'Envio de XML', group: 'fiscal', menu: true, requires: 'fiscal.xml_export' },
   nero: { path: '/nero', label: 'Nero', group: null, menu: false, requires: 'nero.use' },
   profile: { path: '/meu-perfil', label: 'Meu perfil', group: null, menu: false, requires: 'ANY_MEMBER' },
 } as const satisfies Record<string, ScreenDefinition>;

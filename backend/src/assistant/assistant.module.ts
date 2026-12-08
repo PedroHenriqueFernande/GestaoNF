@@ -5,6 +5,8 @@ import { CertificateService } from '../fiscal/certificate.service.js';
 import { FiscalModule } from '../fiscal/fiscal.module.js';
 import { FiscalService } from '../fiscal/fiscal.service.js';
 import { NfseReadinessService } from '../fiscal/nfse-readiness.service.js';
+import { AccountantXmlDeliveryService } from '../fiscal/accountant-xml-delivery.service.js';
+import { NfseXmlExportService } from '../fiscal/nfse-xml-export.service.js';
 import { CustomersModule } from '../customers/customers.module.js';
 import { CustomersService } from '../customers/customers.service.js';
 import { DatabaseService } from '../database/database.module.js';
@@ -54,12 +56,14 @@ import { ToolRegistry } from './tools/registry.js';
       useFactory: (database: DatabaseService, customers: CustomersService, services: ServicesService, sales: SalesService, payments: SalesPaymentsService, finance: FinanceReadService, reports: ReportsReadService, financeDates: FinanceDatesService, pdfs: ReportsPdfService, delivery: NeroDocumentDelivery, media: ReceivedMediaService,
         leads: LeadsService, opportunities: OpportunitiesService, meetings: MeetingsService, leadCapture: LeadCaptureService, reminders: MeetingReminderService,
         companies: CompaniesService, certificates: CertificateService, readiness: NfseReadinessService, fiscal: FiscalService, users: UsersService,
-        proposals: ProposalsService, proposalReads: ProposalReadService, proposalDocuments: ProposalDocumentService, forms: FormsService) =>
-        createToolRegistry(database, { customers, services, sales, payments, finance, reports, financeDates, pdfs, delivery, media, leads, opportunities, meetings, leadCapture, reminders, companies, certificates, readiness, fiscal, users, proposals, proposalReads, proposalDocuments, forms }),
+        proposals: ProposalsService, proposalReads: ProposalReadService, proposalDocuments: ProposalDocumentService, forms: FormsService,
+        xmlExports: NfseXmlExportService, accountantXml: AccountantXmlDeliveryService, conversations: ConversationService) =>
+        createToolRegistry(database, { customers, services, sales, payments, finance, reports, financeDates, pdfs, delivery, media, leads, opportunities, meetings, leadCapture, reminders, companies, certificates, readiness, fiscal, users, proposals, proposalReads, proposalDocuments, forms, xmlExports, accountantXml, conversations }),
       inject: [DatabaseService, CustomersService, ServicesService, SalesService, SalesPaymentsService, FinanceReadService, ReportsReadService, FinanceDatesService, ReportsPdfService, NeroDocumentDelivery, ReceivedMediaService,
         LeadsService, OpportunitiesService, MeetingsService, LeadCaptureService, MeetingReminderService,
         CompaniesService, CertificateService, NfseReadinessService, FiscalService, UsersService,
-        ProposalsService, ProposalReadService, ProposalDocumentService, FormsService],
+        ProposalsService, ProposalReadService, ProposalDocumentService, FormsService,
+        NfseXmlExportService, AccountantXmlDeliveryService, ConversationService],
     },
     { provide: NERO_MODEL, useFactory: () => new OpenAINeroModel() },
     { provide: NERO_TRANSCRIBER, useFactory: () => new OpenAITranscriber() },

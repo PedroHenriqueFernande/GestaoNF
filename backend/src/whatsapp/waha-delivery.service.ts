@@ -12,7 +12,7 @@ import { RESPONSE_WINDOW_MS, UNKNOWN_AFTER_MS, wahaDeferMs } from './waha-timing
 import { WahaClient, WahaTransientError } from './waha.client.js';
 import { WhatsAppConnectionService, PROVIDER_DEACTIVATED } from './whatsapp-connection.service.js';
 import { WhatsAppLinkService } from './whatsapp-link.service.js';
-import { isStagedDocument } from './whatsapp-outbound.service.js';
+import { documentMimeType, isStagedDocument, type OutboundMimeType } from './whatsapp-outbound.service.js';
 import { WAHA_DELIVERY_UNCONFIRMED, type DispatchResult, type OutboundOps, type OutboundRow, type SendJob, type SendResult } from './whatsapp-delivery.types.js';
 
 type Tx = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
@@ -100,12 +100,17 @@ export class WahaDeliveryService {
       // Botões não têm despacho WAHA: nada sai e nada é reenviado.
       return this.failTerminal(job, message, 'WAHA_MESSAGE_TYPE_UNSUPPORTED');
     }
-    // Documento: os bytes são recuperados e decifrados antes de qualquer consulta ao WAHA. Sem bytes, nada é enviado.
+    // Documento (PDF ou ZIP): os bytes são recuperados e decifrados antes de qualquer consulta ao WAHA. Sem bytes, nada é enviado.
     let pdf: Buffer | null = null;
+    let mimetype: OutboundMimeType = 'application/pdf';
     if (message.messageType === 'DOCUMENT') {
       const document = message.document;
       // Referência legada da Meta numa saída WAHA nunca vira envio.
       if (!isStagedDocument(document)) return this.failTerminal(job, message, 'WAHA_DOCUMENT_UNSUPPORTED');
+      // Tipo fora da lista fechada (Spec Nero XMLs D11): terminal, sem abrir os bytes.
+      const type = documentMimeType(document);
+      if (!type) return this.failTerminal(job, message, 'WAHA_DOCUMENT_UNSUPPORTED');
+      mimetype = type;
       if (!message.linkId || !message.companyId || !message.conversationId || !message.activationId) return this.failTerminal(job, message, 'WAHA_STAGING_UNAVAILABLE');
       try {
         pdf = await this.staging.open(document.stagingId, {
@@ -151,7 +156,7 @@ export class WahaDeliveryService {
     if (pdf && isStagedDocument(message.document)) {
       // O PDF pode ter vencido ou sido apagado (corte, varredura) entre a leitura e o claim: nada sai.
       if (!await this.staging.isUsable(message.document.stagingId)) { await this.notSent(job, message, claim, ops, STAGING_EXPIRED); return; }
-      const result = await this.waha.sendFile(chatId, { mimetype: 'application/pdf', filename: message.document.fileName, data: pdf.toString('base64') }, message.body);
+      const result = await this.waha.sendFile(chatId, { mimetype, filename: message.document.fileName, data: pdf.toString('base64') }, message.body);
       pdf = null;
       return this.settle(job, message, claim, result, deadline);
     }

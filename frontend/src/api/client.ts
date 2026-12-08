@@ -471,8 +471,6 @@ export const api = {
   fiscalSeriesDetail: (companyId: string, id: string) => request<FiscalSeries & { locked: boolean; adjustments: FiscalSeriesAdjustment[] }>(`/fiscal/series/${id}`, {}, { companyId }),
   createFiscalSeries: (companyId: string, input: { environment: FiscalSeries['environment']; seriesNumber: number; nextNumber: string; isDefault: boolean }) =>
     request<FiscalSeries>('/fiscal/series', { method: 'POST', body: json(input) }, { companyId }),
-  selectFiscalSeries: (companyId: string, id: string, expectedVersion: number) =>
-    request<FiscalSeries>(`/fiscal/series/${id}`, { method: 'PATCH', body: json({ expectedVersion, isDefault: true }) }, { companyId }),
   deleteFiscalSeries: (companyId: string, id: string) => request<void>(`/fiscal/series/${id}`, { method: 'DELETE' }, { companyId }),
   editFiscalSeries: (companyId: string, id: string, input: { expectedVersion: number; seriesNumber?: number; nextNumber?: string }) =>
     request<FiscalSeries>(`/fiscal/series/${id}`, { method: 'PATCH', body: json(input) }, { companyId }),

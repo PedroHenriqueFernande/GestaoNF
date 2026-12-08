@@ -22,6 +22,8 @@ Para remover, clique em **Desconectar nesta empresa**. Isso remove o vínculo so
 ## Relatórios e anexos
 
 - Peça um relatório em PDF pelo WhatsApp. O Nero usa os mesmos filtros e permissões de exportação do GestãoNF.
+- Peça os XMLs das notas de um mês: o Nero envia a pasta aqui no WhatsApp ou, com confirmação, para o e-mail da contabilidade. Você precisa de **Envio de XML ao contador**.
+- Para trocar o e-mail da contabilidade, digite o novo e-mail na conversa. O Nero pede confirmação e exige **Alterar dados da empresa**. E-mail falado em áudio não é aceito.
 - Envie uma foto JPG ou PNG, ou um PDF, e diga em qual pedido quer anexar. O Nero identifica os arquivos por número e pede confirmação. Você precisa de **Ver anexos das vendas** e também de **Criar vendas** para anexar a um rascunho ou **Editar venda** para anexar a um pedido confirmado.
 - Arquivos guardados que ainda não foram anexados vencem em 24 horas. Para obter o PDF da nota fiscal, acesse o pedido no GestãoNF.
 - O conteúdo das conversas é guardado por 30 dias. Das gravações confirmadas fica um registro com o resumo e o que foi gravado.

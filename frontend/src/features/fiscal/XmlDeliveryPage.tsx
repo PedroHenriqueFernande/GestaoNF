@@ -40,11 +40,16 @@ export function XmlDeliveryPage({ user }: { user: User }) {
 
   return <WorkspaceLayout user={user} companies={companies.data} operationCompanyId={companyId} supportCompanyId={companyId || undefined}
     onLogout={() => logout.mutate()} loggingOut={logout.isPending} className="fiscal-workspace">
-    <main id="workspace-main" className="fiscal-page" tabIndex={-1}>
-      <h1 className="xml-delivery__title">Envio de XML</h1>
+    <main id="workspace-main" className="fiscal-page xml-page" tabIndex={-1}>
+      <header className="xml-page__header">
+        <div>
+          <h1 className="xml-page__title">Envio de XML</h1>
+          <p className="xml-page__lead">Baixe ou envie para a contabilidade os XMLs das NFS-e de produção autorizadas em cada mês.</p>
+        </div>
+        <div className="fiscal-company xml-page__company"><CompanyFilter mode="single" companies={eligible ?? []} value={companyFilter.filterSelection} onChange={companyFilter.setSelection} disabled={!eligible?.length} /></div>
+      </header>
       {companyFilter.announcement && <p role="status">{companyFilter.announcement}</p>}
       {companies.isError && <p className="fiscal-alert fiscal-alert--error" role="alert"><AlertCircle size={17} />Não foi possível carregar as empresas. <button type="button" onClick={() => companies.refetch()}>Tentar novamente</button></p>}
-      <div className="fiscal-company"><CompanyFilter mode="single" companies={eligible ?? []} value={companyFilter.filterSelection} onChange={companyFilter.setSelection} disabled={!eligible?.length} /></div>
       {companyFilter.revalidationBlocked && <p className="fiscal-alert fiscal-alert--error" role="alert"><AlertCircle size={17} />Não foi possível validar o acesso das empresas. <button type="button" onClick={companyFilter.retryScope}>Tentar novamente</button></p>}
       {companyId && <XmlDeliveryForm key={companyId} companyId={companyId} canOpenCompany={canOpenCompany} onAccessError={companyFilter.revokeSelection} onNotice={setNotice} />}
     </main>
@@ -102,28 +107,44 @@ function XmlDeliveryForm({ companyId, canOpenCompany, onAccessError, onNotice }:
   return <>
     <section className="fiscal-card xml-delivery" aria-labelledby="xml-delivery-heading">
       <div className="xml-delivery__head">
-        <h2 id="xml-delivery-heading">XMLs das notas de produção</h2>
+        <div>
+          <h2 id="xml-delivery-heading">XMLs das notas de produção</h2>
+          <p>Entram as NFS-e de produção autorizadas no mês escolhido, pelo horário da empresa.</p>
+        </div>
         <button type="button" className="button button--secondary" onClick={() => setHistoryOpen(true)}><History size={16} aria-hidden="true" /> Histórico</button>
       </div>
-      <p>Entram as NFS-e de produção autorizadas no mês escolhido, pelo horário da empresa.</p>
-      <div className="xml-delivery__period">
-        <label className="field"><span>Ano</span><select value={period.year} onChange={event => changeYear(Number(event.target.value))}>
-          {years.map(year => <option key={year} value={year}>{year}</option>)}
-        </select></label>
-        <label className="field"><span>Mês</span><select value={period.month} onChange={event => changeMonth(Number(event.target.value))}>
-          {MONTHS.map((name, index) => <option key={name} value={index + 1} disabled={isFuture(period.year, index + 1)}>{name}</option>)}
-        </select></label>
+      <div className="xml-delivery__body">
+        <fieldset className="xml-delivery__period">
+          <legend>Período</legend>
+          <label className="field"><span>Ano</span><select value={period.year} onChange={event => changeYear(Number(event.target.value))}>
+            {years.map(year => <option key={year} value={year}>{year}</option>)}
+          </select></label>
+          <label className="field"><span>Mês</span><select value={period.month} onChange={event => changeMonth(Number(event.target.value))}>
+            {MONTHS.map((name, index) => <option key={name} value={index + 1} disabled={isFuture(period.year, index + 1)}>{name}</option>)}
+          </select></label>
+        </fieldset>
+        <dl className="xml-delivery__summary" aria-live="polite">
+          <div className="xml-delivery__row">
+            <dt>XMLs de {periodText}</dt>
+            {!data ? <dd className="xml-delivery__value xml-delivery__value--muted">{summary.isError ? 'Consulta indisponível.' : 'Consultando...'}</dd>
+              : count > 0 ? <dd className="xml-delivery__value"><strong>{count}</strong> {notes(count)}</dd>
+                : <dd className="xml-delivery__value xml-delivery__value--muted">Não há XMLs autorizados no período {periodText}.</dd>}
+          </div>
+          <div className="xml-delivery__row">
+            <dt>Destinatário</dt>
+            {!data ? <dd className="xml-delivery__value xml-delivery__value--muted">Consultando...</dd>
+              : data.accountingEmail.configured ? <dd className="xml-delivery__value xml-delivery__email">{data.accountingEmail.masked}</dd>
+                : <>
+                  <dd className="xml-delivery__value xml-delivery__value--warning">E-mail da contabilidade não cadastrado</dd>
+                  <dd className="xml-delivery__row-action">{canOpenCompany
+                    ? <Link className="button button--secondary" to="/empresa">Cadastrar e-mail</Link>
+                    : <span>Peça a quem administra a empresa para cadastrar.</span>}</dd>
+                </>}
+          </div>
+        </dl>
       </div>
-      <div className="xml-delivery__summary" aria-live="polite">
-        {!data && !summary.isError && <p>Consultando notas de {periodText}...</p>}
-        {data && count > 0 && <p><strong>{count}</strong> {notes(count)} em {periodText}.</p>}
-        {data && count === 0 && <p className="fiscal-alert">Não há notas de produção autorizadas em {periodText}.</p>}
-        {data && data.accountingEmail.configured && <p>Destinatário: <strong>{data.accountingEmail.masked}</strong></p>}
-        {data && !data.accountingEmail.configured && <p className="fiscal-alert">Cadastre o e-mail da contabilidade para enviar.{' '}
-          {canOpenCompany ? <Link to="/empresa">Abrir cadastro da empresa</Link> : 'Peça a quem administra a empresa para cadastrar.'}</p>}
-      </div>
-      {summary.isError && !isAccessError(summary.error) && <p className="fiscal-alert fiscal-alert--error" role="alert"><AlertCircle size={17} />{errorText(summary.error, 'Não foi possível consultar as notas.')} <button type="button" onClick={() => summary.refetch()}>Tentar novamente</button></p>}
-      {download.isError && !isAccessError(download.error) && <p className="fiscal-alert fiscal-alert--error" role="alert"><AlertCircle size={17} />{errorText(download.error, 'Não foi possível gerar o arquivo.')}</p>}
+      {summary.isError && !isAccessError(summary.error) && <p className="fiscal-alert fiscal-alert--error xml-delivery__alert" role="alert"><AlertCircle size={17} />{errorText(summary.error, 'Não foi possível consultar as notas.')} <button type="button" onClick={() => summary.refetch()}>Tentar novamente</button></p>}
+      {download.isError && !isAccessError(download.error) && <p className="fiscal-alert fiscal-alert--error xml-delivery__alert" role="alert"><AlertCircle size={17} />{errorText(download.error, 'Não foi possível gerar o arquivo.')}</p>}
       <div className="xml-delivery__actions">
         <button type="button" className="button button--secondary" disabled={!data || count === 0 || download.isPending}
           onClick={() => data && download.mutate({ ...period, fileName: data.fileName })}><Download size={16} aria-hidden="true" /> {download.isPending ? 'Gerando arquivo...' : 'Baixar pasta com XMLs'}</button>

@@ -229,10 +229,37 @@ describe('rotas HTTP de resumo e download', () => {
   it('recusa mês vazio, futuro e período inválido com o código esperado', async () => {
     const empty = await app.inject({ method: 'GET', url: '/fiscal/nfse/xml-export?year=2026&month=3', headers: allowed });
     expect(empty.statusCode).toBe(422);
-    expect(empty.json()).toMatchObject({ code: 'XML_PERIOD_EMPTY', message: 'Não há notas de produção autorizadas em 03/2026.' });
+    expect(empty.json()).toMatchObject({ code: 'XML_PERIOD_EMPTY', message: 'Não há XMLs autorizados no período 03/2026.' });
     const future = await app.inject({ method: 'GET', url: '/fiscal/nfse/xml-export?year=2100&month=1', headers: allowed });
     expect(future.statusCode).toBe(422);
     expect(future.json()).toMatchObject({ code: 'XML_PERIOD_FUTURE' });
     expect((await app.inject({ method: 'GET', url: '/fiscal/nfse/xml-export/summary?year=2026&month=13', headers: allowed })).statusCode).toBe(400);
+  });
+});
+
+describe('preparação do mês e pacote do Nero (Spec Nero XMLs D3)', () => {
+  it('preparePeriod devolve empresa, limites e quantidade e recusa só o mês futuro', async () => {
+    const { world, sale } = await productionWorld(env.db);
+    await seedDocument(env.db, world, sale, { number: 1, authorizedAt: new Date('2026-11-10T12:00:00Z') });
+    const ready = await service.preparePeriod(env.db, world.company, { year: 2026, month: 11 }, NOW);
+    expect(ready).toMatchObject({ company: { id: world.company }, documentCount: 1, bounds: { currentPeriod: '2026-12', future: false } });
+    expect((await service.preparePeriod(env.db, world.company, { year: 2026, month: 10 }, NOW)).documentCount).toBe(0);
+    expect((await service.preparePeriod(env.db, world.company, { year: 2026, month: 12 }, NOW)).documentCount).toBe(0);
+    await expect(service.preparePeriod(env.db, world.company, { year: 2027, month: 1 }, NOW)).rejects.toMatchObject({ response: { code: 'XML_PERIOD_FUTURE' } });
+  });
+
+  it('buildPackage entrega o zip do mês e recusa vazio, futuro e acima do limite', async () => {
+    const { world, sale } = await productionWorld(env.db);
+    await seedDocument(env.db, world, sale, { number: 1, authorizedAt: new Date('2026-11-10T12:00:00Z') });
+    await seedDocument(env.db, world, sale, { number: 2, authorizedAt: new Date('2026-11-11T12:00:00Z'), xml: `<NFSe>${'z'.repeat(5000)}</NFSe>` });
+    const MB10 = 10 * 1024 * 1024;
+    const pkg = await service.buildPackage(world.company, { year: 2026, month: 11 }, MB10, NOW);
+    expect(pkg.fileName).toBe(`XMLs-${world.issuerTaxId}-2026-11.zip`);
+    expect(pkg.documentCount).toBe(2);
+    expect(Object.keys(unzipSync(new Uint8Array(pkg.content)))).toHaveLength(2);
+    await expect(service.buildPackage(world.company, { year: 2026, month: 10 }, MB10, NOW))
+      .rejects.toMatchObject({ response: { code: 'XML_PERIOD_EMPTY', message: 'Não há XMLs autorizados no período 10/2026.' } });
+    await expect(service.buildPackage(world.company, { year: 2027, month: 1 }, MB10, NOW)).rejects.toMatchObject({ response: { code: 'XML_PERIOD_FUTURE' } });
+    await expect(service.buildPackage(world.company, { year: 2026, month: 11 }, 50, NOW)).rejects.toBeInstanceOf(XmlPackageTooLargeError);
   });
 });

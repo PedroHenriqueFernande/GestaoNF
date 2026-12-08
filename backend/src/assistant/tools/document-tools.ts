@@ -4,6 +4,7 @@ import type { ReportsReadService } from '../../reports/reports-read.service.js';
 import type { ReportInput } from '../../reports/reports.schemas.js';
 import type { NeroDocumentDelivery, UploadedDocument } from '../documents/document-delivery.js';
 import { WahaStagingError } from '../documents/waha-pdf-staging.service.js';
+import type { OutboundMimeType } from '../../whatsapp/whatsapp-outbound.service.js';
 import type { ExecutionContext } from '../execution-context.js';
 import { brDate } from '../nero-format.js';
 import { parseToolArgs, resolvePeriod } from './read-support.js';
@@ -13,15 +14,20 @@ import type { ReadTool } from './types.js';
 const ENTRY = 'tool:enviar_relatorio_pdf';
 const logger = new Logger('NeroDocuments');
 
-/** Envia um PDF pelo canal da conversa. Recusa por tamanho, capacidade ou falha vira motivo fixo, sem dados do arquivo; os logs são os de sempre. */
-export async function deliverPdf(delivery: NeroDocumentDelivery, ctx: ExecutionContext, file: { bytes: Buffer; fileName: string }): Promise<{ uploaded: UploadedDocument } | { refusal: string }> {
+/** Recusa da entrega: texto fixo para o modelo e código para quem precisa adaptar o texto (ex.: XMLs). */
+export type DeliveryRefusal = { refusal: string; code: 'TOO_LARGE' | 'CAPACITY' | 'FAILED' };
+
+/** Envia um arquivo (PDF ou ZIP) pelo canal da conversa. Recusa por tamanho, capacidade ou falha vira motivo fixo, sem dados do arquivo. */
+export async function deliverDocument(delivery: NeroDocumentDelivery, ctx: ExecutionContext, file: { bytes: Buffer; fileName: string; mimeType: OutboundMimeType }): Promise<{ uploaded: UploadedDocument } | DeliveryRefusal> {
   try {
     return { uploaded: await delivery.upload(ctx, file) };
   } catch (error) {
-    // PDF preparado recusado por tamanho ou capacidade: o motivo é fixo e sem dados do arquivo.
+    // Arquivo preparado recusado por tamanho ou capacidade: o motivo é fixo e sem dados do arquivo.
     if (error instanceof WahaStagingError && (error.code === 'TOO_LARGE' || error.code === 'CAPACITY')) {
       logger.warn({ event: 'nero_document_staging_refused', companyId: ctx.companyId, runId: ctx.runId, code: error.code });
-      return { refusal: error.code === 'TOO_LARGE' ? 'O arquivo é grande demais para enviar pelo WhatsApp' : 'O envio de arquivos está ocupado agora. Tente novamente em instantes' };
+      return error.code === 'TOO_LARGE'
+        ? { refusal: 'O arquivo é grande demais para enviar pelo WhatsApp', code: 'TOO_LARGE' }
+        : { refusal: 'O envio de arquivos está ocupado agora. Tente novamente em instantes', code: 'CAPACITY' };
     }
     logger.warn({
       event: 'nero_document_upload_failed', companyId: ctx.companyId, runId: ctx.runId,
@@ -30,7 +36,7 @@ export async function deliverPdf(delivery: NeroDocumentDelivery, ctx: ExecutionC
       httpStatus: error instanceof Error && 'httpStatus' in error && typeof error.httpStatus === 'number' ? error.httpStatus : undefined,
       providerCode: error instanceof Error && 'providerCode' in error && typeof error.providerCode === 'number' ? error.providerCode : undefined,
     });
-    return { refusal: 'Não consegui gerar o arquivo agora' };
+    return { refusal: 'Não consegui gerar o arquivo agora', code: 'FAILED' };
   }
 }
 
@@ -62,7 +68,7 @@ export function createReportPdfTool(reports: ReportsReadService, pdfs: ReportsPd
       const maxRows = reportsPdfMaxRows();
       if (rows > maxRows) return refused(`O PDF aceita até ${maxRows} linhas. Reduza o período ou refine a busca.`);
       const pdf = await pdfs.create(ctx.actor, definition.type, input, ENTRY);
-      const sent = await deliverPdf(delivery, ctx, { bytes: pdf.buffer, fileName: pdf.filename });
+      const sent = await deliverDocument(delivery, ctx, { bytes: pdf.buffer, fileName: pdf.filename, mimeType: 'application/pdf' });
       if ('refusal' in sent) return refused(sent.refusal);
       return {
         output: { ok: true, relatorio: definition.label, periodo: period, linhas: rows, envio: 'o arquivo segue junto com a sua resposta' },

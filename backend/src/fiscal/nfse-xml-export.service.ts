@@ -22,7 +22,7 @@ export const zipFileName = (taxId: string | null, p: XmlPeriod) => `XMLs-${taxId
 export const xmlEntryName = (p: XmlPeriod, number: string, accessKey: string) => `${periodKey(p)}/NFSe-${number.replace(/[^0-9A-Za-z-]/g, '')}-${accessKey}.xml`;
 
 export const periodFutureError = () => new UnprocessableEntityException({ code: 'XML_PERIOD_FUTURE', message: 'Escolha um mês que já começou.' });
-export const periodEmptyError = (p: XmlPeriod) => new UnprocessableEntityException({ code: 'XML_PERIOD_EMPTY', message: `Não há notas de produção autorizadas em ${periodLabel(p)}.` });
+export const periodEmptyError = (p: XmlPeriod) => new UnprocessableEntityException({ code: 'XML_PERIOD_EMPTY', message: `Não há XMLs autorizados no período ${periodLabel(p)}.` });
 
 export class XmlPackageTooLargeError extends Error { constructor() { super('XML_PACKAGE_TOO_LARGE'); } }
 const BATCH = 200;
@@ -131,13 +131,28 @@ export class NfseXmlExportService {
     return { content: Buffer.concat(chunks), fileName: zipFileName(company.taxId, p), documentCount };
   }
 
-  /** Download (RN5, RN4): valida antes de começar a responder; depois escreve o zip direto no stream. */
-  async openDownload(companyId: string, p: XmlPeriod, now = new Date()): Promise<{ fileName: string; stream: Readable }> {
-    const db = this.database.db;
+  /** Empresa, limites e quantidade de notas do mês; recusa só o mês futuro. Quem chama decide quando recusar o mês vazio (Spec Nero XMLs D3). */
+  async preparePeriod(db: XmlDb, companyId: string, p: XmlPeriod, now = new Date()) {
     const company = await this.loadCompany(db, companyId);
     const bounds = await this.resolvePeriod(db, company.timezone, p, now);
     if (bounds.future) throw periodFutureError();
-    if (!(await this.countDocuments(db, companyId, bounds))) throw periodEmptyError(p);
+    const documentCount = await this.countDocuments(db, companyId, bounds);
+    return { company, bounds, documentCount };
+  }
+
+  /** Pacote do mês para envio como arquivo pelo Nero: recusa mês futuro e vazio e para ao passar de `limit` (Spec Nero XMLs RN9). */
+  async buildPackage(companyId: string, p: XmlPeriod, limit: number, now = new Date()) {
+    const db = this.database.db;
+    const { company, bounds, documentCount } = await this.preparePeriod(db, companyId, p, now);
+    if (!documentCount) throw periodEmptyError(p);
+    return this.buildZipBuffer(db, company, p, bounds, limit);
+  }
+
+  /** Download (RN5, RN4): valida antes de começar a responder; depois escreve o zip direto no stream. */
+  async openDownload(companyId: string, p: XmlPeriod, now = new Date()): Promise<{ fileName: string; stream: Readable }> {
+    const db = this.database.db;
+    const { company, bounds, documentCount } = await this.preparePeriod(db, companyId, p, now);
+    if (!documentCount) throw periodEmptyError(p);
     const stream = new PassThrough();
     // Sem controle de backpressure: o volume mensal do Simples é de poucos MB. Uma falha no meio interrompe o download,
     // e o cliente que desiste (stream destruído) interrompe a leitura das notas.

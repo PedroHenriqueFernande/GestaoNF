@@ -13,6 +13,8 @@ import { SPECIAL_TAX_REGIME, simplesTaxationRegimeFor } from '../fiscal/simples-
 /** O GestãoNF só atende pessoa jurídica: toda empresa é gravada como PJ, com CNPJ. */
 const COMPANY_KIND = 'PJ';
 
+type CompanyTx = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
+
 /** Regimes que o usuário não escolhe: sempre gravados conforme o enquadramento no Simples. */
 function fixedTaxRegimes(simplesNationalOption: string | null | undefined) {
   return { simplesTaxationRegime: simplesTaxationRegimeFor(simplesNationalOption), specialTaxRegime: SPECIAL_TAX_REGIME };
@@ -58,24 +60,31 @@ export class CompaniesService {
     this.validateTaxId(input.taxId === undefined ? current.taxId : input.taxId);
     const nextSimplesOption = input.simplesNationalOption === undefined ? current.simplesNationalOption : input.simplesNationalOption;
     this.validateTaxRegime(nextSimplesOption, input.simplesIbsCbsRegime === undefined ? current.simplesIbsCbsRegime : input.simplesIbsCbsRegime);
-    const { updated, membership } = await this.database.db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT id FROM companies WHERE id = ${companyId} FOR UPDATE`);
-      const membership = await requireMembershipPermission(tx, userId, companyId, 'company.edit', 'PATCH /companies/current');
-      const [locked] = await tx.select({ taxId: companies.taxId, countryCode: companies.countryCode }).from(companies)
-        .where(eq(companies.id, companyId)).limit(1);
-      const nextTaxId = input.taxId === undefined ? locked?.taxId : input.taxId;
-      const nextCountryCode = input.countryCode ?? locked?.countryCode;
-      if (locked && (nextTaxId !== locked.taxId || nextCountryCode !== locked.countryCode)) {
-        const [certificate] = await tx.select({ id: companyFiscalCertificates.id }).from(companyFiscalCertificates)
-          .where(and(eq(companyFiscalCertificates.companyId, companyId), eq(companyFiscalCertificates.status, 'ACTIVE'))).limit(1);
-        if (certificate) throw new ConflictException('Desative o certificado antes de alterar o CNPJ ou o país da empresa.');
-      }
-      const [updated] = await tx.update(companies).set({ ...input, ...fixedTaxRegimes(nextSimplesOption), kind: COMPANY_KIND, caepfCode: null, updatedAt: new Date() })
-        .where(and(eq(companies.id, companyId), eq(companies.status, 'ACTIVE'))).returning();
-      return { updated, membership };
-    });
-    if (!updated) throw new NotFoundException('Empresa não encontrada');
-    return { ...updated, ...presentMembership(membership) };
+    const { after, membership } = await this.database.db.transaction((tx) => this.updateInTx(tx, companyId, userId, input, 'PATCH /companies/current'));
+    return { ...after, ...presentMembership(membership) };
+  }
+
+  /**
+   * Lock da empresa, permissão company.edit e gravação na transação recebida (site e Nero, Spec Nero XMLs D6).
+   * `before` é a linha lida sob o lock; os regimes fixos seguem o enquadramento resultante.
+   */
+  async updateInTx(tx: CompanyTx, companyId: string, userId: string, input: z.output<typeof updateCompanySchema>, entry: string) {
+    await tx.execute(sql`SELECT id FROM companies WHERE id = ${companyId} FOR UPDATE`);
+    const membership = await requireMembershipPermission(tx, userId, companyId, 'company.edit', entry);
+    const [before] = await tx.select().from(companies).where(eq(companies.id, companyId)).limit(1);
+    if (!before) throw new NotFoundException('Empresa não encontrada');
+    const nextTaxId = input.taxId === undefined ? before.taxId : input.taxId;
+    const nextCountryCode = input.countryCode ?? before.countryCode;
+    if (nextTaxId !== before.taxId || nextCountryCode !== before.countryCode) {
+      const [certificate] = await tx.select({ id: companyFiscalCertificates.id }).from(companyFiscalCertificates)
+        .where(and(eq(companyFiscalCertificates.companyId, companyId), eq(companyFiscalCertificates.status, 'ACTIVE'))).limit(1);
+      if (certificate) throw new ConflictException('Desative o certificado antes de alterar o CNPJ ou o país da empresa.');
+    }
+    const nextSimplesOption = input.simplesNationalOption === undefined ? before.simplesNationalOption : input.simplesNationalOption;
+    const [after] = await tx.update(companies).set({ ...input, ...fixedTaxRegimes(nextSimplesOption), kind: COMPANY_KIND, caepfCode: null, updatedAt: new Date() })
+      .where(and(eq(companies.id, companyId), eq(companies.status, 'ACTIVE'))).returning();
+    if (!after) throw new NotFoundException('Empresa não encontrada');
+    return { before, after, membership };
   }
 
   private validateTaxId(taxId: string | null | undefined) {

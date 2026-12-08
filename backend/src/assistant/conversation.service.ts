@@ -149,6 +149,20 @@ export class ConversationService {
     return rows.reverse().map((row) => ({ ...row, role: row.role as ConversationRole }));
   }
 
+  /**
+   * Textos digitados pelo usuário nesta conversa (Spec Nero XMLs RN17, D7): só a fala cuja entrada do WhatsApp é do tipo
+   * texto, com origem ainda válida. A legenda também é gravada como TEXT, mas na entrada da mídia, e fica de fora, assim
+   * como áudio transcrito, voto e botão, falas do Nero, saídas de ferramentas e falas sem entrada.
+   */
+  async typedUserTexts(conversationId: string, executor: DbExecutor = this.database.db): Promise<string[]> {
+    const rows = await executor.select({ content: neroMessages.content }).from(neroMessages)
+      .innerJoin(whatsappInboxEvents, eq(whatsappInboxEvents.id, neroMessages.inboxEventId))
+      .where(and(eq(neroMessages.conversationId, conversationId), eq(neroMessages.role, 'USER'), eq(neroMessages.source, 'TEXT'),
+        eq(whatsappInboxEvents.messageType, 'text'), currentOrigin()))
+      .orderBy(neroMessages.seq);
+    return rows.map((row) => row.content);
+  }
+
   /** Retenção: apaga o conteúdo das conversas mais antigo que o prazo. */
   async purgeOlderThan(days = 30) {
     const limit = new Date(Date.now() - days * 86_400_000);

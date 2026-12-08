@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
 const nullableText = (max: number) => z.string().trim().min(1).max(max).nullable();
+/** E-mail da contabilidade: recebe os XMLs das notas. Fonte única da validação para o site e o Nero (Spec Nero XMLs RN16). */
+export const accountingEmailSchema = z.email().max(254);
+
 const fields = {
   legalName: nullableText(200),
   // Nome fantasia: obrigatório e usado como nome exibido da empresa.
@@ -10,7 +13,7 @@ const fields = {
     .pipe(z.string().regex(/^[A-Z0-9]{12}\d{2}$/, 'Informe um CNPJ válido.')).nullable(),
   email: z.email().max(254).nullable(),
   // E-mail da contabilidade: recebe os XMLs das notas (envio manual e automático do dia 1º).
-  accountingEmail: z.email().max(254).nullable(),
+  accountingEmail: accountingEmailSchema.nullable(),
   phone: nullableText(32),
   street: nullableText(200),
   number: nullableText(30),

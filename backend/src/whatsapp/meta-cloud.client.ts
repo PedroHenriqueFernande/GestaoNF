@@ -1,4 +1,5 @@
 import { BadGatewayException, BadRequestException, Injectable } from '@nestjs/common';
+import type { OutboundMimeType } from './whatsapp-outbound.service.js';
 
 export type OutboundButton = { id: string; title: string };
 
@@ -43,7 +44,7 @@ export class MetaCloudClient {
   }
 
   /** O upload retorna um media_id reutilizável por 30 dias na Meta. */
-  async uploadMedia(phoneNumberId: string, file: { bytes: Buffer; mimeType: 'application/pdf'; fileName: string }) {
+  async uploadMedia(phoneNumberId: string, file: { bytes: Buffer; mimeType: OutboundMimeType; fileName: string }) {
     if (file.bytes.length > DOCUMENT_MAX_BYTES) throw new BadRequestException('Documento acima de 100 MB');
     const { token, version } = credentials();
     const form = new FormData();

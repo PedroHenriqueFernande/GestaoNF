@@ -9,7 +9,7 @@ import type { ProposalsService } from '../../crm/proposals.service.js';
 import { proposalListSchema } from '../../crm/proposal.schemas.js';
 import type { NeroDocumentDelivery } from '../documents/document-delivery.js';
 import { brDate, money } from '../nero-format.js';
-import { deliverPdf } from './document-tools.js';
+import { deliverDocument } from './document-tools.js';
 import { localParts } from './local-time.js';
 import { optionalSearch, parseToolArgs, truncate } from './read-support.js';
 import type { ReadTool } from './types.js';
@@ -106,7 +106,7 @@ export function createProposalPdfTool(proposals: ProposalsService, documents: Pr
       const crm = { companyId: ctx.companyId, userId: ctx.userId };
       const p = await proposals.get(crm, args.proposta_id);
       const pdf = await documents.pdf(crm, p.id);
-      const sent = await deliverPdf(delivery, ctx, { bytes: pdf.bytes, fileName: pdf.filename });
+      const sent = await deliverDocument(delivery, ctx, { bytes: pdf.bytes, fileName: pdf.filename, mimeType: 'application/pdf' });
       if ('refusal' in sent) {
         return { output: { ok: false, proposta: p.proposalCode, motivo: sent.refusal }, memory: `PDF da proposta ${p.proposalCode} não enviado: ${sent.refusal}.` };
       }

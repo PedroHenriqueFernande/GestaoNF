@@ -55,11 +55,35 @@
 @media(max-width:600px){.fiscal-page{padding:22px 15px 60px}.fiscal-tabs a{flex:1;text-align:center;padding:10px 6px;font-size:12px}.fiscal-card{padding:17px}.fiscal-form,.fiscal-form--tax,.fiscal-form__rates{grid-template-columns:1fr}.fiscal-form__rates{grid-column:1}.fiscal-form__actions{grid-column:1}.fiscal-row{display:grid}}
 
 /* Envio de XML ao contador */
-.xml-delivery__title{margin:0 0 16px;font-size:22px}
-.xml-delivery__head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:13px}
-.xml-delivery__period{display:grid;grid-template-columns:repeat(2,minmax(0,200px));gap:12px;margin-bottom:14px}
-.xml-delivery__summary{min-height:44px;font-size:13px}.xml-delivery__summary p{margin:0 0 8px}
-.xml-delivery__actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:8px}
+.xml-page{max-width:980px}
+.xml-page__header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:18px 32px;margin-bottom:22px}
+.xml-page__title{margin:0;font-family:var(--display-font);font-size:24px;letter-spacing:-.02em}
+.xml-page__lead{max-width:470px;margin:6px 0 0;color:#637c8b;font-size:13px;line-height:1.5}
+.xml-page__company{flex:0 1 380px;margin:0}
+.xml-delivery{padding:0;overflow:hidden}
+.xml-delivery__head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:22px 26px 20px;border-bottom:1px solid #e3ecf1}
+.xml-delivery__head p{margin:6px 0 0;color:#637c8b;font-size:12.5px}
+.xml-delivery__head .button{flex:none;display:inline-flex;align-items:center;gap:7px}
+.xml-delivery__body{display:grid;grid-template-columns:minmax(220px,270px) minmax(0,1fr);gap:24px;padding:24px 26px}
+.xml-delivery__period{display:grid;align-content:start;gap:12px;min-width:0;margin:0;padding:0;border:0}
+.xml-delivery__period legend{margin-bottom:12px;padding:0;color:#294453;font-size:13px;font-weight:650}
+.xml-delivery__period .field select{width:100%}
+.xml-delivery__summary{display:grid;grid-template-rows:1fr 1fr;margin:0;border:1px solid #dfe8ed;border-radius:8px}
+.xml-delivery__row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:center;column-gap:16px;row-gap:5px;padding:16px 20px}
+.xml-delivery__row+.xml-delivery__row{border-top:1px solid #e8eff3}
+.xml-delivery__row dt{grid-column:1;color:#637c8b;font-size:12px;font-weight:600}
+.xml-delivery__value{grid-column:1;margin:0;color:#173242;font-size:14px;font-weight:600;line-height:1.4}
+.xml-delivery__value strong{font-variant-numeric:tabular-nums}
+.xml-delivery__value--muted{color:#7a909c;font-weight:500}
+.xml-delivery__value--warning{color:#9a5b0f}
+.xml-delivery__email{overflow-wrap:anywhere}
+.xml-delivery__row-action{grid-column:2;grid-row:1/3;align-self:center;margin:0;color:#637c8b;font-size:12px;text-align:right}
+.xml-delivery__row-action .button{min-height:34px;text-decoration:none}
+.xml-delivery__alert{margin:0 26px 18px}
+.xml-delivery__actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:18px 26px;border-top:1px solid #e3ecf1;background:#fafcfd}
+.xml-delivery__actions .button{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:44px}
+@media(max-width:900px){.xml-delivery__body{grid-template-columns:1fr}.xml-delivery__period{grid-template-columns:1fr 1fr;column-gap:12px}.xml-delivery__period legend{grid-column:1/-1}}
+@media(max-width:600px){.xml-page__company{flex-basis:100%}.xml-delivery__head,.xml-delivery__body,.xml-delivery__actions{padding-left:17px;padding-right:17px}.xml-delivery__alert{margin-inline:17px}.xml-delivery__actions{grid-template-columns:1fr}.xml-delivery__row{padding:14px 16px}.xml-delivery__row-action{grid-column:1;grid-row:auto;text-align:left}}
 /* Modais da tela: mesmo visual do modal "Cadastro da empresa" (company-modal): cabeçalho, sobrescrito, título, superfície e sombra. */
 .xml-dialog{background:var(--surface);box-shadow:0 22px 65px #0b243640}
 .xml-dialog .drawer__header{align-items:center;padding:21px 26px 18px}

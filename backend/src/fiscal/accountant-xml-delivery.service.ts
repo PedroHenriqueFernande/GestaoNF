@@ -4,13 +4,13 @@ import { accountantXmlDeliveries, emailMessages, nfseDocumentEvents, nfseDps } f
 import { and, desc, eq, lt, sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseService } from '../database/database.module.js';
-import { EMAIL_ATTACHMENT_MAX_BYTES, emailErrorCode, EmailsService } from '../emails/emails.service.js';
+import { EMAIL_ATTACHMENT_MAX_BYTES, emailErrorCode, EmailsService, type EmailTransaction } from '../emails/emails.service.js';
 import { companyAvailable } from '../accounts/account-policy.js';
 import { statusIn } from './company-fiscal-lock.js';
 import { DPS_IN_PROGRESS, EVENT_IN_PROGRESS } from './sale-fiscal-state.js';
 import { ResendProviderService } from '../emails/resend-provider.service.js';
 import { isUniqueViolation, violatedConstraint } from '../common/validate.js';
-import { maskEmail, NfseXmlExportService, periodEmptyError, periodFutureError, periodKey, periodLabel, XmlPackageTooLargeError, type XmlCompany, type XmlDb, type XmlPeriod } from './nfse-xml-export.service.js';
+import { maskEmail, NfseXmlExportService, periodEmptyError, periodKey, periodLabel, XmlPackageTooLargeError, type XmlCompany, type XmlDb, type XmlPeriod } from './nfse-xml-export.service.js';
 
 type DeliveryRow = typeof accountantXmlDeliveries.$inferSelect;
 export type XmlDeliveryStatus = 'QUEUED' | 'SENT' | 'FAILED' | 'EMPTY';
@@ -51,6 +51,9 @@ const AUTOMATIC_FAILURES: Record<string, string> = { EMAIL_RECIPIENT_NOT_ALLOWED
 const keyReused = () => new ConflictException({ code: 'XML_DELIVERY_KEY_REUSED', message: 'Esta solicitação já foi usada para outro envio.' });
 const emailMissing = () => new UnprocessableEntityException({ code: 'ACCOUNTING_EMAIL_MISSING', message: 'Cadastre o e-mail da contabilidade no cadastro da empresa.' });
 const tooLarge = () => new UnprocessableEntityException({ code: 'XML_PACKAGE_TOO_LARGE', message: 'O arquivo passou de 10 MB e não pode ir por e-mail. Use Baixar pasta com XMLs.' });
+const manualRequestHash = (p: XmlPeriod) => createHash('sha256').update(JSON.stringify({ year: p.year, month: p.month })).digest('hex');
+/** Envio manual com o destinatário completo (o Nero confere com ele) e se foi criado agora ou já existia pela chave. */
+export type ManualDelivery = { view: XmlDeliveryView; recipient: string; created: boolean };
 
 @Injectable()
 export class AccountantXmlDeliveryService {
@@ -60,44 +63,52 @@ export class AccountantXmlDeliveryService {
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(NfseXmlExportService) private readonly exports: NfseXmlExportService,
     @Inject(EmailsService) private readonly emails: EmailsService, @Inject(ResendProviderService) private readonly provider: ResendProviderService) {}
 
-  private async byKey(db: XmlDb, companyId: string, key: string, requestHash: string) {
+  private async byKey(db: XmlDb, companyId: string, key: string, requestHash: string): Promise<ManualDelivery | null> {
     const [row] = await db.select({ d: accountantXmlDeliveries, sendStatus: emailMessages.sendStatus, deliveryStatus: emailMessages.deliveryStatus }).from(accountantXmlDeliveries)
       .leftJoin(emailMessages, eq(emailMessages.id, accountantXmlDeliveries.emailMessageId))
       .where(and(eq(accountantXmlDeliveries.companyId, companyId), eq(accountantXmlDeliveries.requestKey, key))).limit(1);
     if (!row) return null;
     if (row.d.requestHash !== requestHash) throw keyReused();
-    return present(row.d, row);
+    return { view: present(row.d, row), recipient: row.d.recipient, created: false };
   }
 
-  /** RN9 e seção 9.1 da Spec. */
+  /** RN9 e seção 9.1 da Spec: envio manual do site. O corpo transacional é sendManualInTx. */
   async sendManual(companyId: string, userId: string, key: string, p: XmlPeriod): Promise<XmlDeliveryView> {
-    const requestHash = createHash('sha256').update(JSON.stringify({ year: p.year, month: p.month })).digest('hex');
+    const requestHash = manualRequestHash(p);
     const existing = await this.byKey(this.database.db, companyId, key, requestHash);
-    if (existing) return existing;
+    if (existing) return existing.view;
     try {
-      return await this.database.db.transaction(async tx => {
-        const company = await this.exports.loadCompany(tx, companyId);
-        const bounds = await this.exports.resolvePeriod(tx, company.timezone, p);
-        if (bounds.future) throw periodFutureError();
-        if (!company.accountingEmail) throw emailMissing();
-        if (!(await this.exports.countDocuments(tx, companyId, bounds))) throw periodEmptyError(p);
-        const pkg = await this.exports.buildZipBuffer(tx, company, p, bounds, this.attachmentLimit).catch((error: unknown) => { throw error instanceof XmlPackageTooLargeError ? tooLarge() : error; });
-        const id = randomUUID();
-        const email = await this.emails.enqueueInTx(tx, { companyId, userId }, accountantEmail(company, p, pkg.documentCount, pkg.fileName), `accountant-xml/${id}`, 'ACCOUNTANT_XML', undefined,
-          { filename: pkg.fileName, contentType: 'application/zip', content: pkg.content });
-        const [row] = await tx.insert(accountantXmlDeliveries).values({ id, companyId, period: `${periodKey(p)}-01`, trigger: 'MANUAL', requestedByUserId: userId, requestKey: key, requestHash,
-          recipient: company.accountingEmail, documentCount: pkg.documentCount, zipSizeBytes: pkg.content.length, status: 'QUEUED', emailMessageId: email.id }).returning();
-        this.logger.log({ event: 'accountant_xml_manual', deliveryId: id, companyId, period: periodKey(p), documentCount: pkg.documentCount });
-        return present(row, { sendStatus: email.sendStatus, deliveryStatus: email.deliveryStatus });
-      });
+      const result = await this.database.db.transaction(tx => this.sendManualInTx(tx, companyId, userId, key, p));
+      if (result.created) this.logger.log({ event: 'accountant_xml_manual', deliveryId: result.view.id, companyId, period: periodKey(p), documentCount: result.view.documentCount });
+      return result.view;
     } catch (error) {
       // Clique duplo simultâneo: a outra transação gravou a mesma chave primeiro.
       if (isUniqueViolation(error) && violatedConstraint(error) === 'accountant_xml_deliveries_request_key_uq') {
         const winner = await this.byKey(this.database.db, companyId, key, requestHash);
-        if (winner) return winner;
+        if (winner) return winner.view;
       }
       throw error;
     }
+  }
+
+  /**
+   * Corpo do envio manual na transação recebida (site e Nero, Spec Nero XMLs D4). A mesma chave devolve o envio já gravado.
+   * Não registra log: o ensaio do Nero desfaz a transação, e cada chamador registra depois do commit.
+   */
+  async sendManualInTx(tx: EmailTransaction, companyId: string, userId: string, key: string, p: XmlPeriod): Promise<ManualDelivery> {
+    const requestHash = manualRequestHash(p);
+    const existing = await this.byKey(tx, companyId, key, requestHash);
+    if (existing) return existing;
+    const { company, bounds, documentCount } = await this.exports.preparePeriod(tx, companyId, p);
+    if (!company.accountingEmail) throw emailMissing();
+    if (!documentCount) throw periodEmptyError(p);
+    const pkg = await this.exports.buildZipBuffer(tx, company, p, bounds, this.attachmentLimit).catch((error: unknown) => { throw error instanceof XmlPackageTooLargeError ? tooLarge() : error; });
+    const id = randomUUID();
+    const email = await this.emails.enqueueInTx(tx, { companyId, userId }, accountantEmail(company, p, pkg.documentCount, pkg.fileName), `accountant-xml/${id}`, 'ACCOUNTANT_XML', undefined,
+      { filename: pkg.fileName, contentType: 'application/zip', content: pkg.content });
+    const [row] = await tx.insert(accountantXmlDeliveries).values({ id, companyId, period: `${periodKey(p)}-01`, trigger: 'MANUAL', requestedByUserId: userId, requestKey: key, requestHash,
+      recipient: company.accountingEmail, documentCount: pkg.documentCount, zipSizeBytes: pkg.content.length, status: 'QUEUED', emailMessageId: email.id }).returning();
+    return { view: present(row, { sendStatus: email.sendStatus, deliveryStatus: email.deliveryStatus }), recipient: company.accountingEmail, created: true };
   }
 
   /** RN14: 12 envios mais recentes da empresa. */

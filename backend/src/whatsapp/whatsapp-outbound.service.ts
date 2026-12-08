@@ -7,11 +7,20 @@ import type { OutboundButton } from './meta-cloud.client.js';
 import { associateWahaStaging } from './waha-pdf-staging.js';
 
 type Executor = Pick<DatabaseService['db'], 'insert' | 'select' | 'update'>;
-/** Meta: `media_id` já enviado. WAHA: PDF preparado no banco (`stagingId`), criptografado e de vida curta. */
-export type OutboundDocument = { mediaId: string; fileName: string } | { kind: 'WAHA_STAGED'; stagingId: string; fileName: string };
+/** Tipos de documento que o Nero envia (Spec Nero XMLs D11), com a extensão exigida no nome do arquivo. */
+export const OUTBOUND_DOCUMENT_TYPES = { 'application/pdf': '.pdf', 'application/zip': '.zip' } as const;
+export type OutboundMimeType = keyof typeof OUTBOUND_DOCUMENT_TYPES;
+const isOutboundMimeType = (value: string): value is OutboundMimeType => Object.keys(OUTBOUND_DOCUMENT_TYPES).includes(value);
+/** Meta: `media_id` já enviado. WAHA: arquivo preparado no banco (`stagingId`), criptografado e de vida curta; sem `mimeType` é PDF. */
+export type OutboundDocument = { mediaId: string; fileName: string } | { kind: 'WAHA_STAGED'; stagingId: string; fileName: string; mimeType?: OutboundMimeType };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isStagedDocument = (document: OutboundDocument | null | undefined): document is Extract<OutboundDocument, { kind: 'WAHA_STAGED' }> =>
   Boolean(document && 'kind' in document && document.kind === 'WAHA_STAGED');
+/** Tipo de um documento WAHA: ausente vale PDF (saídas gravadas antes do campo); fora da lista, null. */
+export function documentMimeType(document: Extract<OutboundDocument, { kind: 'WAHA_STAGED' }>): OutboundMimeType | null {
+  const type: string = document.mimeType ?? 'application/pdf';
+  return isOutboundMimeType(type) ? type : null;
+}
 export type OutboundInput = {
   connectionId: string;
   recipientId: string;
@@ -103,6 +112,11 @@ export class WhatsAppOutboundService {
     const { document } = input;
     const reference = isStagedDocument(document) ? UUID.test(document.stagingId) : 'mediaId' in document && Boolean(document.mediaId);
     if (!document.fileName || !reference) throw new BadRequestException('Documento inválido');
+    if (isStagedDocument(document)) {
+      // Tipo fora da lista ou nome com outra extensão: nunca vira envio (um ZIP rotulado como PDF quebraria o arquivo).
+      const type = documentMimeType(document);
+      if (!type || !document.fileName.toLowerCase().endsWith(OUTBOUND_DOCUMENT_TYPES[type])) throw new BadRequestException('Documento inválido');
+    }
     return this.enqueue({ ...input, messageType: 'DOCUMENT' }, transaction);
   }
 

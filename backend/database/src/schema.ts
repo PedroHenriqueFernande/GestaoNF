@@ -1704,7 +1704,7 @@ export const whatsappOutboundMessages = pgTable(
     conversationId: uuid('conversation_id').references(() => neroConversations.id, { onDelete: 'restrict' }),
     interactive: jsonb('interactive').$type<{ buttons: { id: string; title: string }[] }>(),
     // Meta guarda `{ mediaId, fileName }`; WAHA guarda a referência do PDF preparado (bytes só em `whatsapp_waha_pdf_staging`).
-    document: jsonb('document').$type<{ mediaId: string; fileName: string } | { kind: 'WAHA_STAGED'; stagingId: string; fileName: string }>(),
+    document: jsonb('document').$type<{ mediaId: string; fileName: string } | { kind: 'WAHA_STAGED'; stagingId: string; fileName: string; mimeType?: 'application/pdf' | 'application/zip' }>(),
     recipientId: varchar('recipient_id', { length: 80 }).notNull(),
     // Endereço de resposta do transporte (WAHA) e geração da ativação em que a saída nasceu.
     chatId: varchar('chat_id', { length: 120 }),

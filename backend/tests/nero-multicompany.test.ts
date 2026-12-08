@@ -338,7 +338,7 @@ describe('prompt', () => {
     for (const input of [one, many, { ...one, canWrite: false }, { ...many, canWrite: false }, { ...many, confirmation: 'POLL' as const }]) {
       expect(buildInstructions(input).split('\n').filter((line) => /[–—]/.test(line))).toHaveLength(1);
     }
-    expect(NERO_PROMPT_VERSION).toBe('2026-12-08.3');
+    expect(NERO_PROMPT_VERSION).toBe('2026-12-08.4');
   });
 });
 
@@ -382,7 +382,7 @@ describe('orquestrador', () => {
       expect(tool.parameters.required).toContain('empresa');
       expect(tool.parameters.additionalProperties).toBe(false);
     }
-    for (const name of ['enviar_relatorio_pdf', 'propor_operacoes']) {
+    for (const name of ['enviar_relatorio_pdf', 'enviar_xmls_whatsapp', 'propor_operacoes']) {
       expect(toolOf(request, name).parameters.properties.empresa.enum).toEqual(LABELS());
       expect(toolOf(request, name).parameters.required).toContain('empresa');
     }
@@ -434,15 +434,16 @@ describe('orquestrador', () => {
         clients('Empresa X'),
         proposeIn('TODAS', ['criar_cliente', { name: 'Fulano' }]),
         ['enviar_relatorio_pdf', { empresa: 'TODAS', tipo: 'clientes', periodo: 'SEM_PERIODO', inicio: null, fim: null, busca: null }],
+        ['enviar_xmls_whatsapp', { empresa: 'TODAS', ano: 2026, mes: 11 }],
       ), say('ok')];
       const result = await kit.orchestrator.run(scope, input());
       const outputs = outputsAfter(start);
-      expect(outputs).toHaveLength(4);
+      expect(outputs).toHaveLength(5);
       for (const output of outputs) expect(JSON.stringify(output)).toContain('Empresa inválida. Use um dos nomes da lista.');
       expect(await actionsOf(runId)).toHaveLength(0);
       expect(result.outcome).toMatchObject({ kind: 'REPLY' });
       const logged = warn.mock.calls.filter(([entry]) => (entry as { event?: string })?.event === 'nero_company_label_invalid');
-      expect(logged).toHaveLength(4);
+      expect(logged).toHaveLength(5);
       expect(JSON.stringify(logged)).not.toContain('Empresa X');
     } finally { warn.mockRestore(); }
   });
@@ -707,7 +708,7 @@ describe('turno multiempresa (NiloService completo)', () => {
 
 describe('entrega e confirmação pelo escopo da conversa (cobertura que não depende de trocar_empresa)', () => {
   const stage = (ctx: Parameters<typeof kit.delivery.upload>[0]) =>
-    kit.delivery.upload(ctx, { bytes: Buffer.from('%PDF-1.4 teste'), fileName: 'proposta.pdf' }).then(() => 'OK', (error: { code?: string; message: string }) => error.code ?? error.message);
+    kit.delivery.upload(ctx, { bytes: Buffer.from('%PDF-1.4 teste'), fileName: 'proposta.pdf', mimeType: 'application/pdf' }).then(() => 'OK', (error: { code?: string; message: string }) => error.code ?? error.message);
 
   it('staging WAHA: empresa fora do escopo e conversa fechada são UNAVAILABLE; empresa do escopo prepara o PDF', async () => {
     await resetConversations();
@@ -1701,7 +1702,7 @@ describe('Etapa 4: mídia e documentos', () => {
       }).returning();
       const eligible = await sk.links.eligibleCompanies(sk.link.id, sk.ownerId);
       const scope = TurnScope.create(sk.db, eligible, { channel: 'WHATSAPP', confirmation: 'POLL', userId: sk.ownerId, linkId: sk.link.id, conversationId: legacy.id, runId: randomUUID() }, null);
-      const upload = async (company: Seeded) => sk.delivery.upload((await scope.context(scope.byCompanyId(company.companyId)!))!, { bytes: Buffer.from('%PDF-1.4 teste'), fileName: 'legado.pdf' })
+      const upload = async (company: Seeded) => sk.delivery.upload((await scope.context(scope.byCompanyId(company.companyId)!))!, { bytes: Buffer.from('%PDF-1.4 teste'), fileName: 'legado.pdf', mimeType: 'application/pdf' })
         .then(() => 'OK', (error: { code?: string; message: string }) => error.code ?? error.message);
       expect(await upload(SA)).toBe('OK');
       expect(await upload(SB)).toBe('UNAVAILABLE');

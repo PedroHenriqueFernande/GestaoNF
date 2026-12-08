@@ -173,7 +173,6 @@ export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' 
               <small>Próximo número: {row.nextNumber} · Início: {row.initialNumber} · Município {row.municipalityIbgeCode}</small>
             </button>
             {canManage && <div className="fiscal-row__actions">
-              {canChooseSeries && isAvailableSeries(row) && row.id !== selectedSeriesId && <button type="button" disabled={busy} onClick={() => void run(() => api.selectFiscalSeries(companyId, row.id, row.version), 'Série padrão da empresa atualizada.')}>Usar esta série na emissão</button>}
               <button type="button" className="fiscal-row__delete" disabled={busy} onClick={() => deleteSeries(row)}>Excluir</button>
             </div>}
           </article>)}</div>}

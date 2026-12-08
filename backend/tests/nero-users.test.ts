@@ -607,7 +607,7 @@ describe('prompt: usuários', () => {
 
   it('consultas e lista de NOT_ALLOWED_GUIDANCE incluem usuários, sem perder os temas da C2', () => {
     expect(line('use as ferramentas de consulta')).toContain('regras de tributação, usuários e convites desta empresa');
-    expect(line(`responda exatamente: "${NOT_ALLOWED_GUIDANCE}"`)).toContain('consultar dados da empresa, séries e numeração ou regras de tributação, consultar usuários e convites, cancelar ou reenviar convite e desativar usuário');
+    expect(line(`responda exatamente: "${NOT_ALLOWED_GUIDANCE}"`)).toContain('consultar dados da empresa, séries e numeração ou regras de tributação, enviar os XMLs das notas pelo WhatsApp ou ao contador, alterar o e-mail da contabilidade, consultar usuários e convites, cancelar ou reenviar convite e desativar usuário');
   });
 
   it('gravações: consultar antes, perguntar o alcance e nunca o titular', () => {

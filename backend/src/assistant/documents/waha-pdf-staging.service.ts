@@ -39,6 +39,8 @@ const limit = (name: string, ceiling: number) => {
   const value = Number(process.env[name]);
   return Number.isSafeInteger(value) && value > 0 ? Math.min(value, ceiling) : ceiling;
 };
+/** Teto de um arquivo preparado (PDF ou ZIP): o menor entre NERO_WAHA_PDF_MAX_BYTES e 25 MiB (Spec Nero XMLs RN9). */
+export const stagingMaxFileBytes = () => limit('NERO_WAHA_PDF_MAX_BYTES', MAX_FILE_BYTES);
 
 /** `NERO_WAHA_PDF_KEY`: exatamente 32 bytes em base64; `NERO_WAHA_PDF_KEY_ID` identifica a chave. Separadas de e-mail e integração. */
 function readKey(): { key: Buffer; keyId: string } {
@@ -55,7 +57,7 @@ const aad = (stagingId: string, version: number, context: Pick<StagingContext, '
   Buffer.from(['nero-waha-pdf', `v${version}`, stagingId, context.companyId, context.userId, context.linkId, context.conversationId, context.activationId].join('|'), 'utf8');
 
 /**
- * PDF de relatório preparado para o envio WAHA: bytes criptografados no PostgreSQL pelo tempo da saída (uma hora no
+ * Arquivo do Nero (PDF ou ZIP) preparado para o envio WAHA: bytes criptografados no PostgreSQL pelo tempo da saída (uma hora no
  * máximo), recuperáveis por qualquer worker, sem R2. Reserva capacidade por ambiente sob advisory lock, apaga no
  * desfecho e varre expirados e órfãos. Erros e logs só carregam códigos e IDs internos.
  */
@@ -67,7 +69,7 @@ export class WahaPdfStagingService {
 
   /** Cifra e guarda o PDF, reservando a capacidade do ambiente na mesma transação. Sem linha em caso de recusa. */
   async stage(context: StagingContext, file: { bytes: Buffer }): Promise<{ stagingId: string }> {
-    const maxBytes = limit('NERO_WAHA_PDF_MAX_BYTES', MAX_FILE_BYTES);
+    const maxBytes = stagingMaxFileBytes();
     if (!file.bytes.length || file.bytes.length > maxBytes) throw new WahaStagingError('TOO_LARGE');
     const { key, keyId } = readKey();
     const stagingId = randomUUID();

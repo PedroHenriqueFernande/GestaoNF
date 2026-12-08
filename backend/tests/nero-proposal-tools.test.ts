@@ -7,7 +7,7 @@ import { and, eq } from 'drizzle-orm';
 import * as s from '@gestaonf/database/schema';
 import { NeroDocumentDelivery, type UploadedDocument } from '../src/assistant/documents/document-delivery.js';
 import { WahaStagingError } from '../src/assistant/documents/waha-pdf-staging.service.js';
-import { deliverPdf } from '../src/assistant/tools/document-tools.js';
+import { deliverDocument } from '../src/assistant/tools/document-tools.js';
 import { ProposalsService } from '../src/crm/proposals.service.js';
 import { buildInstructions, NERO_PROMPT_VERSION } from '../src/assistant/prompt.js';
 import type { ProposeResult } from '../src/assistant/actions/action.service.js';
@@ -133,6 +133,7 @@ describe('leituras de proposta', () => {
     expect(sent.memory).toBe(`PDF da proposta ${code} enviado.`);
     expect(sent.documents).toEqual([{ mediaId: 'media-de-teste', fileName: `${code}.pdf`, title: `Proposta ${code} (Rui Documento)` }]);
     expect(delivery.files[0].bytes.subarray(0, 4).toString()).toBe('%PDF');
+    expect(delivery.files[0]).toMatchObject({ mimeType: 'application/pdf' });
     const failed = await nero.read(ctx, 'enviar_proposta_pdf')({ proposta_id: id }); // fixture padrão: upload indisponível
     expect(failed.output).toEqual({ ok: false, proposta: code, motivo: 'Não consegui gerar o arquivo agora' });
     expect(failed.memory).toBe(`PDF da proposta ${code} não enviado: Não consegui gerar o arquivo agora.`);
@@ -219,17 +220,17 @@ describe('formulários', () => {
   });
 });
 
-describe('deliverPdf (regra única de envio e recusa)', () => {
+describe('deliverDocument (regra única de envio e recusa)', () => {
   class FailingDelivery extends NeroDocumentDelivery {
     constructor(private readonly failure: Error) { super(undefined as never, undefined as never, undefined as never); }
     override async upload(): Promise<UploadedDocument> { throw this.failure; }
   }
-  const file = { bytes: Buffer.from('%PDF-conteudo-sigiloso'), fileName: 'P-000001.pdf' };
+  const file = { bytes: Buffer.from('%PDF-conteudo-sigiloso'), fileName: 'P-000001.pdf', mimeType: 'application/pdf' as const };
   async function attempt(failure: Error) {
     const spy = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     try {
       const ctx = await f.neroContext();
-      const result = await deliverPdf(new FailingDelivery(failure), ctx, file);
+      const result = await deliverDocument(new FailingDelivery(failure), ctx, file);
       const events = spy.mock.calls.map(([payload]) => payload as Record<string, unknown>).filter((payload) => String(payload?.event).startsWith('nero_document_'));
       return { result, events, ctx };
     } finally { spy.mockRestore(); }
@@ -237,24 +238,24 @@ describe('deliverPdf (regra única de envio e recusa)', () => {
 
   it('TOO_LARGE e CAPACITY viram recusa fixa com o evento nero_document_staging_refused, sem dados do arquivo', async () => {
     const tooLarge = await attempt(new WahaStagingError('TOO_LARGE'));
-    expect(tooLarge.result).toEqual({ refusal: 'O arquivo é grande demais para enviar pelo WhatsApp' });
+    expect(tooLarge.result).toEqual({ refusal: 'O arquivo é grande demais para enviar pelo WhatsApp', code: 'TOO_LARGE' });
     expect(tooLarge.events).toEqual([{ event: 'nero_document_staging_refused', companyId: tooLarge.ctx.companyId, runId: tooLarge.ctx.runId, code: 'TOO_LARGE' }]);
     const capacity = await attempt(new WahaStagingError('CAPACITY'));
-    expect(capacity.result).toEqual({ refusal: 'O envio de arquivos está ocupado agora. Tente novamente em instantes' });
+    expect(capacity.result).toEqual({ refusal: 'O envio de arquivos está ocupado agora. Tente novamente em instantes', code: 'CAPACITY' });
     expect(capacity.events).toEqual([{ event: 'nero_document_staging_refused', companyId: capacity.ctx.companyId, runId: capacity.ctx.runId, code: 'CAPACITY' }]);
     expect(JSON.stringify([tooLarge.events, capacity.events])).not.toMatch(/sigiloso|P-000001/);
   });
 
   it('erro genérico vira "Não consegui gerar o arquivo agora" com o evento nero_document_upload_failed', async () => {
     const generic = await attempt(new Error('segredo do provedor'));
-    expect(generic.result).toEqual({ refusal: 'Não consegui gerar o arquivo agora' });
+    expect(generic.result).toEqual({ refusal: 'Não consegui gerar o arquivo agora', code: 'FAILED' });
     expect(generic.events).toEqual([{ event: 'nero_document_upload_failed', companyId: generic.ctx.companyId, runId: generic.ctx.runId,
       errorType: 'Error', code: undefined, httpStatus: undefined, providerCode: undefined }]);
     expect(JSON.stringify(generic.events)).not.toContain('segredo');
   });
 
   it('envio concluído devolve o documento enviado', async () => {
-    const ok = await deliverPdf(new RecordingDelivery(), await f.neroContext(), file);
+    const ok = await deliverDocument(new RecordingDelivery(), await f.neroContext(), file);
     expect(ok).toEqual({ uploaded: { mediaId: 'media-de-teste' } });
   });
 });

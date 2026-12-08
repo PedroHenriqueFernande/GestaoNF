@@ -122,6 +122,12 @@ describe('envio manual', () => {
     await seedDocument(env.db, grande.world, grande.sale, { number: 1, authorizedAt: at, xml: `<NFSe>${'z'.repeat(5000)}</NFSe>` });
     await expect(deliveries(env.db, {}, 50).service.sendManual(grande.world.company, grande.world.owner, randomUUID(), NOV)).rejects.toMatchObject({ response: { code: 'XML_PACKAGE_TOO_LARGE' } });
   });
+  it('precedência das recusas: mês futuro antes de e-mail ausente, e-mail ausente antes de mês vazio (Spec Nero XMLs D3)', async () => {
+    const { world } = await productionWorld(env.db, null);
+    const { service } = deliveries(env.db);
+    await expect(service.sendManual(world.company, world.owner, randomUUID(), { year: 2100, month: 1 })).rejects.toMatchObject({ response: { code: 'XML_PERIOD_FUTURE' } });
+    await expect(service.sendManual(world.company, world.owner, randomUUID(), NOV)).rejects.toMatchObject({ response: { code: 'ACCOUNTING_EMAIL_MISSING' } });
+  });
   it('desfaz tudo quando a base de e-mail recusa', async () => {
     const { world, sale } = await productionWorld(env.db, 'outro@example.test');
     await seedDocument(env.db, world, sale, { number: 1, authorizedAt: at });
@@ -129,6 +135,32 @@ describe('envio manual', () => {
     await expect(service.sendManual(world.company, world.owner, randomUUID(), NOV)).rejects.toMatchObject({ response: { code: 'EMAIL_RECIPIENT_NOT_ALLOWED' } });
     expect(await env.db.select().from(s.accountantXmlDeliveries).where(eq(s.accountantXmlDeliveries.companyId, world.company))).toHaveLength(0);
     expect(await env.db.select().from(s.emailMessages).where(eq(s.emailMessages.companyId, world.company))).toHaveLength(0);
+  });
+});
+
+describe('sendManualInTx (Spec Nero XMLs D4)', () => {
+  it('grava na transação recebida, devolve o destinatário e repete a chave sem duplicar', async () => {
+    const { world, sale } = await productionWorld(env.db);
+    await seedDocument(env.db, world, sale, { number: 1, authorizedAt: at });
+    const { service } = deliveries(env.db);
+    const key = randomUUID();
+    const first = await env.db.transaction((tx) => service.sendManualInTx(tx, world.company, world.owner, key, NOV));
+    expect(first).toMatchObject({ created: true, recipient: ACCOUNTANT, view: { trigger: 'MANUAL', documentCount: 1, status: 'QUEUED', recipientMasked: 'c***@example.test' } });
+    const again = await env.db.transaction((tx) => service.sendManualInTx(tx, world.company, world.owner, key, NOV));
+    expect(again).toMatchObject({ created: false, recipient: ACCOUNTANT, view: { id: first.view.id } });
+    expect(await env.db.select().from(s.accountantXmlDeliveries).where(eq(s.accountantXmlDeliveries.companyId, world.company))).toHaveLength(1);
+  });
+
+  it('transação desfeita não deixa envio, e-mail nem anexo', async () => {
+    const { world, sale } = await productionWorld(env.db);
+    await seedDocument(env.db, world, sale, { number: 1, authorizedAt: at });
+    const { service } = deliveries(env.db);
+    const attachmentsBefore = (await env.db.select().from(s.emailAttachments)).length;
+    const rollback = new Error('ensaio');
+    await expect(env.db.transaction(async (tx) => { await service.sendManualInTx(tx, world.company, world.owner, randomUUID(), NOV); throw rollback; })).rejects.toBe(rollback);
+    expect(await env.db.select().from(s.accountantXmlDeliveries).where(eq(s.accountantXmlDeliveries.companyId, world.company))).toHaveLength(0);
+    expect(await env.db.select().from(s.emailMessages).where(eq(s.emailMessages.companyId, world.company))).toHaveLength(0);
+    expect(await env.db.select().from(s.emailAttachments)).toHaveLength(attachmentsBefore);
   });
 });
 
