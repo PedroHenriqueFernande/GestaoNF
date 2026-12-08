@@ -22,6 +22,7 @@ const SalesPage = lazy(() => import('./features/sales/SalesPage').then((module) 
 const FinancePage = lazy(() => import('./features/finance/FinancePage').then((module) => ({ default: module.FinancePage })));
 const ReportsPage = lazy(() => import('./features/reports/ReportsPage').then((module) => ({ default: module.ReportsPage })));
 const FiscalPage = lazy(() => import('./features/fiscal/FiscalPage').then((module) => ({ default: module.FiscalPage })));
+const SettingsPage = lazy(() => import('./features/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })));
 const XmlDeliveryPage = lazy(() => import('./features/fiscal/XmlDeliveryPage').then((module) => ({ default: module.XmlDeliveryPage })));
 const CrmPage = lazy(() => import('./features/crm/CrmPage').then((module) => ({ default: module.CrmPage })));
 const AgendaPage = lazy(() => import('./features/crm/AgendaPage').then((module) => ({ default: module.AgendaPage })));
@@ -56,7 +57,7 @@ function NiloRedirect() { return <Navigate to={`/nero${useLocation().search}`} r
 type GatePage = ScreenId | 'no-access' | 'home';
 
 function SessionGate({ page }: { page: GatePage }) {
-  useEffect(() => { document.title = `GestãoNF · ${page === 'profile' ? 'Meu perfil' : page === 'fiscal-series' ? 'Séries fiscais' : page === 'fiscal-tax' ? 'Tributação' : page === 'fiscal-xml' ? 'Envio de XML' : page === 'services' ? 'Serviços' : page === 'company' ? 'Empresa' : page === 'sales' ? 'Portal de Serviços' : page === 'finance' ? 'Financeiro' : page === 'reports' ? 'Relatórios' : page === 'crm' ? 'CRM' : page === 'agenda' ? 'Agenda' : page === 'proposals' ? 'Propostas' : page === 'forms' ? 'Formulários' : page === 'nero' ? 'Nero' : page === 'no-access' ? 'Sem acesso' : page === 'users' ? 'Usuários' : 'Clientes'}`; }, [page]);
+  useEffect(() => { document.title = `GestãoNF · ${page === 'profile' ? 'Meu perfil' : page === 'settings' ? 'Configurações' : page === 'fiscal-series' ? 'Séries fiscais' : page === 'fiscal-tax' ? 'Tributação' : page === 'fiscal-xml' ? 'Envio de XML' : page === 'services' ? 'Serviços' : page === 'company' ? 'Empresa' : page === 'sales' ? 'Portal de Serviços' : page === 'finance' ? 'Financeiro' : page === 'reports' ? 'Relatórios' : page === 'crm' ? 'CRM' : page === 'agenda' ? 'Agenda' : page === 'proposals' ? 'Propostas' : page === 'forms' ? 'Formulários' : page === 'nero' ? 'Nero' : page === 'no-access' ? 'Sem acesso' : page === 'users' ? 'Usuários' : 'Clientes'}`; }, [page]);
   const session = useQuery({ queryKey: ['me'], queryFn: api.me });
   const companies = useQuery({ queryKey: ['companies'], queryFn: api.companies, enabled: session.isSuccess });
   if (session.isPending) return <div className="startup"><Brand /><div className="loading-line" /><p>Carregando sua área de trabalho...</p></div>;
@@ -73,13 +74,14 @@ function SessionGate({ page }: { page: GatePage }) {
     if (page === 'home' || !canOpen(page)) return <Navigate to={landingPath(canOpen)} replace />;
   }
   return <Suspense fallback={<div className="startup"><Brand /><div className="loading-line" /><p>Carregando sua área de trabalho...</p></div>}>
-    {page === 'fiscal-series' || page === 'fiscal-tax' ? <FiscalPage user={session.data} mode={page === 'fiscal-series' ? 'series' : 'tax'} /> : page === 'fiscal-xml' ? <XmlDeliveryPage user={session.data} /> : page === 'services' ? <ServicesPage user={session.data} /> : page === 'company' ? <CompanyPage user={session.data} /> : page === 'sales' ? <SalesPage user={session.data} /> : page === 'finance' ? <FinancePage user={session.data} /> : page === 'reports' ? <ReportsPage user={session.data} /> : page === 'crm' ? <CrmPage user={session.data} /> : page === 'agenda' ? <AgendaPage user={session.data} /> : page === 'proposals' ? <ProposalsPage user={session.data} /> : page === 'forms' ? <FormsPage user={session.data} /> : page === 'no-access' ? <NoAccessPage user={session.data} /> : page === 'nero' ? <NiloPage user={session.data} /> : page === 'users' ? <UsersPage user={session.data} /> : <CustomersPage user={session.data} />}
+    {page === 'settings' ? <SettingsPage user={session.data} /> : page === 'fiscal-series' || page === 'fiscal-tax' ? <FiscalPage user={session.data} mode={page === 'fiscal-series' ? 'series' : 'tax'} /> : page === 'fiscal-xml' ? <XmlDeliveryPage user={session.data} /> : page === 'services' ? <ServicesPage user={session.data} /> : page === 'company' ? <CompanyPage user={session.data} /> : page === 'sales' ? <SalesPage user={session.data} /> : page === 'finance' ? <FinancePage user={session.data} /> : page === 'reports' ? <ReportsPage user={session.data} /> : page === 'crm' ? <CrmPage user={session.data} /> : page === 'agenda' ? <AgendaPage user={session.data} /> : page === 'proposals' ? <ProposalsPage user={session.data} /> : page === 'forms' ? <FormsPage user={session.data} /> : page === 'no-access' ? <NoAccessPage user={session.data} /> : page === 'nero' ? <NiloPage user={session.data} /> : page === 'users' ? <UsersPage user={session.data} /> : <CustomersPage user={session.data} />}
   </Suspense>;
 }
 
 const router = createBrowserRouter(createRoutesFromElements(
   <>
     <Route path="/meu-perfil" element={<SessionGate page="profile" />} />
+    <Route path="/config" element={<SessionGate page="settings" />} />
     <Route path="/Clientes" element={<SessionGate page="customers" />} />
     <Route path="/serviço" element={<SessionGate page="services" />} />
     <Route path="/servicos" element={<SessionGate page="services" />} />

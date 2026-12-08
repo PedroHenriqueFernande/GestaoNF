@@ -6,6 +6,7 @@ import { api, ApiError, type Company } from '../../api/client';
 import type { ManualEntryInput, ManualEntryResult, ManualEntryType } from '../../api/finance-manual.types';
 import { RegistrationDialog } from '../../components/RegistrationDialog';
 import { CustomerLookup, type CustomerChoice } from '../customers/CustomerLookup';
+import '../../components/switch.css';
 import '../customers/customer-form.css';
 import { companyToday, currency, isCivilDate, normalizeMoney } from './finance-utils';
 import { useFinanceCommand } from './useFinanceCommand';
@@ -39,7 +40,7 @@ function SettlementControl({ multiple, checked, disabled, onChange, ref }: {
   }), []);
   return <div className="finance-manual__settle-control" data-tooltip-dismissed={dismissed || undefined}
     onPointerLeave={() => setDismissed(false)}>
-    <label className="customer-form__supplier-switch"><input type="checkbox" role="switch" checked={checked} disabled={disabled}
+    <label className="customer-form__supplier-switch"><input type="checkbox" role="switch" className="switch" checked={checked} disabled={disabled}
       onChange={(event) => onChange(event.target.checked)} /><span>Baixar agora</span></label>
     {multiple && <div className="finance-manual__help" data-tooltip-open={visible || undefined}>
       <button type="button" aria-label="Como baixar parcelas" aria-describedby={id}

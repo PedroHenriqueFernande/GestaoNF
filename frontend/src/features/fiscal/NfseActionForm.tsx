@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ban, LoaderCircle, Replace, X } from 'lucide-react';
-import { api } from '../../api/client';
+import { NFSE_CANCEL_SALE_PERMISSION_MESSAGE } from '@gestaonf/permissions';
+import { api, ApiError } from '../../api/client';
 import type { NfseCancelInput, NfseSubstitutionInput } from '../../api/nfse.types';
+import { permissionView } from '../permissions/usePermissions';
 import { NFSE_REJECTIONS_KEY } from './nfse-helpers';
 import './nfse.css';
 
@@ -29,9 +31,31 @@ export function NfseActionForm({ companyId, saleId, documentId, kind, onDone, on
   const fail = (cause: unknown, fallback: string) => onError(cause instanceof Error ? cause.message : fallback);
   const succeed = () => { key.current = null; onError(''); refresh(); onDone(); };
 
+  const isCancel = kind === 'cancel';
+  const companies = useQuery({ queryKey: ['companies'], queryFn: api.companies, enabled: isCancel });
+  const settings = useQuery({ queryKey: ['company-settings', companyId], queryFn: () => api.companySettings(companyId), enabled: isCancel, refetchOnMount: 'always' });
+  // Mesma chave de SaleActionsMenu e NfseRowAction; refeita ao abrir para o aviso refletir as notas ativas de agora.
+  const fiscal = useQuery({ queryKey: ['nfse-state', companyId, saleId], queryFn: () => api.nfseState(companyId, saleId), enabled: isCancel, refetchOnMount: 'always' });
+  const cancelSale = settings.data?.settings.cancelSaleOnNfseCancel === true;
+  const access = permissionView(companies.data, companyId);
+  const canCancelWithSale = access.can('sales.delete') && access.can('finance.reverse');
+  // Generaliza o critério da Spec (uma nota ativa e é esta): também cobre a lista que já não traz esta nota.
+  const isLastActive = fiscal.data?.activeDocuments.every(document => document.id === documentId) ?? false;
+  const cancelLoading = isCancel && (settings.isPending || companies.isPending || !fiscal.isFetchedAfterMount);
+  const cancelLoadError = isCancel && !cancelLoading && (settings.isError || fiscal.isError || companies.isError);
+  const saleDenied = isCancel && !cancelLoading && !cancelLoadError && cancelSale && !canCancelWithSale;
+  const reloadCancelContext = () => { void settings.refetch(); void fiscal.refetch(); void companies.refetch(); };
+  const deniedId = `nfse-denied-${documentId}`;
+
   // A chave de idempotência vale para a mesma tentativa: repetir o envio após falha não abre um segundo cancelamento.
-  const cancel = useMutation({ mutationFn: () => { key.current ??= crypto.randomUUID(); return api.cancelNfse(companyId, documentId, key.current, { reasonCode: cancelCode, reasonText: text.trim() }); },
-    onSuccess: succeed, onError: cause => fail(cause, 'Não foi possível solicitar o cancelamento.') });
+  const cancel = useMutation({ mutationFn: () => { key.current ??= crypto.randomUUID(); return api.cancelNfse(companyId, documentId, key.current, { reasonCode: cancelCode, reasonText: text.trim(), cancelSale }); },
+    onSuccess: succeed,
+    onError: cause => {
+      // Nada foi gravado nesses dois casos: a próxima tentativa usa chave nova, com o retrato atualizado.
+      if (cause instanceof ApiError && cause.code === 'SALE_CANCEL_SETTING_CHANGED') { key.current = null; void settings.refetch(); void fiscal.refetch(); }
+      if (cause instanceof ApiError && cause.code === 'NFSE_CANCEL_SALE_PERMISSION_REQUIRED') { key.current = null; void queryClient.invalidateQueries({ queryKey: ['companies'] }); }
+      fail(cause, 'Não foi possível solicitar o cancelamento.');
+    } });
   const substitute = useMutation({ mutationFn: () => api.openNfseSubstitution(companyId, documentId, { reasonCode: substituteCode, ...(text.trim() ? { reasonText: text.trim() } : {}) }),
     onSuccess: succeed, onError: cause => fail(cause, 'Não foi possível abrir a substituição.') });
 
@@ -45,7 +69,14 @@ export function NfseActionForm({ companyId, saleId, documentId, kind, onDone, on
 
   return <form className="nfse-action-form" onSubmit={submit}>
     {kind === 'cancel' ? <>
-      <p>O cancelamento é enviado ao ambiente nacional e <strong>não pode ser desfeito</strong>. A venda e o financeiro não são alterados.</p>
+      <p>O cancelamento é enviado ao ambiente nacional e <strong>não pode ser desfeito</strong>.</p>
+      {cancelLoading ? <p role="status">Carregando...</p>
+        : cancelLoadError ? <p className="nfse-alert" role="alert">Não foi possível carregar as configurações da empresa. <button type="button" onClick={reloadCancelContext}>Tentar novamente</button></p>
+        : !cancelSale ? <p>A venda e o financeiro não são alterados.</p>
+        : <p>{isLastActive
+          ? 'Com a opção "Cancelar nota cancela venda" ligada, quando a SEFIN confirmar o cancelamento, a venda será cancelada e os recebimentos dela serão estornados.'
+          : 'A venda continua ativa porque ainda há outra NFS-e autorizada para ela. Ela só será cancelada quando a última nota for cancelada.'}</p>}
+      {saleDenied && <p id={deniedId} className="nfse-alert" role="alert">{NFSE_CANCEL_SALE_PERMISSION_MESSAGE}</p>}
       <label>Motivo<select value={cancelCode} onChange={event => setCancelCode(event.target.value as NfseCancelInput['reasonCode'])} disabled={busy}>{CANCEL_REASONS.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select></label>
     </> : <>
       <p>A venda ficará editável. Corrija o que for preciso e emita a nota substituta; a nota atual só é substituída quando a nova for autorizada.</p>
@@ -55,7 +86,7 @@ export function NfseActionForm({ companyId, saleId, documentId, kind, onDone, on
     <label>Justificativa{kind === 'substitute' && substituteCode !== '99' ? ' (opcional)' : ''}<textarea value={text} maxLength={MAX} rows={3} onChange={event => setText(event.target.value)} disabled={busy} aria-describedby={countId} /></label>
     <small id={countId} className={textValid ? '' : 'is-invalid'}>{length}/{MAX} caracteres{!textValid ? ` · mínimo de ${MIN}` : ''}</small>
     <div><button type="button" className="button button--secondary" data-workspace-close onClick={onBack} disabled={busy}>Voltar</button>
-      <button type="submit" className={`button ${kind === 'cancel' ? 'button--danger' : 'button--primary'}`} disabled={!textValid || busy}>{busy ? <LoaderCircle size={14} className="is-spinning" /> : kind === 'cancel' ? <Ban size={14} /> : <Replace size={14} />} {kind === 'cancel' ? 'Confirmar cancelamento' : 'Abrir substituição'}</button></div>
+      <button type="submit" className={`button ${kind === 'cancel' ? 'button--danger' : 'button--primary'}`} disabled={!textValid || busy || (isCancel && (cancelLoading || cancelLoadError || saleDenied || settings.isFetching || fiscal.isFetching))} aria-describedby={saleDenied ? deniedId : undefined}>{busy ? <LoaderCircle size={14} className="is-spinning" /> : kind === 'cancel' ? <Ban size={14} /> : <Replace size={14} />} {kind === 'cancel' ? 'Confirmar cancelamento' : 'Abrir substituição'}</button></div>
   </form>;
 }
 

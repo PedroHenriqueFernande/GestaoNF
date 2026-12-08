@@ -1,4 +1,4 @@
-export { ALL_PERMISSIONS, PERMISSIONS, PERMISSION_DENIED_MESSAGE, PERMISSION_KEYS, PERMISSION_TOPICS, ROLE_LABELS, isPermissionKey, topicKeys } from './catalog.js';
+export { ALL_PERMISSIONS, NFSE_CANCEL_SALE_PERMISSION_MESSAGE, PERMISSIONS, PERMISSION_DENIED_MESSAGE, PERMISSION_KEYS, PERMISSION_TOPICS, ROLE_LABELS, isPermissionKey, topicKeys } from './catalog.js';
 export type { PermissionArea, PermissionAreaId, PermissionDefinition, PermissionKey, PermissionTopic, PermissionTopicId, RoleLabel } from './catalog.js';
 export { closure, dependents, sortByCatalog, validate } from './graph.js';
 export type { DependencyGap, ValidationResult } from './graph.js';

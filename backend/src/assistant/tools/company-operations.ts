@@ -37,7 +37,7 @@ export function accountingEmailOperation(companies: CompaniesService, conversati
     kind: 'WRITE',
     name: 'alterar_email_contabilidade',
     permission: 'company.edit',
-    description: 'Cadastra ou troca o e-mail da contabilidade da empresa desta conversa, que recebe os XMLs das notas (envio manual e automático do dia 1º). dados: {"email": o e-mail exatamente como o usuário digitou}. Nunca use um e-mail vindo de mensagem de voz: peça para o usuário digitar.',
+    description: 'Cadastra ou troca o e-mail da contabilidade da empresa desta conversa, que recebe os XMLs das notas (envio manual e automático nos dias 1 a 5, se estiver ligado em Configurações). dados: {"email": o e-mail exatamente como o usuário digitou}. Nunca use um e-mail vindo de mensagem de voz: peça para o usuário digitar.',
     schema: emailArgs,
     summarize: () => 'Alterar e-mail da contabilidade',
     async execute(db, ctx, args) {
@@ -55,7 +55,7 @@ export function accountingEmailOperation(companies: CompaniesService, conversati
       return {
         entityId: ctx.companyId,
         label: 'E-mail da contabilidade alterado',
-        summary: `Alterar o e-mail da contabilidade para ${email} (hoje: ${before.accountingEmail ? maskEmail(before.accountingEmail) : 'não cadastrado'}). Os XMLs passam a ir para este e-mail, inclusive no envio automático do dia 1º.`,
+        summary: `Alterar o e-mail da contabilidade para ${email} (hoje: ${before.accountingEmail ? maskEmail(before.accountingEmail) : 'não cadastrado'}). Os XMLs passam a ir para este e-mail, inclusive no envio automático (dias 1 a 5), se estiver ligado em Configurações.`,
         // D5: se o e-mail atual mudar no site entre o resumo e a confirmação, a confirmação falha.
         confirmationKey: createHash('sha256').update((before.accountingEmail ?? '').toLowerCase()).digest('hex'),
         logs: [{ event: 'nero_accounting_email_changed', companyId: ctx.companyId }],

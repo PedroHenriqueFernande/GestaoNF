@@ -17,6 +17,8 @@ import { NfseEventProcessorService } from '../src/fiscal/nfse-event-processor.se
 import { NationalTransportError } from '../src/fiscal/nfse-national.client.js';
 import { NfseReadinessService } from '../src/fiscal/nfse-readiness.service.js';
 import { NfseProcessorService } from '../src/fiscal/nfse-processor.service.js';
+import { SalesPaymentsService } from '../src/sales/sales-payments.service.js';
+import { SaleNfseCancellationService } from '../src/sales/sale-nfse-cancellation.service.js';
 
 export type { TestDb };
 let cnpjCounter = 10000000;
@@ -267,4 +269,24 @@ export function lookupStub(calls: SefinRequest[], opts: { send: 'E0014' | 'TIMEO
     if (request.method === 'GET' && request.path.startsWith('/nfse/')) return official;
     throw new Error(`Chamada fiscal inesperada: ${request.method} ${request.path}`);
   };
+}
+
+/** Liga ou desliga uma chave de `company_settings` sem passar pela API (Spec Configurações). */
+export async function setCompanySetting(db: TestDb, companyId: string, values: Partial<{ cancelSaleOnNfseCancel: boolean; accountantXmlAutoSend: boolean; crmStatusAutomation: boolean }>) {
+  await db.insert(s.companySettings).values({ companyId, ...values }).onConflictDoUpdate({ target: s.companySettings.companyId, set: values });
+}
+
+/** Pede o cancelamento com o retrato informado e processa o evento contra a SEFIN simulada. */
+export async function cancelNote(services: ReturnType<typeof fiscalServices>, world: World, documentId: string, cancelSale: boolean, userId = world.owner) {
+  const event = await services.actions.requestCancellation(world.company, userId, documentId, randomUUID(), { reasonCode: '1', reasonText: 'Erro de digitação no valor', cancelSale });
+  const outcome = await services.events.process(world.company, event.id);
+  if (outcome !== 'DONE') throw new Error(`Evento de cancelamento não registrado: ${outcome}`);
+  return event;
+}
+
+export function paymentsService(db: TestDb) {
+  return new SalesPaymentsService({ db } as unknown as DatabaseService, salesService(db));
+}
+export function saleCancellationService(db: TestDb) {
+  return new SaleNfseCancellationService({ db } as unknown as DatabaseService, salesService(db), paymentsService(db));
 }

@@ -17,9 +17,9 @@ Uma proposta nasce **Enviada** e passa a **Aceita** (ou **Recusada**). A confirm
 5. Clique em **Criar proposta**. A proposta é criada e o PDF é baixado na hora para você compartilhar com o cliente. Para baixar de novo, abra a proposta e clique em **PDF**.
 6. Quando o cliente responder, abra a proposta e clique em **Proposta aceita** ou **Proposta recusada** (o motivo da recusa é opcional).
 7. Com a proposta aceita, clique em **Criar pedido**. O pedido nasce como **rascunho** no **Portal de Serviços**, e a proposta mostra **Continuar pedido**.
-8. Clique em **Confirmar pedido** no Portal de Serviços. A proposta passa a **Convertida** e mostra **Abrir pedido**. Se a configuração comercial estiver ligada, a negociação passa a **Ganho**.
+8. Clique em **Confirmar pedido** no Portal de Serviços. A proposta passa a **Convertida** e mostra **Abrir pedido**. Com a **Automação dos status do CRM** ligada em **Configurações**, a negociação passa a **Ganho**.
 
-Se o rascunho do pedido for descartado, a proposta continua **Aceita** e pode gerar outro pedido. Se o pedido confirmado for cancelado, a proposta volta a **Aceita**. A negociação volta para **Qualificado** se o ganho veio da confirmação de um pedido de proposta e nenhum outro pedido de proposta da mesma negociação continuar confirmado. Um **Ganho** marcado manualmente não muda.
+Se o rascunho do pedido for descartado, a proposta continua **Aceita** e pode gerar outro pedido. Se o pedido confirmado for cancelado, a proposta volta a **Aceita**. Com a **Automação dos status do CRM** ligada, a negociação volta para **Qualificado** se o ganho veio da confirmação de um pedido de proposta e nenhum outro pedido de proposta da mesma negociação continuar confirmado. Um **Ganho** marcado manualmente não muda.
 
 Depois de criada, a proposta não pode ser editada. Para mudar valores ou serviços, na lista **Ofertas** clique no menu **⋮** à direita da proposta e escolha **Duplicar proposta**. A cópia abre como rascunho para você ajustar e clicar em **Criar proposta**. No mesmo menu, **Excluir proposta** tira a proposta da lista e mantém o histórico da negociação. A opção fica desativada quando há um pedido vinculado ou quando a proposta está **Convertida**. A aba **Histórico** mostra todos os eventos. Na lista **Ofertas**, use **Filtrar propostas** por situação e período.
 

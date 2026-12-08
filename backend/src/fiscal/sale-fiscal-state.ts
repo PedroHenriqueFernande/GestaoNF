@@ -1,4 +1,4 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import { nfseDocumentEvents, nfseDocuments, nfseDps } from '@gestaonf/database/schema';
 import type { DatabaseService } from '../database/database.module.js';
 import type { NfseSnapshot } from './nfse.types.js';
@@ -30,13 +30,17 @@ export type SaleFiscalState = {
  * Single source of truth for what a sale's fiscal history allows.
  * Call it inside the transaction that already holds the sale row lock so the answer cannot change underneath the caller.
  */
-export async function saleFiscalState(db: Db, companyId: string, saleId: string): Promise<SaleFiscalState> {
+export async function saleFiscalState(db: Db, companyId: string, saleId: string, options: { ignoreSaleEffectOf?: string } = {}): Promise<SaleFiscalState> {
   const dpsRows = await db.select({ id: nfseDps.id, status: nfseDps.status, groupKey: nfseDps.groupKey, snapshot: nfseDps.snapshot })
     .from(nfseDps).where(and(eq(nfseDps.companyId, companyId), eq(nfseDps.sourceSaleId, saleId)));
   const documents = dpsRows.length ? await db.select().from(nfseDocuments)
     .where(and(eq(nfseDocuments.companyId, companyId), inArray(nfseDocuments.dpsId, dpsRows.map(row => row.id)))) : [];
+  // Em andamento: evento a caminho da SEFIN ou cancelamento registrado cujo efeito na venda ainda não foi aplicado (Spec Configurações D12).
+  const pendingSaleEffect = and(eq(nfseDocumentEvents.status, 'REGISTERED'), eq(nfseDocumentEvents.cancelSale, true), isNull(nfseDocumentEvents.saleEffect),
+    options.ignoreSaleEffectOf ? ne(nfseDocumentEvents.id, options.ignoreSaleEffectOf) : undefined);
   const events = documents.length ? await db.select({ id: nfseDocumentEvents.id }).from(nfseDocumentEvents)
-    .where(and(eq(nfseDocumentEvents.companyId, companyId), inArray(nfseDocumentEvents.documentId, documents.map(d => d.id)), inArray(nfseDocumentEvents.status, [...EVENT_IN_PROGRESS]))) : [];
+    .where(and(eq(nfseDocumentEvents.companyId, companyId), inArray(nfseDocumentEvents.documentId, documents.map(d => d.id)),
+      or(inArray(nfseDocumentEvents.status, [...EVENT_IN_PROGRESS]), pendingSaleEffect))) : [];
 
   const inProgress = dpsRows.some(row => (DPS_IN_PROGRESS as readonly string[]).includes(row.status)) || events.length > 0;
   const dpsById = new Map(dpsRows.map(row => [row.id, row]));

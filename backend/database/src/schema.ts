@@ -1000,6 +1000,10 @@ export const nfseDocumentEvents = pgTable('nfse_document_events', {
   leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
   sentAt: timestamp('sent_at', { withTimezone: true }),
   nextActionAt: timestamp('next_action_at', { withTimezone: true }),
+  // Retrato da chave "Cancelar nota cancela venda" no pedido e resultado do efeito na venda (Spec Configurações D9/D11).
+  cancelSale: boolean('cancel_sale').default(false).notNull(),
+  saleEffect: varchar('sale_effect', { length: 32 }),
+  saleEffectAt: timestamp('sale_effect_at', { withTimezone: true }),
   requestKey: uuid('request_key').notNull(),
   requestHash: varchar('request_hash', { length: 64 }).notNull(),
   createdByUserId: uuid('created_by_user_id').notNull().references(() => users.id, { onDelete: 'restrict' }),
@@ -1022,6 +1026,10 @@ export const nfseDocumentEvents = pgTable('nfse_document_events', {
   check('nfse_document_events_status_chk', sql`${t.status} IN ('PENDING','READY','SENDING','UNKNOWN','REGISTERED','REJECTED')`),
   check('nfse_document_events_reason_chk', sql`${t.reasonCode} IN ('1','2','9') AND char_length(${t.reasonText}) BETWEEN 15 AND 255`),
   check('nfse_document_events_request_hash_chk', sql`${t.requestHash} ~ '^[a-f0-9]{64}$'`),
+  check('nfse_document_events_sale_effect_chk', sql`${t.saleEffect} IS NULL OR ${t.saleEffect} IN ('SALE_CANCELED','SALE_ALREADY_CANCELED','KEPT_NOT_CONFIRMED','KEPT_IN_PROGRESS','KEPT_ACTIVE_NOTES')`),
+  check('nfse_document_events_sale_effect_cancel_chk', sql`${t.saleEffect} IS NULL OR ${t.cancelSale}`),
+  check('nfse_document_events_sale_effect_at_chk', sql`(${t.saleEffect} IS NULL) = (${t.saleEffectAt} IS NULL)`),
+  index('nfse_document_events_sale_effect_pending_idx').on(t.companyId, t.processedAt).where(sql`${t.cancelSale} AND ${t.status} = 'REGISTERED' AND ${t.saleEffect} IS NULL`),
 ]);
 
 export const nfseTransmissionAttempts = pgTable('nfse_transmission_attempts', {
@@ -2106,10 +2114,8 @@ export const crmOpportunities = pgTable('crm_opportunities', {
 
 export const crmSettings = pgTable('crm_settings', {
   companyId: uuid('company_id').primaryKey().references(() => companies.id, { onDelete: 'restrict' }),
-  qualifyOpportunityOnMeeting: boolean('qualify_opportunity_on_meeting').default(true).notNull(),
   defaultReminderMinutes: integer('default_reminder_minutes').default(30),
   conflictPolicy: varchar('conflict_policy', { length: 16 }).default('WARN').notNull(),
-  winOpportunityOnProposalConversion: boolean('win_opportunity_on_proposal_conversion').default(true).notNull(),
   proposalSentStageId: uuid('proposal_sent_stage_id'),
   ...timestamps,
   version: integer('version').default(1).notNull(),
@@ -2118,6 +2124,19 @@ export const crmSettings = pgTable('crm_settings', {
   check('crm_settings_reminder_chk', sql`${t.defaultReminderMinutes} IS NULL OR (${t.defaultReminderMinutes} >= 0 AND ${t.defaultReminderMinutes} <= 10080)`),
   check('crm_settings_conflict_policy_chk', sql`${t.conflictPolicy} IN ('WARN','ALLOW')`),
   check('crm_settings_version_chk', sql`${t.version} >= 1`),
+]);
+
+/** Automações da empresa (Spec Configurações). Linha opcional: sem linha, valem os padrões das colunas. */
+export const companySettings = pgTable('company_settings', {
+  companyId: uuid('company_id').primaryKey().references(() => companies.id, { onDelete: 'restrict' }),
+  cancelSaleOnNfseCancel: boolean('cancel_sale_on_nfse_cancel').default(false).notNull(),
+  accountantXmlAutoSend: boolean('accountant_xml_auto_send').default(true).notNull(),
+  crmStatusAutomation: boolean('crm_status_automation').default(true).notNull(),
+  version: integer('version').default(1).notNull(),
+  updatedByUserId: uuid('updated_by_user_id').references(() => users.id, { onDelete: 'restrict' }),
+  ...timestamps,
+}, (t) => [
+  check('company_settings_version_chk', sql`${t.version} >= 1`),
 ]);
 
 export const crmMeetings = pgTable('crm_meetings', {

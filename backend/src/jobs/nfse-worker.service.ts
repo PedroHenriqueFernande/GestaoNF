@@ -7,10 +7,11 @@ import { NFSE_MESSAGES } from '../fiscal/nfse-messages.js';
 import { NfseProcessorService } from '../fiscal/nfse-processor.service.js';
 import { NfseEventProcessorService } from '../fiscal/nfse-event-processor.service.js';
 import { DPS_IN_PROGRESS, EVENT_IN_PROGRESS } from '../fiscal/sale-fiscal-state.js';
+import { SaleNfseCancellationService } from '../sales/sale-nfse-cancellation.service.js';
 
 export type OperatorAlert = {
   event: 'nfse_operator_alert';
-  condition: 'DPS_UNKNOWN_EXHAUSTED' | 'DPS_STALE' | 'EVENT_STALE' | 'OUTBOX_FAILED';
+  condition: 'DPS_UNKNOWN_EXHAUSTED' | 'DPS_STALE' | 'EVENT_STALE' | 'OUTBOX_FAILED' | 'SALE_EFFECT_STUCK';
   resourceType: 'nfse_dps' | 'nfse_document_event' | 'integration_outbox';
   resourceId: string;
   companyId: string;
@@ -30,7 +31,8 @@ export class NfseWorkerService implements OnApplicationBootstrap, OnModuleDestro
   /** Ocorrências já registradas. Um worker só (Spec §9): depois de reiniciar, cada ocorrência ativa é registrada uma vez de novo. */
   private readonly alerted = new Set<string>();
   private lastAlertScan = 0;
-  constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(NfseProcessorService) private readonly processor: NfseProcessorService, @Inject(NfseEventProcessorService) private readonly events: NfseEventProcessorService) {}
+  constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(NfseProcessorService) private readonly processor: NfseProcessorService, @Inject(NfseEventProcessorService) private readonly events: NfseEventProcessorService,
+    @Inject(SaleNfseCancellationService) private readonly saleCancellation: SaleNfseCancellationService) {}
   onApplicationBootstrap() { this.tick(); this.timer = setInterval(() => this.tick(), 1000); }
   private tick() {
     if (this.running || this.stopping) return;
@@ -55,7 +57,7 @@ export class NfseWorkerService implements OnApplicationBootstrap, OnModuleDestro
       and(eq(integrationOutbox.topic, 'nfse.archive'), exists(db.select({ id: nfseDocuments.id }).from(nfseDocuments).where(and(eq(nfseDocuments.id, aggregate), eq(nfseDocuments.archiveStatus, 'ARCHIVED'))))),
     )));
     // Os predicados de status usam `statusIn` (literais): só assim o plano genérico usa os índices parciais da 0069.
-    const [exhausted, staleDps, staleEvents, failed, discardable] = await Promise.all([
+    const [exhausted, staleDps, staleEvents, failed, discardable, stuckSaleEffects] = await Promise.all([
       db.select({ id: nfseDps.id, companyId: nfseDps.companyId }).from(nfseDps).where(and(eq(nfseDps.status, 'UNKNOWN'), isNull(nfseDps.nextActionAt))).limit(ALERT_SCAN_LIMIT),
       db.select({ id: nfseDps.id, companyId: nfseDps.companyId }).from(nfseDps).where(and(statusIn(nfseDps.status, DPS_IN_PROGRESS), lt(nfseDps.updatedAt, cutoff))).limit(ALERT_SCAN_LIMIT),
       db.select({ id: nfseDocumentEvents.id, companyId: nfseDocumentEvents.companyId }).from(nfseDocumentEvents).where(and(statusIn(nfseDocumentEvents.status, EVENT_IN_PROGRESS), lt(nfseDocumentEvents.updatedAt, cutoff))).limit(ALERT_SCAN_LIMIT),
@@ -64,6 +66,10 @@ export class NfseWorkerService implements OnApplicationBootstrap, OnModuleDestro
         .innerJoin(nfseDps, eq(nfseDps.id, integrationOutbox.aggregateId))
         .where(and(eq(integrationOutbox.topic, 'nfse.process'), eq(integrationOutbox.state, 'FAILED'), statusIn(nfseDps.status, ['RESERVED', 'READY']), isNull(nfseDps.sentAt)))
         .orderBy(asc(integrationOutbox.createdAt)).limit(ALERT_SCAN_LIMIT),
+      // Efeito na venda pendente há mais de 30 min (Spec Configurações RF1.8). Literais no predicado para usar o índice parcial da 0073.
+      db.select({ id: nfseDocumentEvents.id, companyId: nfseDocumentEvents.companyId }).from(nfseDocumentEvents)
+        .where(and(sql`${nfseDocumentEvents.cancelSale}`, statusIn(nfseDocumentEvents.status, ['REGISTERED']), isNull(nfseDocumentEvents.saleEffect), lt(nfseDocumentEvents.processedAt, cutoff)))
+        .limit(ALERT_SCAN_LIMIT),
     ]);
     // D14 por outbox FAILED: candidatos próprios, sem disputar o teto do alerta. Pré-condições só no descarte (indício de envio = recusa).
     for (const row of discardable) await this.processor.discardUnsentDps(row.companyId, row.dpsId, row.lastError ?? 'O processamento da nota foi interrompido antes do envio. Nada foi emitido.');
@@ -73,6 +79,7 @@ export class NfseWorkerService implements OnApplicationBootstrap, OnModuleDestro
       ...exhausted.map(alert('DPS_UNKNOWN_EXHAUSTED', 'nfse_dps')),
       ...staleDps.map(alert('DPS_STALE', 'nfse_dps')),
       ...staleEvents.map(alert('EVENT_STALE', 'nfse_document_event')),
+      ...stuckSaleEffects.map(alert('SALE_EFFECT_STUCK', 'nfse_document_event')),
       ...failed.map(job => alert('OUTBOX_FAILED', 'integration_outbox')({ id: job.id, companyId: String(job.payload.companyId ?? '') })),
     ];
     const fresh = found.filter(item => !this.alerted.has(alertKey(item)));
@@ -85,7 +92,7 @@ export class NfseWorkerService implements OnApplicationBootstrap, OnModuleDestro
 
   async dispatchOne() {
     const job = await this.database.db.transaction(async tx => {
-      const [next] = await tx.select().from(integrationOutbox).where(and(inArray(integrationOutbox.topic, ['nfse.process', 'nfse.archive', 'nfse.event']), or(and(eq(integrationOutbox.state, 'PENDING'), lte(integrationOutbox.availableAt, new Date())), and(eq(integrationOutbox.state, 'PUBLISHED'), lt(integrationOutbox.publishedAt, new Date(Date.now() - 240000)))))).orderBy(asc(integrationOutbox.createdAt)).for('update', { skipLocked: true }).limit(1);
+      const [next] = await tx.select().from(integrationOutbox).where(and(inArray(integrationOutbox.topic, ['nfse.process', 'nfse.archive', 'nfse.event', 'nfse.sale_cancel']), or(and(eq(integrationOutbox.state, 'PENDING'), lte(integrationOutbox.availableAt, new Date())), and(eq(integrationOutbox.state, 'PUBLISHED'), lt(integrationOutbox.publishedAt, new Date(Date.now() - 240000)))))).orderBy(asc(integrationOutbox.createdAt)).for('update', { skipLocked: true }).limit(1);
       if (!next) return null;
       const [claimed] = await tx.update(integrationOutbox).set({ state: 'PUBLISHED', attempts: next.attempts + 1, publishedAt: new Date(), lastError: null }).where(eq(integrationOutbox.id, next.id)).returning();
       return claimed;
@@ -93,7 +100,8 @@ export class NfseWorkerService implements OnApplicationBootstrap, OnModuleDestro
     if (!job) return;
     const companyId = String(job.payload.companyId ?? '');
     try {
-      const result = job.topic === 'nfse.archive' ? (await this.processor.archive(companyId, String(job.payload.documentId ?? '')), 'DONE')
+      const result = job.topic === 'nfse.sale_cancel' ? await this.saleCancellation.apply(companyId, String(job.payload.eventId ?? ''))
+        : job.topic === 'nfse.archive' ? (await this.processor.archive(companyId, String(job.payload.documentId ?? '')), 'DONE')
         : job.topic === 'nfse.event' ? await this.events.process(companyId, String(job.payload.eventId ?? ''))
         : await this.processor.process(companyId, String(job.payload.dpsId ?? ''));
       const exhausted = job.attempts >= 8;
@@ -107,7 +115,11 @@ export class NfseWorkerService implements OnApplicationBootstrap, OnModuleDestro
       if (result === 'UNKNOWN' && job.topic === 'nfse.event') await this.database.db.update(nfseDocumentEvents).set({ nextActionAt: retry ? new Date(Date.now() + delay) : null }).where(and(eq(nfseDocumentEvents.companyId, companyId), eq(nfseDocumentEvents.id, String(job.payload.eventId)), eq(nfseDocumentEvents.status, 'UNKNOWN')));
       else if (result === 'UNKNOWN') await this.database.db.update(nfseDps).set({ nextActionAt: retry ? new Date(Date.now() + delay) : null }).where(and(eq(nfseDps.companyId, companyId), eq(nfseDps.id, String(job.payload.dpsId)), eq(nfseDps.status, 'UNKNOWN')));
     } catch {
-      await this.database.db.update(integrationOutbox).set({ state: job.attempts < 8 ? 'PENDING' : 'FAILED', availableAt: new Date(Date.now() + 60000), lastError: 'Processamento fiscal pendente. Consulte o recurso fiscal.' }).where(eq(integrationOutbox.id, job.id));
+      // O efeito na venda nunca vai para FAILED (RF1.8): espera crescente até 15 min; o alerta SALE_EFFECT_STUCK avisa o operador.
+      const saleEffect = job.topic === 'nfse.sale_cancel';
+      await this.database.db.update(integrationOutbox).set(saleEffect
+        ? { state: 'PENDING', availableAt: new Date(Date.now() + Math.min(900000, 15000 * 2 ** Math.min(job.attempts, 6))), lastError: 'Efeito na venda pendente. Nova tentativa automática.' }
+        : { state: job.attempts < 8 ? 'PENDING' : 'FAILED', availableAt: new Date(Date.now() + 60000), lastError: 'Processamento fiscal pendente. Consulte o recurso fiscal.' }).where(eq(integrationOutbox.id, job.id));
     }
   }
   async onModuleDestroy() { this.stopping = true; if (this.timer) clearInterval(this.timer); await this.running; }

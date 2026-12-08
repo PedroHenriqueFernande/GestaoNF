@@ -11,6 +11,7 @@ import { CompanyFilter } from '../../components/CompanyFilter';
 import { CountryOptions } from '../../components/CountryOptions';
 import { StateOptions } from '../../components/StateOptions';
 import { lookupBrazilianAddress } from '../../utils/cep';
+import '../../components/switch.css';
 import './customer-form.css';
 
 const customerSchema = z.object({
@@ -190,7 +191,7 @@ export function CustomerForm({ customer, companyChoice, onClose, onSave, saving,
         <div><p className="eyebrow">CADASTRO DE CLIENTES</p><h2 id="customer-form-title">{customer ? 'Editar cliente' : 'Novo cliente'}</h2><p>Dados de identificação, contato e endereço.</p></div>
         <div className="customer-form__header-actions">
           <label className="customer-form__supplier-switch">
-            <input form="customer-form" type="checkbox" role="switch" disabled={saving} {...form.register('isSupplier')} />
+            <input form="customer-form" type="checkbox" role="switch" className="switch" disabled={saving} {...form.register('isSupplier')} />
             <span>Fornecedor</span>
           </label>
           <button data-workspace-close type="button" className="icon-button" onClick={onClose} aria-label="Fechar formulário"><X size={20} /></button>

@@ -1,8 +1,9 @@
 import { NotFoundException } from '@nestjs/common';
-import { crmActivities, crmContacts, crmOpportunities, crmProposalEvents, crmProposals, crmSettings, sales } from '@gestaonf/database/schema';
+import { crmActivities, crmContacts, crmOpportunities, crmProposalEvents, crmProposals, sales } from '@gestaonf/database/schema';
 import { and, desc, eq, ne, sql, type SQLWrapper } from 'drizzle-orm';
 import { statusChangeTimestamps, type CrmTx } from './crm-normalization.js';
 import { proposalCode } from './proposal-money.js';
+import { readCompanySettings } from '../companies/company-settings.js';
 
 type Proposal = typeof crmProposals.$inferSelect;
 /** Quem grava o evento. Sem `actorType`, é o usuário (vendas e site). NERO traz a referência da operação (D12). */
@@ -64,10 +65,8 @@ export async function markProposalSaleConfirmedInTx(tx: CrmTx, actor: LinkActor,
   const [updated] = await tx.update(crmProposals)
     .set({ status: 'CONVERTED', convertedAt: now, version: proposal.version + 1, updatedAt: now })
     .where(eq(crmProposals.id, proposal.id)).returning();
-  const [settings] = await tx.select({ win: crmSettings.winOpportunityOnProposalConversion }).from(crmSettings)
-    .where(eq(crmSettings.companyId, actor.companyId)).limit(1);
   let opportunityWon = false;
-  if (settings?.win ?? true) {
+  if ((await readCompanySettings(tx, actor.companyId)).crmStatusAutomation) {
     const opportunity = await lockOpportunityInTx(tx, proposal);
     if (opportunity.commercialStatus !== 'WON') {
       const wonAt = sql`statement_timestamp()`;
@@ -127,6 +126,8 @@ export async function revertProposalConversionInTx(
   const effect = { proposalCode: proposalCode(proposal.proposalNumber), opportunityReverted: false };
 
   if (opportunity.commercialStatus !== 'WON') return effect;
+  // Chave única do CRM (Spec Configurações D5): desligada, a reversão da negociação também não acontece.
+  if (!(await readCompanySettings(tx, actor.companyId)).crmStatusAutomation) return effect;
   // As leituras abaixo rodam depois do lock da negociação: um cancelamento concorrente já commitado fica visível.
   if (!(await currentWinIsAutomatic(tx, actor.companyId, opportunity.id))) return effect;
   if (await hasOtherConfirmedProposalSale(tx, actor.companyId, opportunity.id, sale.saleId)) return effect;

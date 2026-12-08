@@ -255,6 +255,28 @@ describe('criar_reuniao', () => {
     expect(deal.commercialStatus).toBe('QUALIFIED');
   });
 
+  it('com a automação do CRM desligada (Spec Configurações T6), o resumo não promete qualificação e a chave de confirmação marca qualifica:n', async () => {
+    const setCrmAutomation = (value: boolean) => f.db.insert(s.companySettings).values({ companyId: f.seed.companyId, crmStatusAutomation: value })
+      .onConflictDoUpdate({ target: s.companySettings.companyId, set: { crmStatusAutomation: value } });
+    await setCrmAutomation(false);
+    try {
+      const lia = await f.lead('Lia Campos', { phone: '11955551111', serviceId: f.service.id });
+      const ctx = await f.neroContext();
+      const result = proposed(await one(ctx, 'criar_reuniao', { lead: lia.leadId, data: '2041-01-15', inicio: '10:00', duracao_minutos: 60 }));
+      expect(result.summary).toContain('1. Reunião com Lia Campos (negociação: Consultoria);');
+      expect(result.summary).not.toContain('Qualificada');
+      const [action] = await f.db.select().from(s.assistantActions).where(eq(s.assistantActions.id, result.actionId));
+      const keys = (action.arguments as { operationConfirmationKeys: string[] }).operationConfirmationKeys;
+      expect(keys).toHaveLength(1);
+      expect(keys[0]).toContain('|qualifica:n|');
+      expect(await nero.actions.confirm(result.actionId, ctx)).toMatchObject({ status: 'EXECUTED' });
+      const [deal] = await f.db.select().from(s.crmOpportunities).where(eq(s.crmOpportunities.id, String(lia.opportunityId)));
+      expect(deal.commercialStatus).toBe('NEW');
+    } finally {
+      await setCrmAutomation(true);
+    }
+  });
+
   it('RN-05: duas negociações exigem escolha; null fica sem; arquivada é recusada', async () => {
     const elias = await f.lead('Elias Prado', { email: 'elias@example.test' });
     const ctx = await f.neroContext();

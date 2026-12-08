@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent, ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router';
-import { Bot, ChevronDown, ChevronLeft, ChevronRight, Menu, Plus, X } from 'lucide-react';
+import { Bot, ChevronDown, ChevronLeft, ChevronRight, Menu, Plus, Settings, X } from 'lucide-react';
 import { canOpenScreen, type ScreenGroup, type ScreenId, type ScreenViewer } from '@gestaonf/permissions';
 import type { Company, User } from '../api/client';
 import { UserAvatar } from './UserAvatar';
@@ -215,6 +215,9 @@ export function WorkspaceLayout({ user, companies, operationCompanyId, supportCo
             <UserAvatar user={user} className="header-avatar workspace-profile__avatar" />
             <span className="workspace-profile__text"><strong title={user.name}>{user.name}</strong><small>Meu perfil</small></span>
           </Link>
+          {!onboarding && <Link to="/config" className="workspace-settings-link" aria-label="Configurações" title="Configurações" aria-current={section === 'settings' ? 'page' : undefined} onClick={closeNavigation}>
+            <Settings size={18} aria-hidden="true" />
+          </Link>}
         </div>
       </div>
     </aside>

@@ -8,7 +8,7 @@ Entrega: migration `0017_crm_meetings.sql`, API CRM e worker de notificações i
 - Reutilizar referências de leads e usuários; participantes externos recebem dados próprios.
 - Agenda paginada por janela de tempo; filtros por responsável, contato, negociação, modalidade, situação e busca.
 - Editar conteúdo, responsável e regras; reagendar, concluir, cancelar, registrar ausência e reabrir explicitamente.
-- Qualificar somente a oportunidade escolhida em NEW, CONTACTING, LOST ou DISQUALIFIED, quando a automação está ativa; WON não é reaberto. Cancelar a reunião não encerra a negociação nem desfaz a qualificação.
+- Qualificar somente a oportunidade escolhida em NEW, CONTACTING, LOST ou DISQUALIFIED, quando `company_settings.crm_status_automation` está ligada (Spec Configurações D5); WON não é reaberto. Cancelar a reunião não encerra a negociação nem desfaz a qualificação.
 - Guardar eventos completos com antes/depois, inclusive participantes e regras de lembrete.
 - Notificar o responsável por meio de uma caixa interna persistida; marcar mensagens como lidas.
 
@@ -33,7 +33,7 @@ Todas as rotas usam autenticação e `X-Company-Id`. Os contratos de entrada est
 | PATCH | `/crm/meetings/:id/status` | COMPLETED, CANCELED ou NO_SHOW; expectedVersion |
 | POST | `/crm/meetings/:id/reopen` | Retornar a SCHEDULED; expectedVersion e checagem de horário |
 | GET | `/crm/meetings/:id/history` | Histórico paginado do compromisso |
-| GET/PATCH | `/crm/meeting-settings` | Automação, antecedência padrão e política de conflito |
+| GET/PATCH | `/crm/meeting-settings` | Antecedência padrão e política de conflito. A qualificação ao agendar segue `company_settings.crm_status_automation` (Spec Configurações D5); enviar `qualifyOpportunityOnMeeting` devolve 400 |
 | GET | `/crm/notifications` | Caixa do usuário/empresa; filtro unreadOnly |
 | PATCH | `/crm/notifications/:id/read` | Marcar lida; somente destinatário |
 

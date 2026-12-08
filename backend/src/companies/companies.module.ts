@@ -6,6 +6,8 @@ import { CompaniesController } from './companies.controller.js';
 import { CompaniesService } from './companies.service.js';
 import { CompanyLogoController } from './company-logo.controller.js';
 import { CompanyLogoService } from './company-logo.service.js';
+import { CompanySettingsController } from './company-settings.controller.js';
+import { CompanySettingsService } from './company-settings.service.js';
 
-@Module({ imports: [AuthModule, AccountsModule, FilesModule], controllers: [CompaniesController, CompanyLogoController], providers: [CompaniesService, CompanyLogoService], exports: [CompaniesService, CompanyLogoService] })
+@Module({ imports: [AuthModule, AccountsModule, FilesModule], controllers: [CompaniesController, CompanyLogoController, CompanySettingsController], providers: [CompaniesService, CompanyLogoService, CompanySettingsService], exports: [CompaniesService, CompanyLogoService, CompanySettingsService] })
 export class CompaniesModule {}

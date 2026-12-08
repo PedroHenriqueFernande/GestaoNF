@@ -57,6 +57,10 @@ async function setStatus(id: string, status: Status) {
     expectedVersion: current.version, status, ...(withReason ? { reasonCode: 'PRICE', reasonText: 'Sem orçamento' } : {}),
   }));
 }
+async function setCrmAutomation(value: boolean) {
+  await db.insert(s.companySettings).values({ companyId: company, crmStatusAutomation: value })
+    .onConflictDoUpdate({ target: s.companySettings.companyId, set: { crmStatusAutomation: value } });
+}
 async function statusChanges(opportunityId: string) {
   return db.select().from(s.crmActivities)
     .where(and(eq(s.crmActivities.opportunityId, opportunityId), eq(s.crmActivities.kind, 'STATUS_CHANGED')))
@@ -169,7 +173,7 @@ describe('lead novo entra como NEW (RN-1)', () => {
 
 describe('reunião: casos sem mudança de regra', () => {
   it.each(STATUSES)('status inicial %s com a automação desligada não muda', async (initial) => {
-    await meetings.updateSettings(ctx(), { expectedVersion: 1, qualifyOpportunityOnMeeting: false });
+    await setCrmAutomation(false);
     const lead = await newLead();
     await setStatus(lead.opportunityId, initial);
     const result = await schedule(lead.leadId, lead.opportunityId);
@@ -366,14 +370,35 @@ describe('cancelamento: histórico e configuração', () => {
     expect((await statusChanges(lead.opportunityId)).filter(a => a.causeReference?.startsWith('sale-cancel:'))).toHaveLength(2);
   });
 
-  it('a reversão independe do toggle atual de ganho automático (RN-14)', async () => {
+  it('com a automação desligada depois do ganho automático, o cancelamento não reverte a negociação (Spec Configurações D5)', async () => {
     const lead = await newLead();
-    const saleId = await confirmedSale(await acceptedProposal(lead.opportunityId));
-    await proposals.updateSettings(ctx(), { expectedVersion: 1, winOpportunityOnProposalConversion: false });
-    const [settings] = await db.select({ win: s.crmSettings.winOpportunityOnProposalConversion }).from(s.crmSettings).where(eq(s.crmSettings.companyId, company));
-    expect(settings.win).toBe(false);
+    const proposalId = await acceptedProposal(lead.opportunityId);
+    const saleId = await confirmedSale(proposalId);
+    expect((await opportunity(lead.opportunityId)).commercialStatus).toBe('WON');
+    await setCrmAutomation(false);
     await cancel(saleId);
-    expect(await opportunity(lead.opportunityId)).toMatchObject({ commercialStatus: 'QUALIFIED', closedAt: null });
+    expect((await opportunity(lead.opportunityId)).commercialStatus).toBe('WON');
+    const [proposal] = await db.select().from(s.crmProposals).where(eq(s.crmProposals.id, proposalId));
+    expect(proposal.status).toBe('ACCEPTED');
+  });
+});
+
+describe('chave única desligada (Spec Configurações T6)', () => {
+  it('reunião não qualifica', async () => {
+    await setCrmAutomation(false);
+    const lead = await newLead();
+    const result = await schedule(lead.leadId, lead.opportunityId);
+    expect(result.opportunityQualified).toBe(false);
+    expect((await opportunity(lead.opportunityId)).commercialStatus).toBe('NEW');
+  });
+  it('confirmação não leva para Ganho e a proposta vira CONVERTED', async () => {
+    await setCrmAutomation(false);
+    const lead = await newLead();
+    const proposalId = await acceptedProposal(lead.opportunityId);
+    await confirmedSale(proposalId);
+    expect((await opportunity(lead.opportunityId)).commercialStatus).not.toBe('WON');
+    const [proposal] = await db.select().from(s.crmProposals).where(eq(s.crmProposals.id, proposalId));
+    expect(proposal.status).toBe('CONVERTED');
   });
 });
 

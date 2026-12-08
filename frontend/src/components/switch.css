@@ -1,0 +1,30 @@
+/* Switch nativo: <input type="checkbox" role="switch" className="switch">. Único estilo do projeto (Spec Configurações §10). */
+.switch {
+  appearance: none;
+  display: inline-grid;
+  align-items: center;
+  flex: none;
+  width: 32px;
+  height: 18px;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--muted);
+  border-radius: 20px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.switch::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.switch:checked { border-color: var(--primary); background: var(--primary); }
+.switch:checked::before { transform: translateX(14px); background: var(--surface); }
+.switch:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.switch:disabled { cursor: default; opacity: .6; }
+/* Só transform (composite) e cores; sem animação para quem pede movimento reduzido. */
+@media (prefers-reduced-motion: no-preference) {
+  .switch, .switch::before { transition: transform 120ms cubic-bezier(.2, 0, 0, 1), background-color 120ms cubic-bezier(.2, 0, 0, 1), border-color 120ms cubic-bezier(.2, 0, 0, 1); }
+}

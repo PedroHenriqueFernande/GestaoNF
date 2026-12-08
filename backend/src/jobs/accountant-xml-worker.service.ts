@@ -2,7 +2,7 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { AccountantXmlDeliveryService } from '../fiscal/accountant-xml-delivery.service.js';
 
-/** Envio automático dos XMLs ao contador: tenta de hora em hora; a janela (dias 1 a 5, após 06h locais) é decidida no serviço. */
+/** Envio automático dos XMLs ao contador: tenta de hora em hora; a janela (dias 1 a 5, após 06h locais) é decidida no serviço. Empresas com a chave `accountantXmlAutoSend` desligada ficam de fora. */
 @Injectable()
 export class AccountantXmlWorkerService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(AccountantXmlWorkerService.name);

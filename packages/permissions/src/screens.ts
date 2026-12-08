@@ -25,6 +25,7 @@ export const SCREENS = {
   'fiscal-tax': { path: '/fiscal/tributacao', label: 'Controle de tributação', group: 'fiscal', menu: true, requires: 'fiscal.tax' },
   nero: { path: '/nero', label: 'Nero', group: null, menu: false, requires: 'nero.use' },
   profile: { path: '/meu-perfil', label: 'Meu perfil', group: null, menu: false, requires: 'ANY_MEMBER' },
+  settings: { path: '/config', label: 'Configurações', group: null, menu: false, requires: 'ANY_MEMBER' },
 } as const satisfies Record<string, ScreenDefinition>;
 
 export type ScreenId = keyof typeof SCREENS;

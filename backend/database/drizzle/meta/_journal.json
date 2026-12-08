@@ -512,6 +512,13 @@
       "when": 1796746412344,
       "tag": "0072_accountant_xml_delivery",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1796758676221,
+      "tag": "0073_company_settings",
+      "breakpoints": true
     }
   ]
 }

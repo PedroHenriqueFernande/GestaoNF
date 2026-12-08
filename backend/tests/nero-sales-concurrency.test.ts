@@ -44,9 +44,9 @@ describe('cancelar_venda', () => {
   });
 
   it('reabre a proposta sem prometer reversão da negociação com ganho automático desligado', async () => {
-    const ownerCtx = { userId: f.seed.ownerId, companyId: f.seed.companyId };
-    const settings = await f.proposals.settings(ownerCtx);
-    await f.proposals.updateSettings(ownerCtx, { expectedVersion: settings.version, winOpportunityOnProposalConversion: false });
+    const setCrmAutomation = (value: boolean) => f.db.insert(s.companySettings).values({ companyId: f.seed.companyId, crmStatusAutomation: value })
+      .onConflictDoUpdate({ target: s.companySettings.companyId, set: { crmStatusAutomation: value } });
+    await setCrmAutomation(false);
     try {
       const { sale, proposalId, opportunityId } = await confirmedProposal();
       const ctx = await f.neroContext();
@@ -59,8 +59,7 @@ describe('cancelar_venda', () => {
       expect(proposal.status).toBe('ACCEPTED');
       expect(opportunity.commercialStatus).toBe('NEW');
     } finally {
-      const current = await f.proposals.settings(ownerCtx);
-      await f.proposals.updateSettings(ownerCtx, { expectedVersion: current.version, winOpportunityOnProposalConversion: true });
+      await setCrmAutomation(true);
     }
   });
 

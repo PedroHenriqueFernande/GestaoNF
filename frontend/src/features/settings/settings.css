@@ -1,0 +1,35 @@
+/* Tela /config: cards de 10px, controles de 6px, sem botões em pílula. */
+/* Largura única para cabeçalho e cards (como a .xml-page): o seletor de empresa alinha com a borda dos cards. */
+.settings-page { display: grid; gap: 20px; align-content: start; padding: 24px; max-width: 808px; margin: 0 auto; width: 100%; }
+.settings-page:focus { outline: none; }
+.settings-page__header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; }
+.settings-page__header > div:first-child { flex: 1 1 320px; min-width: 0; }
+.settings-page__title { margin: 0; font-family: var(--display-font); font-size: 24px; letter-spacing: -.02em; color: var(--text); }
+.settings-page__lead { margin: 4px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.settings-cards { display: grid; gap: 16px; }
+.settings-card { display: grid; gap: 12px; padding: 18px 20px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: 0 1px 2px #182a3708; }
+.settings-card h2 { margin: 0; font-size: 15px; font-weight: 720; color: var(--text); }
+.settings-card__hint { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.settings-card__hint a { color: var(--primary); font-weight: 620; }
+.setting-switch { display: grid; gap: 6px; }
+.setting-switch__label { display: inline-flex; align-items: center; gap: 10px; width: fit-content; max-width: 100%; font-size: 14px; font-weight: 620; color: var(--text); cursor: pointer; }
+.setting-switch__label:has(input:disabled) { cursor: not-allowed; }
+.setting-switch__description { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.setting-switch__denied { margin: 0; font-size: 12px; color: var(--muted); }
+.settings-status { margin: 0; color: var(--muted); font-size: 13px; }
+.settings-alert { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid #f4d6d2; border-radius: 6px; background: #fff1ef; color: #a22c26; font-size: 13px; }
+.settings-alert button { min-height: 28px; padding: 0 10px; border: 1px solid #e3b9b4; border-radius: 6px; background: #fff; color: inherit; font-size: 12px; font-weight: 650; }
+.settings-alert button:hover { background: #fdf6f5; }
+.settings-page .is-spinning { color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+  .settings-page .is-spinning { animation: settings-spin .85s linear infinite; }
+}
+@keyframes settings-spin { to { transform: rotate(360deg); } }
+@media (max-width: 640px) { .settings-page { padding: 16px; } .settings-card { padding: 16px; } }
+
+/* Seletor de empresa: mesmo desenho do filtro das telas fiscais. */
+.settings-page__company { flex: 0 1 360px; display: grid; }
+.settings-page__company label { display: block; margin-bottom: 6px; color: #294453; font-size: 12px; font-weight: 650; }
+.settings-page__company select { width: 100%; min-height: 38px; padding: 8px 10px; border: 1px solid #cbdce4; border-radius: 6px; background: #fff; color: #173242; font: inherit; font-weight: 450; }
+.settings-page__company select:focus-visible { outline: 2px solid #2c91aa; outline-offset: 1px; }
+@media (max-width: 600px) { .settings-page__company { flex-basis: 100%; } }

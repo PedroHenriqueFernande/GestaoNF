@@ -289,7 +289,7 @@ export type MeetingList = { items: Meeting[]; total: number; limit: number; offs
 export type MeetingFilters = { from: string; to: string; assignedUserId?: string; contactId?: string; opportunityId?: string; status?: MeetingStatus; search?: string };
 export type MeetingCreateInput = { contactId: string; opportunityId?: string | null; assignedUserId?: string; startsAt: string; endsAt: string; timezone: string; meetingUrl?: string | null; participants: MeetingParticipant[]; reminderMinutes?: number[]; allowConflict: boolean };
 export type MeetingConflict = Pick<Meeting, 'id' | 'startsAt' | 'endsAt'>;
-export type MeetingSettings = { companyId: string; qualifyOpportunityOnMeeting: boolean; defaultReminderMinutes: number | null; conflictPolicy: 'WARN' | 'ALLOW'; version: number };
+export type MeetingSettings = { companyId: string; defaultReminderMinutes: number | null; conflictPolicy: 'WARN' | 'ALLOW'; version: number };
 export type MeetingNotification = { id: string; meetingId: string; title: string; body: string; createdAt: string; readAt: string | null };
 export type ProposalStatus = 'DRAFT' | 'SENT' | 'ACCEPTED' | 'DECLINED' | 'CONVERTED';
 export type ProposalItemInput = { serviceId: string; quantity: string; unitPrice: string; description?: string | null; discountType: 'AMOUNT' | 'PERCENT'; discountInput: string };
@@ -303,7 +303,10 @@ export type ProposalListItem = Proposal & { hasActiveSale: boolean };
 export type ProposalList = { items: ProposalListItem[]; total: number; limit: number; offset: number; summary: { total: number; totalAmount: string; sent: number; accepted: number; converted: number } };
 export type ProposalPrefill = { contact?: CrmLead; customer?: Customer | null; customerCandidates?: Pick<Customer, 'id' | 'name' | 'kind' | 'taxId' | 'status'>[]; customerDraft?: { kind: 'PF' | 'PJ' | null; taxId: string | null; email: string | null; phone: string | null }; service?: Service | null; suggestedItems?: ProposalItemInput[]; requiresCustomerDetails?: boolean; requiresServiceSelection?: boolean; opportunities?: CrmOpportunityRecord[]; contacts?: { id: string; name: string }[]; requiresOpportunitySelection?: boolean; requiresOpportunityCreation?: boolean };
 export type ProposalEvent = { id: string; eventType: string; actorType: string; reason: string | null; recordedAt: string };
-export type ProposalSettings = { companyId: string; winOpportunityOnProposalConversion: boolean; proposalSentStageId: string | null; version: number };
+export type ProposalSettings = { companyId: string; proposalSentStageId: string | null; version: number };
+export type CompanySettingsValues = { cancelSaleOnNfseCancel: boolean; accountantXmlAutoSend: boolean; crmStatusAutomation: boolean };
+/** GET/PATCH /company-settings (Spec Configurações §6). */
+export type CompanySettings = { companyId: string; version: number; settings: CompanySettingsValues; canEdit: CompanySettingsValues; context: { accountingEmailConfigured: boolean } };
 export type ApiIssue = { path: string; message: string; code?: string };
 
 export class ApiError extends Error {
@@ -701,7 +704,10 @@ export const api = {
   proposalPdf: (companyId: string, id: string) => requestBlob(`/crm/proposals/${id}/pdf`, companyId),
   deleteProposal: (companyId: string, id: string) => request<void>(`/crm/proposals/${id}`, { method: 'DELETE' }, { companyId }),
   proposalSettings: (companyId: string) => request<ProposalSettings>('/crm/proposal-settings', {}, { companyId }),
-  updateProposalSettings: (companyId: string, input: { expectedVersion: number; winOpportunityOnProposalConversion?: boolean; proposalSentStageId?: string | null }) => request<ProposalSettings>('/crm/proposal-settings', { method: 'PATCH', body: json(input) }, { companyId }),
+  companySettings: (companyId: string) => request<CompanySettings>('/company-settings', {}, { companyId }),
+  updateCompanySettings: (companyId: string, input: { expectedVersion: number } & Partial<CompanySettingsValues>) =>
+    request<CompanySettings>('/company-settings', { method: 'PATCH', body: json(input) }, { companyId }),
+  updateProposalSettings: (companyId: string, input: { expectedVersion: number; proposalSentStageId?: string | null }) => request<ProposalSettings>('/crm/proposal-settings', { method: 'PATCH', body: json(input) }, { companyId }),
   meetings: (companyId: string, filters: MeetingFilters, offset = 0, limit = 100) => {
     const query = new URLSearchParams({ from: filters.from, to: filters.to, offset: String(offset), limit: String(limit) });
     for (const [key, value] of Object.entries(filters)) if (key !== 'from' && key !== 'to' && value) query.set(key, value);
@@ -723,7 +729,7 @@ export const api = {
   reopenMeeting: (companyId: string, id: string, expectedVersion: number, allowConflict: boolean) => request<Meeting>(`/crm/meetings/${id}/reopen`, { method: 'POST', body: json({ expectedVersion, allowConflict }) }, { companyId }),
   meetingHistory: (companyId: string, id: string, offset = 0) => request<{ items: { id: string; kind: string; actorType: string; occurredAt: string }[]; total: number }>(`/crm/meetings/${id}/history?limit=50&offset=${offset}`, {}, { companyId }),
   meetingSettings: (companyId: string) => request<MeetingSettings>('/crm/meeting-settings', {}, { companyId }),
-  updateMeetingSettings: (companyId: string, input: { expectedVersion: number; qualifyOpportunityOnMeeting?: boolean; defaultReminderMinutes?: number | null; conflictPolicy?: 'WARN' | 'ALLOW' }) => request<MeetingSettings>('/crm/meeting-settings', { method: 'PATCH', body: json(input) }, { companyId }),
+  updateMeetingSettings: (companyId: string, input: { expectedVersion: number; defaultReminderMinutes?: number | null; conflictPolicy?: 'WARN' | 'ALLOW' }) => request<MeetingSettings>('/crm/meeting-settings', { method: 'PATCH', body: json(input) }, { companyId }),
   meetingNotifications: (companyId: string) => request<{ items: MeetingNotification[]; total: number }>('/crm/notifications?limit=100&offset=0', {}, { companyId }),
   readMeetingNotification: (companyId: string, id: string) => request<MeetingNotification>(`/crm/notifications/${id}/read`, { method: 'PATCH', body: '{}' }, { companyId }),
   whatsappLinkStatus: (companyId: string) => request<WhatsAppLinkStatus>('/integrations/whatsapp/link/status', {}, { companyId }),

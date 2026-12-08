@@ -47,8 +47,8 @@ export function MeetingDialog({ companyId, timezone, userId, meetingId, preset, 
   const [chosenContact, setChosenContact] = useState(preset?.name ?? '');
   const leads = useQuery({ queryKey: ['meeting-leads', companyId, debouncedSearch], queryFn: () => api.crmLeads(companyId, debouncedSearch), enabled: !!companyId && !meetingId && debouncedSearch.length >= 2 && !chosenContact });
   const opportunities = useQuery({ queryKey: ['meeting-opportunities', companyId, form.contactId], queryFn: () => api.crmOpportunities(companyId, { contactId: form.contactId }, 0, 100), enabled: !!companyId && !meetingId && !!form.contactId });
-  // Mesma chave da tela da Agenda: o cache é compartilhado. Quem agenda (agenda.manage) tem agenda.access.
-  const meetingSettings = useQuery({ queryKey: ['meeting-settings', companyId], queryFn: () => api.meetingSettings(companyId), enabled: !!companyId && !meetingId });
+  // A automação dos status vem das Configurações da empresa (rota para qualquer membro, sem permissão extra).
+  const companySettings = useQuery({ queryKey: ['company-settings', companyId], queryFn: () => api.companySettings(companyId), enabled: !!companyId && !meetingId });
   const [error, setError] = useState('');
   const [conflicts, setConflicts] = useState<MeetingConflict[]>([]);
   const [confirmedConflict, setConfirmedConflict] = useState(false);
@@ -136,7 +136,7 @@ export function MeetingDialog({ companyId, timezone, userId, meetingId, preset, 
   const busy = save.isPending || changeStatus.isPending;
   const canEdit = manage && !!companyId && !!activeTimezone && (!meetingId || (loaded && selected?.status === 'SCHEDULED'));
   const linkedStatus = opportunities.data?.items.find((item) => item.id === form.opportunityId)?.commercialStatus;
-  const reopensOpportunity = !meetingId && meetingSettings.data?.qualifyOpportunityOnMeeting === true
+  const reopensOpportunity = !meetingId && companySettings.data?.settings.crmStatusAutomation === true
     && (linkedStatus === 'LOST' || linkedStatus === 'DISQUALIFIED');
   const toggleReminder = (minutes: number) => set('reminderMinutes', form.reminderMinutes.includes(minutes) ? form.reminderMinutes.filter((item) => item !== minutes) : [...form.reminderMinutes, minutes].sort((a, b) => a - b));
   return <RegistrationDialog

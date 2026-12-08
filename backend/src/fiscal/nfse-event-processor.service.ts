@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { and, eq, type SQL } from 'drizzle-orm';
-import { nfseDocumentEvents, nfseDocuments, nfseDps, nfseEvents, nfseTransmissionAttempts } from '@gestaonf/database/schema';
+import { integrationOutbox, nfseDocumentEvents, nfseDocuments, nfseDps, nfseEvents, nfseTransmissionAttempts } from '@gestaonf/database/schema';
 import { DatabaseService } from '../database/database.module.js';
 import { CertificateService } from './certificate.service.js';
 import { EMISSION_SKEW_MS, hash } from './nfse-contract.js';
@@ -146,6 +146,8 @@ export class NfseEventProcessorService {
       await tx.update(nfseDocumentEvents).set({ status: 'REGISTERED', officialXml: xml, officialXmlSha256: hash(xml), sequenceNumber: registered.sequence, processedAt: registered.processedAt, lastError: null, nextActionAt: null, updatedAt: new Date() }).where(eq(nfseDocumentEvents.id, event.id));
       await tx.update(nfseDocuments).set({ status: 'CANCELLED', cancelledAt: registered.processedAt, substitutionReasonCode: null, substitutionReasonText: null, substitutionOpenedByUserId: null, substitutionOpenedAt: null, substitutionSaleVersion: null })
         .where(and(eq(nfseDocuments.companyId, document.companyId), eq(nfseDocuments.id, document.id), eq(nfseDocuments.status, 'AUTHORIZED')));
+      // Efeito na venda em transação própria (Spec Configurações D10). O retorno antecipado acima evita job duplicado.
+      if (event.cancelSale) await tx.insert(integrationOutbox).values({ topic: 'nfse.sale_cancel', aggregateId: event.id, payload: { companyId: event.companyId, eventId: event.id } });
       if (dps.emissionId) await tx.insert(nfseEvents).values({ companyId: dps.companyId, emissionId: dps.emissionId, dpsId: dps.id, action: 'CANCELLED', message: `NFS-e ${document.number} cancelada em ${NFSE_ENVIRONMENTS[environment].label}.` });
     });
   }

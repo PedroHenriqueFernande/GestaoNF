@@ -284,3 +284,47 @@ describe('worker: sem sobreposição', () => {
     } finally { vi.useRealTimers(); }
   });
 });
+
+describe('chave do envio automático (Spec Configurações RF2, T8)', () => {
+  const setAutoSend = (companyId: string, value: boolean) => env.db.insert(s.companySettings).values({ companyId, accountantXmlAutoSend: value })
+    .onConflictDoUpdate({ target: s.companySettings.companyId, set: { accountantXmlAutoSend: value } });
+
+  it('desligada: nenhuma linha, nem EMPTY; religada no dia 2, envia', async () => {
+    const { world, sale } = await productionWorld(env.db);
+    await seedDocument(env.db, world, sale, { number: 1, authorizedAt: NOV });
+    await setAutoSend(world.company, false);
+    await automation(env.db).runMonthlyAutomation(DAY1_0600);
+    expect(await automatic(env.db, world.company)).toHaveLength(0);
+    await setAutoSend(world.company, true);
+    await automation(env.db).runMonthlyAutomation(DAY2);
+    expect(await automatic(env.db, world.company)).toEqual([expect.objectContaining({ period: '2026-11-01', status: 'QUEUED' })]);
+  });
+
+  it('desligada, mês sem notas também não gera linha EMPTY', async () => {
+    const { world } = await productionWorld(env.db);
+    await setAutoSend(world.company, false);
+    await automation(env.db).runMonthlyAutomation(DAY1_0600);
+    expect(await automatic(env.db, world.company)).toHaveLength(0);
+  });
+
+  it('desligada entre a seleção e a trava: SKIPPED, sem linha', async () => {
+    const { world, sale } = await productionWorld(env.db);
+    await seedDocument(env.db, world, sale, { number: 1, authorizedAt: NOV });
+    const service = automation(env.db);
+    const target = service as unknown as { claimAutomatic: (...args: unknown[]) => Promise<boolean> };
+    const original = target.claimAutomatic.bind(service);
+    vi.spyOn(target, 'claimAutomatic').mockImplementation(async (...args) => { await setAutoSend(world.company, false); return original(...args); });
+    try {
+      await service.runMonthlyAutomation(DAY1_0600);
+      expect(await automatic(env.db, world.company)).toHaveLength(0);
+    } finally { vi.restoreAllMocks(); }
+  });
+
+  it('o envio manual não depende da chave', async () => {
+    const { world, sale } = await productionWorld(env.db);
+    await seedDocument(env.db, world, sale, { number: 1, authorizedAt: NOV });
+    await setAutoSend(world.company, false);
+    const result = await automation(env.db).sendManual(world.company, world.owner, randomUUID(), { year: 2026, month: 11 });
+    expect(result.status).toBe('QUEUED');
+  });
+});

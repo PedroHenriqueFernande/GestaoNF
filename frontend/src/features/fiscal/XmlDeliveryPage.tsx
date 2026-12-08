@@ -71,6 +71,9 @@ function XmlDeliveryForm({ companyId, canOpenCompany, onAccessError, onNotice }:
     placeholderData: keepPreviousData,
   });
   useEffect(() => { if (isAccessError(summary.error)) onAccessError(summary.error); }, [summary.error, onAccessError]);
+  // Linha informativa: enquanto carrega ou se falhar, não aparece e não bloqueia o envio manual (Spec Configurações D7).
+  const companySettings = useQuery({ queryKey: ['company-settings', companyId], queryFn: () => api.companySettings(companyId) });
+  const autoSend = companySettings.data?.settings.accountantXmlAutoSend;
 
   const today = new Date();
   const [currentYear, currentMonth] = (summary.data?.currentPeriod ?? `${today.getFullYear()}-${pad(today.getMonth() + 1)}`).split('-').map(Number);
@@ -110,6 +113,9 @@ function XmlDeliveryForm({ companyId, canOpenCompany, onAccessError, onNotice }:
         <div>
           <h2 id="xml-delivery-heading">XMLs das notas de produção</h2>
           <p>Entram as NFS-e de produção autorizadas no mês escolhido, pelo horário da empresa.</p>
+          {autoSend !== undefined && <p className="xml-delivery__auto" role="status">
+            {autoSend ? 'Envio automático ligado: os XMLs do mês anterior são enviados entre os dias 1 e 5.' : 'Envio automático desligado.'} <Link to="/config">Ajustar em Configurações</Link>
+          </p>}
         </div>
         <button type="button" className="button button--secondary" onClick={() => setHistoryOpen(true)}><History size={16} aria-hidden="true" /> Histórico</button>
       </div>

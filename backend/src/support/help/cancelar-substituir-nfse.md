@@ -7,7 +7,7 @@ palavras-chave: [cancelar nota, cancelamento, substituir nota, substituição, e
 ## O que é
 Depois que uma NFS-e é autorizada, você pode **cancelar** a nota ou **substituí-la** por outra corrigida. As ações ficam no menu **⋯** do pedido no **Portal de Serviços**. Cancelar exige a permissão **Cancelar NFS-e**, e substituir exige **Corrigir NFS-e (substituição)**. O cancelamento e a substituição usam sempre o ambiente em que a nota foi emitida (Homologação ou Produção).
 
-- **Cancelar**: a nota é cancelada no ambiente nacional e **não pode ser desfeita**. A venda continua confirmada e o financeiro não muda. Depois do cancelamento, você pode emitir outra nota, se precisar.
+- **Cancelar**: a nota é cancelada no ambiente nacional e **não pode ser desfeita**. Se a opção **Cancelar nota cancela venda** estiver ligada em **Configurações**, quando a última nota ativa do pedido for cancelada o pedido também é cancelado e os recebimentos dele são estornados. Com a opção desligada, a venda continua confirmada e o financeiro não muda. Depois do cancelamento, você pode emitir outra nota, se precisar.
 - **Substituir**: a venda fica editável para você corrigir o que for preciso e emitir uma nota substituta. A nota atual só deixa de valer quando a nova for autorizada. Para MEI e ME/EPP, a competência, o tomador e o valor do serviço não podem mudar. Se o erro estiver em um deles, cancele a nota e emita outra.
 
 ## Passo a passo

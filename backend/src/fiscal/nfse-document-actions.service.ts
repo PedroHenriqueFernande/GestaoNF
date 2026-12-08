@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { and, desc, eq, inArray, ne } from 'drizzle-orm';
 import { companies, integrationOutbox, nfseDocumentEvents, nfseDocuments, nfseDps, nfseEvents, saleItems, sales } from '@gestaonf/database/schema';
 import { DatabaseService } from '../database/database.module.js';
@@ -9,7 +9,10 @@ import { NfsePreviewService } from './nfse-preview.service.js';
 import { saleFiscalState } from './sale-fiscal-state.js';
 import type { NfseCancelInput, NfseSubstitutionInput } from './nfse.schemas.js';
 import type { NfseSnapshot } from './nfse.types.js';
-import { requireMembershipPermission, requireMembershipPolicy } from '../permissions/permission-resolver.js';
+import { requireMembershipPermission, requireMembershipPolicy, resolveActor } from '../permissions/permission-resolver.js';
+import { can } from '../permissions/actor.js';
+import { NFSE_CANCEL_SALE_PERMISSION_MESSAGE } from '@gestaonf/permissions';
+import { readCompanySettings } from '../companies/company-settings.js';
 
 /** JSON with sorted keys: PostgreSQL's jsonb does not preserve key order, so stored and freshly built snapshots must be compared canonically. */
 export function canonicalJson(value: unknown): string {
@@ -23,6 +26,7 @@ type Tx = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
 const publicEvent = (event: typeof nfseDocumentEvents.$inferSelect) => ({
   id: event.id, documentId: event.documentId, eventType: event.eventType, reasonCode: event.reasonCode, reasonText: event.reasonText,
   status: event.status, lastError: event.lastError, sequenceNumber: event.sequenceNumber, processedAt: event.processedAt, createdAt: event.createdAt,
+  cancelSale: event.cancelSale, saleEffect: event.saleEffect, saleEffectAt: event.saleEffectAt,
 });
 
 /** Commands the user can issue over an already authorized NFS-e: cancel it, or reconsult a cancellation with an unknown result. */
@@ -33,7 +37,7 @@ export class NfseDocumentActionsService {
   async requestCancellation(companyId: string, userId: string, documentId: string, key: string, input: NfseCancelInput) {
     await requireMembershipPermission(this.database.db, userId, companyId, 'sales.nfse_cancel', 'POST /fiscal/nfse/documents/:id/cancel');
     const reasonText = input.reasonText.trim();
-    const requestHash = hash(JSON.stringify({ documentId, reasonCode: input.reasonCode, reasonText }));
+    const requestHash = hash(JSON.stringify({ documentId, reasonCode: input.reasonCode, reasonText, cancelSale: input.cancelSale }));
     const [previous] = await this.database.db.select().from(nfseDocumentEvents).where(and(eq(nfseDocumentEvents.companyId, companyId), eq(nfseDocumentEvents.requestKey, key))).limit(1);
     if (previous) {
       if (previous.requestHash !== requestHash) throw new ConflictException('Esta chave foi usada com outros dados de cancelamento.');
@@ -43,13 +47,23 @@ export class NfseDocumentActionsService {
       const context = await this.lockDocument(tx, companyId, documentId);
       const [sameKey] = await tx.select().from(nfseDocumentEvents).where(and(eq(nfseDocumentEvents.companyId, companyId), eq(nfseDocumentEvents.requestKey, key))).limit(1);
       if (sameKey) { if (sameKey.requestHash !== requestHash) throw new ConflictException('Chave idempotente incompatível.'); return sameKey; }
+      // Retrato da chave (Spec Configurações D9): o usuário confirmou o aviso que viu; se a chave mudou, ele revisa antes.
+      const settings = await readCompanySettings(tx, companyId);
+      if (settings.cancelSaleOnNfseCancel !== input.cancelSale) throw new ConflictException({ code: 'SALE_CANCEL_SETTING_CHANGED', message: 'A opção "Cancelar nota cancela venda" foi alterada. Revise o aviso e confirme novamente.' });
+      // D17: com a chave ligada, cancelar a nota também exclui a venda e estorna os recebimentos.
+      if (input.cancelSale) {
+        const actor = await resolveActor(tx, userId, companyId);
+        if (!actor || !can(actor, 'sales.delete') || !can(actor, 'finance.reverse')) {
+          throw new ForbiddenException({ statusCode: 403, code: 'NFSE_CANCEL_SALE_PERMISSION_REQUIRED', message: NFSE_CANCEL_SALE_PERMISSION_MESSAGE });
+        }
+      }
       if (context.document.status !== 'AUTHORIZED') throw new ConflictException({ code: 'NFSE_NOT_ACTIVE', message: 'Esta NFS-e já foi cancelada ou substituída.' });
       const state = await saleFiscalState(tx, companyId, context.saleId);
       if (state.inProgress) throw new ConflictException({ code: 'NFSE_IN_PROGRESS', message: 'Há uma solicitação fiscal em andamento para esta venda. Aguarde o resultado antes de cancelar a nota.' });
       const [active] = await tx.select({ id: nfseDocumentEvents.id }).from(nfseDocumentEvents).where(and(eq(nfseDocumentEvents.documentId, documentId), eq(nfseDocumentEvents.eventType, CANCELLATION_EVENT), ne(nfseDocumentEvents.status, 'REJECTED'))).limit(1);
       if (active) throw new ConflictException({ code: 'CANCELLATION_ALREADY_REQUESTED', message: 'Já existe um pedido de cancelamento para esta NFS-e.' });
       const [created] = await tx.insert(nfseDocumentEvents).values({ companyId, documentId, environment: context.document.environment, eventType: CANCELLATION_EVENT, reasonCode: input.reasonCode, reasonText,
-        identifier: eventIdentifier(context.document.accessKey), requestKey: key, requestHash, createdByUserId: userId }).returning();
+        identifier: eventIdentifier(context.document.accessKey), requestKey: key, requestHash, createdByUserId: userId, cancelSale: input.cancelSale }).returning();
       await tx.insert(integrationOutbox).values({ topic: 'nfse.event', aggregateId: created.id, payload: { companyId, eventId: created.id } });
       if (context.emissionId) await tx.insert(nfseEvents).values({ companyId, emissionId: context.emissionId, dpsId: context.dpsId, actorUserId: userId, action: 'CANCEL_REQUESTED', message: `Cancelamento da NFS-e ${context.document.number} solicitado (motivo ${input.reasonCode}).` });
       return created;

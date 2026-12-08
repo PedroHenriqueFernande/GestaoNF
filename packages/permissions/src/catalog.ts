@@ -1,6 +1,12 @@
 /** Texto único de toda ação negada por permissão, na API e na interface. */
 export const PERMISSION_DENIED_MESSAGE = 'Você não tem permissão para realizar essa ação.';
 
+/**
+ * Exceção aprovada à mensagem única (Spec Configurações D17): cancelar NFS-e com "Cancelar nota cancela venda" ligada
+ * exige Excluir venda e Cancelar baixa. Usada pela API e pelo diálogo da nota.
+ */
+export const NFSE_CANCEL_SALE_PERMISSION_MESSAGE = 'Você não tem permissão para excluir vendas. Com a opção "Cancelar nota cancela venda" ligada, cancelar esta nota também exclui a venda. Para cancelar só a nota, a opção precisa ser desmarcada em Configurações.';
+
 export const PERMISSION_KEYS = [
   'sales.access', 'sales.create', 'sales.edit', 'sales.delete', 'sales.change_price', 'sales.nfse_issue', 'sales.nfse_cancel', 'sales.nfse_edit', 'sales.attachments_view',
   'finance.access', 'finance.receive', 'finance.reverse', 'finance.edit_dates',

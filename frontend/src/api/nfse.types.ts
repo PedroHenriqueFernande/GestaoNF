@@ -7,7 +7,8 @@ export type NfsePreview = { id: string; hash: string; stale: boolean; saleId: st
   series: { id: string; number: number; nextNumber: string; version: number } | null;
   issuer: NfseParty; customer: NfseParty; customerId: string; simplesOption: string | null; groups: NfseGroup[]; totalAmount: string; input: NfsePreviewInput; issues: NfseIssue[]; emissionIssues: NfseIssue[]; canEmit: boolean };
 export type NfseDocumentStatus = 'AUTHORIZED' | 'CANCELLED' | 'SUBSTITUTED';
-export type NfseCancellation = { id: string; status: 'PENDING' | 'READY' | 'SENDING' | 'UNKNOWN' | 'REGISTERED' | 'REJECTED'; reasonCode: string; reasonText: string; lastError: string | null; createdAt: string };
+export type NfseCancellation = { id: string; status: 'PENDING' | 'READY' | 'SENDING' | 'UNKNOWN' | 'REGISTERED' | 'REJECTED'; reasonCode: string; reasonText: string; lastError: string | null; createdAt: string;
+  cancelSale: boolean; saleEffect: string | null; saleEffectAt: string | null };
 export type NfseDocument = { id: string; number: string; accessKey: string; authorizedAt: string; status: NfseDocumentStatus; cancelledAt: string | null;
   substitution: { reasonCode: string; reasonText: string | null } | null; cancellation: NfseCancellation | null };
 export type NfseEmission = { id: string; saleId: string; environment: string; status: string; createdAt: string; kind: 'ISSUE' | 'SUBSTITUTION'; previousEmissionId: string | null; substitutesDocumentId: string | null;
@@ -16,7 +17,7 @@ export type NfseEmission = { id: string; saleId: string; environment: string; st
 export type NfseSaleState = { inProgress: boolean; companyLocked: boolean; fiscalNotice: { kind: 'EMISSION' | 'CANCELLATION'; message: string } | null; canEditSale: boolean; canCancelSale: boolean; lockReason: string | null; uncoveredItems: number; hasActiveDocuments: boolean;
   emitMode: 'ISSUE' | 'SUBSTITUTION' | null; substitution: { documentId: string; number: string; reasonCode: string; reasonText: string | null } | null;
   activeDocuments: Array<{ id: string; number: string; canSubstitute: boolean; canCancel: boolean }> };
-export type NfseCancelInput = { reasonCode: '1' | '2' | '9'; reasonText: string };
+export type NfseCancelInput = { reasonCode: '1' | '2' | '9'; reasonText: string; cancelSale: boolean };
 export type NfseSubstitutionInput = { reasonCode: '01' | '02' | '03' | '04' | '05' | '99'; reasonText?: string };
 export type NfseRejectionNotice = { kind: 'EMISSION' | 'CANCELLATION'; id: string; companyId: string; companyName: string; saleId: string; orderCode: string; documentNumber: string | null; message: string; createdAt: string };
 export type NfseRejectionFeed = { rejections: NfseRejectionNotice[]; watch: boolean };

@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseService } from '../database/database.module.js';
 import { EMAIL_ATTACHMENT_MAX_BYTES, emailErrorCode, EmailsService, type EmailTransaction } from '../emails/emails.service.js';
 import { companyAvailable } from '../accounts/account-policy.js';
+import { readCompanySettings } from '../companies/company-settings.js';
 import { statusIn } from './company-fiscal-lock.js';
 import { DPS_IN_PROGRESS, EVENT_IN_PROGRESS } from './sale-fiscal-state.js';
 import { ResendProviderService } from '../emails/resend-provider.service.js';
@@ -130,6 +131,7 @@ export class AccountantXmlDeliveryService {
         to_char(date_trunc('month', ${local}) - interval '1 month', 'YYYY-MM-DD') as "period", extract(day from ${local})::int as "localDay"
       from companies c join accounts a on a.id = c.account_id
       where c.accounting_email is not null and ${companyAvailable(sql`c.id`)}
+        and not exists (select 1 from company_settings s where s.company_id = c.id and not s.accountant_xml_auto_send)
         and extract(day from ${local}) between 1 and 5 and extract(hour from ${local}) >= 6
         and not exists (select 1 from accountant_xml_deliveries d where d.company_id = c.id and d.trigger = 'AUTOMATIC'
           and d.period = (date_trunc('month', ${local}) - interval '1 month')::date)
@@ -167,6 +169,8 @@ export class AccountantXmlDeliveryService {
     try {
       return await this.database.db.transaction(async (tx): Promise<AutomaticResult> => {
         if (!(await this.claimAutomatic(tx, c))) return 'SKIPPED';
+        // Chave desligada entre a seleção e a trava (Spec Configurações RF2.2).
+        if (!(await readCompanySettings(tx, c.companyId)).accountantXmlAutoSend) return 'SKIPPED';
         const company = await this.exports.loadCompany(tx, c.companyId);
         if (!company.accountingEmail) return 'SKIPPED';
         const bounds = await this.exports.resolvePeriod(tx, company.timezone, p, now);
@@ -213,6 +217,7 @@ export class AccountantXmlDeliveryService {
     try {
       return await this.database.db.transaction(async (tx): Promise<AutomaticResult> => {
         if (!(await this.claimAutomatic(tx, c))) return 'SKIPPED';
+        if (!(await readCompanySettings(tx, c.companyId)).accountantXmlAutoSend) return 'SKIPPED';
         const company = await this.exports.loadCompany(tx, c.companyId);
         if (!company.accountingEmail) return 'SKIPPED';
         const bounds = await this.exports.resolvePeriod(tx, company.timezone, p, now);

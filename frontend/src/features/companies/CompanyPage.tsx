@@ -230,7 +230,7 @@ export function CompanyPage({ user }: { user: User }) {
             {field('legalName', 'Razão social', { placeholder: 'Nome legal da empresa', wide: true })}
             {select('simplesNationalOption', 'Opção pelo Simples Nacional', [['1', '1 - Não optante'], ['2', '2 - MEI'], ['3', '3 - ME/EPP'], ['4', '4 - Optante pendente']])}
             {field('email', 'E-mail', { type: 'email', placeholder: 'contato@empresa.com.br' })}
-            {field('accountingEmail', 'E-mail contabilidade', { type: 'email', placeholder: 'contabilidade@escritorio.com.br', hint: 'Recebe os XMLs das notas todo dia 1º.' })}
+            {field('accountingEmail', 'E-mail contabilidade', { type: 'email', placeholder: 'contabilidade@escritorio.com.br', hint: 'Recebe os XMLs das notas. Com o envio automático ligado em Configurações, o mês anterior é enviado entre os dias 1 e 5.' })}
             {field('phone', 'Telefone / WhatsApp', { placeholder: '(00) 00000-0000' })}
             {field('municipalRegistration', 'Inscrição municipal', { placeholder: 'Número da inscrição', hint: form.simplesNationalOption === '2' ? 'O MEI não precisa informar a inscrição na nota.' : undefined })}
             {select('simplesIbsCbsRegime', 'Como apura os novos impostos (IBS e CBS)', [['1', 'Ambos pelo Simples Nacional'], ['2', 'CBS pelo Simples; IBS pelo regime regular'], ['3', 'Ambos pelo regime regular']], 'Opcional para emissão.')}

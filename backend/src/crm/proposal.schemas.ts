@@ -34,7 +34,7 @@ export const proposalListOverviewSchema = z.strictObject({ ...scopeQueryFields, 
   .refine(orderedPeriods, 'Período invertido')
   .transform(({ companies: _companies, companyIds: _companyIds, ...filters }) => filters);
 export const proposalSettingsSchema = z.strictObject({
-  expectedVersion: z.number().int().positive(), winOpportunityOnProposalConversion: z.boolean().optional(), proposalSentStageId: idSchema.nullable().optional(),
+  expectedVersion: z.number().int().positive(), proposalSentStageId: idSchema.nullable().optional(),
 }).refine(v => Object.keys(v).some(k => k !== 'expectedVersion'), 'Informe ao menos um campo');
 export type CreateProposal = z.output<typeof createProposalSchema>;
 export type UpdateProposal = z.output<typeof updateProposalSchema>;

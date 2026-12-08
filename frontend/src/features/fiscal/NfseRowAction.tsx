@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Eye, LoaderCircle, Lock, Send } from 'lucide-react';
 import { api, type Sale } from '../../api/client';
@@ -40,6 +40,17 @@ export function NfseRowAction({ sale, access, onNotice }: { sale: Sale; access: 
     onSuccess: () => { setSentAt(Date.now()); refresh(); void queryClient.invalidateQueries({ queryKey: NFSE_REJECTIONS_KEY }); },
     onError: cause => { onNotice(`NFS-e do pedido #${orderCode} não emitida: ${oneLine(message(cause, 'tente novamente.'))}`); refresh(); },
   });
+
+  // Cancelamento com efeito na venda (Spec Configurações D12): o fim do "em andamento" pode ter cancelado a venda e estornado recebimentos.
+  const wasInProgress = useRef(false);
+  useEffect(() => {
+    const inProgress = state.data?.inProgress === true;
+    if (wasInProgress.current && !inProgress) {
+      void queryClient.invalidateQueries({ queryKey: ['sale', companyId, saleId] });
+      void queryClient.invalidateQueries({ queryKey: ['sales'] });
+    }
+    wasInProgress.current = inProgress;
+  }, [state.data?.inProgress, companyId, saleId, queryClient]);
 
   useEffect(() => {
     const data = state.data;

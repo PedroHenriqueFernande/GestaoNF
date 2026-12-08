@@ -8,7 +8,7 @@
 .nfse-dialog > header > button { border: 0; background: transparent; padding: 7px; color: #617789; cursor: pointer; }
 .nfse-dialog__body { overflow: auto; padding: 24px 28px; min-height: 150px; }
 .nfse-alert { display: flex; gap: 9px; background: #fff1ed; border: 1px solid #edc6bc; color: #a04430; border-radius: 5px; padding: 13px 15px; font-size: 12px; white-space: pre-line; line-height: 1.7; }
-.nfse-alert button { margin-left: 10px; color: inherit; text-decoration: underline; border: none; background: transparent; cursor: pointer; }
+.nfse-alert button { margin-left: 10px; color: inherit; text-decoration: underline; border: none; background: transparent; cursor: pointer; flex: none; white-space: nowrap; }
 @media (max-width: 700px) {
   .nfse-backdrop { padding: 8px; }
   .nfse-dialog { max-height: calc(100dvh - 16px); }

@@ -9,6 +9,7 @@ import type { CrmContext } from './crm.schemas.js';
 import type { ConflictInput, CreateMeeting, MeetingListInput, MeetingStatusInput, RescheduleMeeting, UpdateMeeting } from './meeting.schemas.js';
 import { MeetingReminderService } from './meeting-reminder.service.js';
 import { requirePermission } from '../permissions/actor.js';
+import { readCompanySettings } from '../companies/company-settings.js';
 
 type Meeting = typeof crmMeetings.$inferSelect;
 type Participant = CreateMeeting['participants'][number];
@@ -32,7 +33,7 @@ export class MeetingsService {
   }
   private settings(a: CrmAccess, db: CrmDb) {
     return db.select().from(crmSettings).where(eq(crmSettings.companyId, a.companyId)).limit(1)
-      .then(([row]) => row ?? { companyId: a.companyId, qualifyOpportunityOnMeeting: true, defaultReminderMinutes: 30, conflictPolicy: 'WARN', version: 1, createdAt: null, updatedAt: null });
+      .then(([row]) => row ?? { companyId: a.companyId, defaultReminderMinutes: 30, conflictPolicy: 'WARN', version: 1, createdAt: null, updatedAt: null });
   }
   private async activeMember(a: CrmAccess, id: string, db: CrmDb) {
     const [row] = await db.select({ id: users.id }).from(companyUsers).innerJoin(users, eq(users.id, companyUsers.userId))
@@ -119,7 +120,8 @@ export class MeetingsService {
     const card = await this.links(a, input.contactId, input.opportunityId ?? null, tx);
     const conflicts = await this.availability(tx, a, responsible, input.startsAt, input.endsAt, undefined, input.allowConflict);
     const settings = await this.settings(a, tx);
-    const qualified = !!(card && settings.qualifyOpportunityOnMeeting && qualifiableOnMeeting.has(card.commercialStatus));
+    const { crmStatusAutomation } = await readCompanySettings(tx, a.companyId);
+    const qualified = !!(card && crmStatusAutomation && qualifiableOnMeeting.has(card.commercialStatus));
     const [meeting] = await tx.insert(crmMeetings).values({ companyId: a.companyId, contactId: input.contactId, opportunityId: input.opportunityId ?? null,
       assignedUserId: responsible, startsAt: input.startsAt, endsAt: input.endsAt, timezone: input.timezone ?? a.timezone,
       meetingUrl: input.meetingUrl ?? null,
@@ -290,7 +292,7 @@ export class MeetingsService {
     return { items, total: total.value, limit, offset };
   }
   async getSettings(ctx: CrmContext) { const a = await this.access(ctx); return this.settings(a, this.database.db); }
-  async updateSettings(ctx: CrmContext, input: { expectedVersion: number; qualifyOpportunityOnMeeting?: boolean; defaultReminderMinutes?: number | null; conflictPolicy?: 'WARN' | 'ALLOW' }) {
+  async updateSettings(ctx: CrmContext, input: { expectedVersion: number; defaultReminderMinutes?: number | null; conflictPolicy?: 'WARN' | 'ALLOW' }) {
     return this.database.db.transaction(async (tx) => {
       const a = await this.access(ctx, tx);
       requirePermission(a.actor, 'agenda.settings', 'PATCH /crm/meeting-settings');

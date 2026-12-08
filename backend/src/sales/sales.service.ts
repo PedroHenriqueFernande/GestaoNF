@@ -575,7 +575,7 @@ export class SalesService {
   }
 
   /** Fluxos que alteram proposta e venda sempre travam a proposta primeiro. */
-  private async lockSaleAndProposalInTx(tx: SalesTx, companyId: string, id: string) {
+  async lockSaleAndProposalInTx(tx: SalesTx, companyId: string, id: string) {
     const filter = and(eq(sales.companyId, companyId), eq(sales.id, id));
     const [head] = await tx.select({ sourceProposalId: sales.sourceProposalId }).from(sales).where(filter).limit(1);
     if (!head) throw new NotFoundException('Pedido não encontrado');
@@ -591,13 +591,14 @@ export class SalesService {
   }
 
   /** Corpo de `cancel`, dentro da transação recebida. */
-  async cancelInTx(tx: SalesTx, companyId: string, id: string, userId: string, expectedVersion: number, reason: string): Promise<{ crm: SaleCanceledCrmEffect | null }> {
+  async cancelInTx(tx: SalesTx, companyId: string, id: string, userId: string, expectedVersion: number, reason: string,
+    options: { ignoreSaleEffectOf?: string } = {}): Promise<{ crm: SaleCanceledCrmEffect | null }> {
     const { sale, proposal } = await this.lockSaleAndProposalInTx(tx, companyId, id);
     if (sale.status === 'DRAFT') {
       throw new ConflictException({ statusCode: 409, code: 'SALE_IS_DRAFT', message: 'Use "Descartar rascunho" para excluir este pedido.' });
     }
     if (sale.status === 'CANCELED' || sale.version !== expectedVersion) throw new ConflictException('Pedido não pode ser cancelado nesta versão');
-    const fiscalState = await saleFiscalState(tx, companyId, id);
+    const fiscalState = await saleFiscalState(tx, companyId, id, options);
     if (!fiscalState.canCancelSale) throw new ConflictException(fiscalState.lockReason);
     const entries = await tx.select({ id: receivables.id }).from(receivables).where(and(eq(receivables.companyId, companyId), eq(receivables.saleId, id)));
     if (entries.length) {

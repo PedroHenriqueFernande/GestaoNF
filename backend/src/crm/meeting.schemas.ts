@@ -76,7 +76,7 @@ export const conflictSchema = z.strictObject({
 export const meetingHistorySchema = z.strictObject(pageFields);
 export const notificationListSchema = z.strictObject({ ...pageFields, unreadOnly: z.enum(['true', 'false']).default('false').transform((value) => value === 'true') });
 export const updateMeetingSettingsSchema = z.strictObject({
-  expectedVersion: version, qualifyOpportunityOnMeeting: z.boolean().optional(),
+  expectedVersion: version,
   defaultReminderMinutes: z.number().int().min(0).max(10080).nullable().optional(), conflictPolicy: z.enum(['WARN', 'ALLOW']).optional(),
 }).refine((value) => Object.keys(value).some((key) => key !== 'expectedVersion'), 'Informe ao menos um campo');
 

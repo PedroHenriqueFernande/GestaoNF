@@ -12,7 +12,7 @@ const fields = {
   taxId: z.string().trim().transform((value) => value.replace(/[.\-/\s]/g, '').toUpperCase())
     .pipe(z.string().regex(/^[A-Z0-9]{12}\d{2}$/, 'Informe um CNPJ válido.')).nullable(),
   email: z.email().max(254).nullable(),
-  // E-mail da contabilidade: recebe os XMLs das notas (envio manual e automático do dia 1º).
+  // E-mail da contabilidade: recebe os XMLs das notas (envio manual e automático, dias 1 a 5).
   accountingEmail: accountingEmailSchema.nullable(),
   phone: nullableText(32),
   street: nullableText(200),

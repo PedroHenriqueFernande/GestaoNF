@@ -82,7 +82,7 @@ describe('alterar_email_contabilidade', () => {
     const ctx = await contextFor(env.db, world);
     await say(env.db, ctx, 'o e-mail novo da contabilidade é *Novo@Escritorio.com.br*.');
     const p = proposed(await nero.actions.propose(ctx, [change(' novo@escritorio.com.br ')]));
-    expect(p.summary).toContain('1. Alterar o e-mail da contabilidade para novo@escritorio.com.br (hoje: c***@example.test). Os XMLs passam a ir para este e-mail, inclusive no envio automático do dia 1º.');
+    expect(p.summary).toContain('1. Alterar o e-mail da contabilidade para novo@escritorio.com.br (hoje: c***@example.test). Os XMLs passam a ir para este e-mail, inclusive no envio automático (dias 1 a 5), se estiver ligado em Configurações.');
     expect(p.summary).not.toMatch(/[–—]/);
     expect(await accountingEmailOf(world.company)).toBe(ACCOUNTANT);
     const spy = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
