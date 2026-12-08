@@ -7,5 +7,5 @@ import { CompaniesService } from './companies.service.js';
 import { CompanyLogoController } from './company-logo.controller.js';
 import { CompanyLogoService } from './company-logo.service.js';
 
-@Module({ imports: [AuthModule, AccountsModule, FilesModule], controllers: [CompaniesController, CompanyLogoController], providers: [CompaniesService, CompanyLogoService], exports: [CompanyLogoService] })
+@Module({ imports: [AuthModule, AccountsModule, FilesModule], controllers: [CompaniesController, CompanyLogoController], providers: [CompaniesService, CompanyLogoService], exports: [CompaniesService, CompanyLogoService] })
 export class CompaniesModule {}

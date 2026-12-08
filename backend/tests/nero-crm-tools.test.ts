@@ -550,8 +550,8 @@ describe('prompt (Spec seção 12)', () => {
   it('traz o dia da semana, os temas novos e a seção "Leads e agenda" só para quem grava', () => {
     const text = buildInstructions({ ...base, canWrite: true });
     expect(text).toContain('Data de hoje no fuso da empresa: 2041-01-15 (terça-feira).');
-    expect(text).toContain('contas a receber, relatórios, leads e a agenda de reuniões, use as ferramentas de consulta');
-    expect(text).toContain('anexar arquivos, consultar leads e a agenda, cadastrar leads, marcar, remarcar, desmarcar reuniões e registrar o resultado, responda exatamente');
+    expect(text).toContain('contas a receber, relatórios, leads e a agenda de reuniões, dados da empresa e do certificado, séries e numeração da nota, regras de tributação, usuários e convites desta empresa, use as ferramentas de consulta');
+    expect(text).toContain('anexar arquivos, consultar leads e a agenda, cadastrar leads, marcar, remarcar, desmarcar reuniões e registrar o resultado, consultar dados da empresa, séries e numeração ou regras de tributação, consultar usuários e convites, cancelar ou reenviar convite e desativar usuário, responda exatamente');
     expect(text).toContain('- Na agenda de reuniões, "esta semana" é ESTA_SEMANA (segunda a domingo)');
     expect(text).toContain('- Leads e agenda: antes de cadastrar lead ou marcar reunião, procure o lead com buscar_leads.');
     expect(text).toContain('Se o usuário não disser a duração, pergunte antes de propor');

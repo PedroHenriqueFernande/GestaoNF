@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { companies, nfseDps, nfseSeries, nfseSeriesAdjustments, nfseTaxProfiles, nfseTaxProfileRevisions, sales, services, users } from '@gestaonf/database/schema';
-import { and, desc, eq, exists, lte, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, inArray, lte, ne, or, sql } from 'drizzle-orm';
 import { isForeignKeyViolation, isUniqueViolation } from '../common/validate.js';
 import { DatabaseService } from '../database/database.module.js';
 import type { AddTaxRevisionInput, CreateSeriesInput, CreateTaxProfileInput, EditSeriesInput, SelectSeriesInput, UpdateTaxProfileInput } from './fiscal.schemas.js';
@@ -8,6 +8,9 @@ import { requireMembershipPermission } from '../permissions/permission-resolver.
 
 type Db = DatabaseService['db'] | Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
 type TaxSnapshot = NonNullable<typeof import('@gestaonf/database/schema').saleItems.$inferInsert.taxSnapshot>;
+/** Texto único do aviso das sugestões tributárias (prévia da venda e Nero). */
+export const TAX_SUGGESTION_NOTICE = 'Sugestões comerciais. A emissão fiscal ainda deve validar município, regime, retenções e leiaute vigente.';
+export type TaxRevisionRow = typeof nfseTaxProfileRevisions.$inferSelect;
 
 function publicSeries(row: typeof nfseSeries.$inferSelect) {
   return { ...row, initialNumber: row.initialNumber.toString(), nextNumber: row.nextNumber.toString() };
@@ -169,6 +172,30 @@ export class FiscalService {
     return profiles.map(profile => ({ ...profile, revisions: revisions.filter(row => row.profileId === profile.id) }));
   }
 
+  /**
+   * Perfis com o nome do serviço, a revisão vigente em `today` e a próxima agendada.
+   * Vigente = maior effective_from <= today (a mesma regra de resolveTax); `listTaxProfiles` já ordena por effective_from desc.
+   */
+  async taxProfilesOverview(companyId: string, today: string) {
+    const profiles = await this.listTaxProfiles(companyId);
+    const serviceIds = [...new Set(profiles.flatMap(profile => profile.serviceId ? [profile.serviceId] : []))];
+    const names = serviceIds.length
+      ? await this.database.db.select({ id: services.id, name: services.name }).from(services)
+        .where(and(eq(services.companyId, companyId), inArray(services.id, serviceIds)))
+      : [];
+    const nameOf = new Map(names.map(row => [row.id, row.name]));
+    return profiles.map(({ revisions, ...profile }) => {
+      const current: TaxRevisionRow | null = revisions.find(row => row.effectiveFrom <= today) ?? null;
+      const upcoming = revisions.filter(row => row.effectiveFrom > today);
+      const next: TaxRevisionRow | null = upcoming.at(-1) ?? null;
+      return {
+        id: profile.id, name: profile.name, scope: profile.scope, serviceId: profile.serviceId,
+        serviceName: profile.serviceId ? nameOf.get(profile.serviceId) ?? null : null,
+        municipalityIbgeCode: profile.municipalityIbgeCode, isDefault: profile.isDefault, status: profile.status, current, next,
+      };
+    });
+  }
+
   private async validateService(companyId: string, serviceId: string | null, db: Db = this.database.db) {
     if (!serviceId) return;
     const [row] = await db.select({ id: services.id }).from(services).where(and(eq(services.companyId, companyId), eq(services.id, serviceId), eq(services.status, 'ACTIVE'))).limit(1);
@@ -278,6 +305,6 @@ export class FiscalService {
           this.database.db, item.taxProfileId)) };
     }));
     return { items: rows, municipalityIbgeCode: municipality === undefined ? company.city : municipality,
-      notice: 'Sugestões comerciais. A emissão fiscal ainda deve validar município, regime, retenções e leiaute vigente.' };
+      notice: TAX_SUGGESTION_NOTICE };
   }
 }

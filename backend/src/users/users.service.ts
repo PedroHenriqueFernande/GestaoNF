@@ -3,7 +3,7 @@ import { accountMembers, accounts, accountSubscriptions, companies, companyUsers
 import { and, asc, desc, eq, inArray, lte, ne, sql } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
 import { ALL_PERMISSIONS, validate, type PermissionKey, type RoleLabel } from '@gestaonf/permissions';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { DatabaseService } from '../database/database.module.js';
 import { AccountOwnerRequiredException } from '../permissions/actor.js';
 import { AccountsService } from '../accounts/accounts.service.js';
@@ -39,6 +39,42 @@ function accessChanges(before: Access | null, after: Access) {
   return { roleLabel: { before: before?.roleLabel ?? null, after: after.roleLabel },
     permissions: { added: after.permissions.filter(k => !had.has(k)), removed: (before?.permissions ?? []).filter(k => !has.has(k)) } };
 }
+
+/** Máscara única de e-mail de terceiros (Spec C1 D3): primeira letra, "***" e o domínio. Usada no aceite de convite e no Nero. */
+export function maskEmail(email: string) {
+  const [local, domain] = email.split('@');
+  return `${local[0]}***@${domain}`;
+}
+
+/** Comando originado no Nero: o evento grava a empresa da conversa e `changes.source = 'NERO'` (Spec C1 D8). */
+export type UserCommandOrigin = Readonly<{ source: 'NERO'; companyId: string }>;
+
+export type InvitationCommandInput = Readonly<{ accountId: string; actorUserId: string; companyId: string; invitationId: string;
+  expectedVersion: number | null; requestKey: string; origin: UserCommandOrigin }>;
+
+/** Resultado gravado em user_management_commands; na repetição da chave volta do jsonb e é validado de novo. */
+const invitationCommandResult = z.object({ invitationId: z.string(), versionBefore: z.number().int(), name: z.string(), maskedEmail: z.string(), companies: z.array(z.string()) });
+export type InvitationCommandResult = z.infer<typeof invitationCommandResult> & { replayed: boolean };
+
+export type MemberRemovalInput = Readonly<{ accountId: string; actorUserId: string; companyId: string; userId: string;
+  scope: 'COMPANY' | 'ACCOUNT'; expectedVersion: string | null; requestKey: string; origin: UserCommandOrigin }>;
+
+const memberRemovalResult = z.object({ userId: z.string(), versionBefore: z.string(), name: z.string(), maskedEmail: z.string(),
+  removedCompanies: z.array(z.string()), remainingCompanies: z.array(z.string()), revokedInvitations: z.number().int(), neroAccessRevoked: z.number().int() });
+export type MemberRemovalResult = z.infer<typeof memberRemovalResult> & { replayed: boolean };
+
+export type RosterSituation = 'OWNER' | 'ACTIVE' | 'INACTIVE' | 'PENDING' | 'EXPIRED' | 'REVOKED';
+export type RosterFilter = Readonly<{ situation: 'ACTIVE' | 'NO_ACCESS' | 'PENDING_INVITES' | 'CLOSED_INVITES' | 'ALL'; search: string | null; limit: number }>;
+/** Projeção mínima (D3): sem e-mail completo e sem permissões. `deliveryStatus` é o `send_status` do último e-mail do convite. */
+export type RosterItem = { id: string; kind: 'MEMBER' | 'INVITATION'; name: string; maskedEmail: string; situation: RosterSituation; roleLabel: RoleLabel;
+  companies: string[]; expiresAt: Date | null; deliveryStatus: string | null };
+export type CompanyRoster = { companyName: string; capacity: { limit: number; occupied: number; reserved: number; available: number };
+  totals: { active: number; noAccess: number; pendingInvites: number; closedInvites: number }; items: RosterItem[]; matched: number };
+
+const ROSTER_FILTER: Record<RosterFilter['situation'], readonly RosterSituation[]> = {
+  ACTIVE: ['OWNER', 'ACTIVE'], NO_ACCESS: ['INACTIVE'], PENDING_INVITES: ['PENDING'], CLOSED_INVITES: ['EXPIRED', 'REVOKED'],
+  ALL: ['OWNER', 'ACTIVE', 'INACTIVE', 'PENDING', 'EXPIRED', 'REVOKED'],
+};
 
 @Injectable()
 export class UsersService {
@@ -95,8 +131,9 @@ export class UsersService {
       .where(and(eq(companies.accountId, accountId), eq(users.email, email), eq(companyUsers.status, 'ACTIVE'))).limit(1);
     return member;
   }
-  private async event(tx: AccountTx, accountId: string, actor: string | null, type: string, details: { invitationId?: string; targetUserId?: string; companyId?: string; changes?: Record<string, unknown> } = {}) {
-    await tx.insert(userManagementEvents).values({ accountId, actorUserId: actor, eventType: type, ...details });
+  private async event(tx: AccountTx, accountId: string, actor: string | null, type: string, details: { invitationId?: string; targetUserId?: string; companyId?: string; changes?: Record<string, unknown> } = {}, origin?: UserCommandOrigin) {
+    await tx.insert(userManagementEvents).values({ accountId, actorUserId: actor, eventType: type, ...details,
+      ...(origin ? { companyId: origin.companyId, changes: { ...details.changes, source: origin.source } } : {}) });
   }
   private async cancelEmails(tx: AccountTx, invitationId: string) {
     await tx.update(emailMessages).set({ sendStatus: 'CANCELED', encryptedPayload: null, encryptionKeyId: null, leaseToken: null, leaseUntil: null, updatedAt: new Date() }).where(and(eq(emailMessages.invitationId, invitationId), inArray(emailMessages.sendStatus, ['QUEUED', 'RETRYING', 'SENDING'])));
@@ -106,18 +143,20 @@ export class UsersService {
     const expired = await tx.update(userInvitations).set({ status: 'EXPIRED', updatedAt: new Date() }).where(and(eq(userInvitations.accountId, accountId), eq(userInvitations.status, 'PENDING'), lte(userInvitations.expiresAt, new Date()))).returning();
     for (const i of expired) { await this.cancelEmails(tx, i.id); await this.event(tx, accountId, null, 'INVITATION_EXPIRED', { invitationId: i.id }); }
   }
+  /** Núcleo dos comandos de gestão na transação recebida: trava da contratação, idempotência, expiração de convites e ação. */
+  private async commandInTx(tx: AccountTx, accountId: string, actor: string, key: string, operation: string, input: unknown, action: (tx: AccountTx, account: Awaited<ReturnType<AccountsService['owner']>>) => Promise<Record<string, unknown>>, requireActive = true): Promise<{ replayed: boolean; result: Record<string, unknown> }> {
+    const account = await this.requireOwner(accountId, actor, tx, true, false);
+    const requestHash = hash({ operation, input });
+    const [previous] = await tx.select().from(userManagementCommands).where(and(eq(userManagementCommands.accountId, accountId), eq(userManagementCommands.actorUserId, actor), eq(userManagementCommands.requestKey, key)));
+    if (previous) { if (previous.requestHash !== requestHash) throw conflict('IDEMPOTENCY_CONFLICT'); return { replayed: true, result: previous.result }; }
+    if (requireActive) await this.requireOwner(accountId, actor, tx, false, true);
+    await this.expireInTx(tx, accountId);
+    const result = await action(tx, account);
+    await tx.insert(userManagementCommands).values({ accountId, actorUserId: actor, requestKey: key, requestHash, operation, result });
+    return { replayed: false, result };
+  }
   private command(accountId: string, actor: string, key: string, operation: string, input: unknown, action: (tx: AccountTx, account: Awaited<ReturnType<AccountsService['owner']>>) => Promise<Record<string, unknown>>, requireActive = true) {
-    return this.database.db.transaction(async tx => {
-      const account = await this.requireOwner(accountId, actor, tx, true, false);
-      const requestHash = hash({ operation, input });
-      const [previous] = await tx.select().from(userManagementCommands).where(and(eq(userManagementCommands.accountId, accountId), eq(userManagementCommands.actorUserId, actor), eq(userManagementCommands.requestKey, key)));
-      if (previous) { if (previous.requestHash !== requestHash) throw conflict('IDEMPOTENCY_CONFLICT'); return previous.result; }
-      if (requireActive) await this.requireOwner(accountId, actor, tx, false, true);
-      await this.expireInTx(tx, accountId);
-      const result = await action(tx, account);
-      await tx.insert(userManagementCommands).values({ accountId, actorUserId: actor, requestKey: key, requestHash, operation, result });
-      return result;
-    });
+    return this.database.db.transaction(async tx => (await this.commandInTx(tx, accountId, actor, key, operation, input, action, requireActive)).result);
   }
   async inviteDetails(tx: AccountTx, invitation: Invitation) {
     const destinations = await tx.select({ id: companies.id, tradeName: companies.tradeName }).from(userInvitationCompanies).innerJoin(companies, eq(companies.id, userInvitationCompanies.companyId)).where(eq(userInvitationCompanies.invitationId, invitation.id)).orderBy(asc(companies.id));
@@ -160,7 +199,7 @@ export class UsersService {
   /** Novo link, nova validade e novo e-mail, respeitando cooldown, limite diário e vagas. */
   private async reissueInTx(tx: AccountTx, accountId: string, accountName: string, invite: Invitation, selection: string[], replaceCompanies: boolean, changes?: Access & { invitedName: string }) {
     const today = new Date().toISOString().slice(0, 10), count = invite.resendDay === today ? invite.resendCount : 0;
-    if ((invite.lastSentAt && Date.now() - invite.lastSentAt.getTime() < 60_000) || count >= 5) throw new HttpException('Aguarde antes de reenviar o convite', 429);
+    if ((invite.lastSentAt && Date.now() - invite.lastSentAt.getTime() < 60_000) || count >= 5) throw new HttpException({ statusCode: 429, code: 'INVITATION_RESEND_LIMIT', message: 'Aguarde antes de reenviar o convite' }, 429);
     const destinations = await this.selected(tx, accountId, selection);
     await this.checkSpace(tx, accountId, selection, invite.emailNormalized, invite.id);
     await this.cancelEmails(tx, invite.id);
@@ -240,8 +279,7 @@ export class UsersService {
       const invite = await this.lockToken(tx, original, token);
       const { destinations, account } = await this.requirePendingInvitation(tx, invite);
       const [existing] = await tx.select({ id: users.id }).from(users).where(eq(users.email, invite.emailNormalized));
-      const [local, domain] = invite.emailNormalized.split('@');
-      return { invitationId: invite.id, name: invite.invitedName, accountName: account.account.name, email: `${local[0]}***@${domain}`, companies: destinations.map(c => ({ id: c.id, tradeName: c.tradeName })), expiresAt: invite.expiresAt, nextStep: existing ? 'LOGIN' : 'DEFINE_PASSWORD' };
+      return { invitationId: invite.id, name: invite.invitedName, accountName: account.account.name, email: maskEmail(invite.emailNormalized), companies: destinations.map(c => ({ id: c.id, tradeName: c.tradeName })), expiresAt: invite.expiresAt, nextStep: existing ? 'LOGIN' : 'DEFINE_PASSWORD' };
     });
   }
   async acceptNew(token: string, password: string) {
@@ -311,12 +349,12 @@ export class UsersService {
     return hash({ companies: rows.map(r => ({ companyId: r.companyId, status: r.status, role: r.role, version: r.version })),
       access: access && { roleLabel: access.roleLabel, permissions: access.permissions, version: access.version } });
   }
-  /** Regras atuais de vínculos e cotas (revoga convites pendentes, reativa, desativa e revoga o Nero). Devolve a diferença. */
-  private async applyCompanies(tx: AccountTx, accountId: string, actor: string, userId: string, before: Awaited<ReturnType<UsersService['memberRows']>>, companyIds: string[]) {
+  /** Regras atuais de vínculos e cotas (revoga convites pendentes, reativa, desativa e revoga o Nero). Devolve a diferença e as contagens. */
+  private async applyCompanies(tx: AccountTx, accountId: string, actor: string, userId: string, before: Awaited<ReturnType<UsersService['memberRows']>>, companyIds: string[], origin?: UserCommandOrigin) {
     const [user] = await tx.select().from(users).where(eq(users.id, userId));
     const selected = await this.selected(tx, accountId, companyIds);
     const pending = await tx.select().from(userInvitations).where(and(eq(userInvitations.accountId, accountId), eq(userInvitations.emailNormalized, user.email), eq(userInvitations.status, 'PENDING')));
-    for (const i of pending) { await tx.update(userInvitations).set({ status: 'REVOKED', revokedAt: new Date() }).where(eq(userInvitations.id, i.id)); await this.cancelEmails(tx, i.id); await this.event(tx, accountId, actor, 'INVITATION_REVOKED', { invitationId: i.id }); }
+    for (const i of pending) { await tx.update(userInvitations).set({ status: 'REVOKED', revokedAt: new Date() }).where(eq(userInvitations.id, i.id)); await this.cancelEmails(tx, i.id); await this.event(tx, accountId, actor, 'INVITATION_REVOKED', { invitationId: i.id }, origin); }
     const added = selected.filter(c => !before.some(r => r.companyId === c.id && r.status === 'ACTIVE'));
     if (added.length && user.status !== 'ACTIVE') throw new ForbiddenException('Usuário global indisponível');
     if (added.length) { await this.requireOwner(accountId, actor, tx, false, true); await this.checkSpace(tx, accountId, added.map(c => c.id), user.email); }
@@ -326,11 +364,12 @@ export class UsersService {
       else if (existing.status !== 'ACTIVE') await tx.update(companyUsers).set({ status: 'ACTIVE', role: 'COLLABORATOR', version: existing.version + 1, updatedAt: new Date() }).where(and(eq(companyUsers.companyId, c.id), eq(companyUsers.userId, userId)));
     }
     const removed = before.filter(r => r.status === 'ACTIVE' && !companyIds.includes(r.companyId));
+    let neroAccessRevoked = 0;
     for (const r of removed) {
       await tx.update(companyUsers).set({ status: 'INACTIVE', version: r.version + 1, updatedAt: new Date() }).where(and(eq(companyUsers.companyId, r.companyId), eq(companyUsers.userId, userId)));
-      await this.revokeNero(tx, r.companyId, userId, actor);
+      neroAccessRevoked += await this.revokeNero(tx, r.companyId, userId, actor);
     }
-    return { added: added.map(c => c.id), removed: removed.map(r => r.companyId) };
+    return { added: added.map(c => c.id), removed: removed.map(r => r.companyId), revokedInvitations: pending.length, neroAccessRevoked };
   }
   updateCompanies(accountId: string, actor: string, userId: string, companyIds: string[], version: string, key: string) {
     return this.command(accountId, actor, key, 'MEMBER_COMPANIES', { userId, companyIds, version }, async (tx, { account }) => {
@@ -339,8 +378,8 @@ export class UsersService {
       const before = await this.memberRows(tx, accountId, userId, true);
       if (!before.length) throw new NotFoundException('Usuário não vinculado à contratação');
       if (this.memberVersion(before, access) !== version) throw conflict('VERSION_CONFLICT');
-      const changes = await this.applyCompanies(tx, accountId, actor, userId, before, companyIds);
-      await this.event(tx, accountId, actor, 'MEMBER_COMPANIES_CHANGED', { targetUserId: userId, changes });
+      const { added, removed } = await this.applyCompanies(tx, accountId, actor, userId, before, companyIds);
+      await this.event(tx, accountId, actor, 'MEMBER_COMPANIES_CHANGED', { targetUserId: userId, changes: { added, removed } });
       const memberships = await this.memberRows(tx, accountId, userId);
       return { userId, companies: memberships, version: this.memberVersion(memberships, access) };
     }, false);
@@ -356,20 +395,21 @@ export class UsersService {
       const previous = created.length ? null : current;
       const before = await this.memberRows(tx, accountId, userId, true);
       if (this.memberVersion(before, previous) !== input.version) throw conflict('VERSION_CONFLICT');
-      const companies = await this.applyCompanies(tx, accountId, actor, userId, before, input.companyIds);
+      const { added, removed } = await this.applyCompanies(tx, accountId, actor, userId, before, input.companyIds);
       const access: Access = { roleLabel: input.roleLabel, permissions };
       const [saved] = await tx.update(accountMembers).set({ ...access, version: current.version + 1, updatedAt: new Date() })
         .where(and(eq(accountMembers.accountId, accountId), eq(accountMembers.userId, userId))).returning();
-      await this.event(tx, accountId, actor, 'MEMBER_ACCESS_CHANGED', { targetUserId: userId, changes: { companies, ...accessChanges(previous && accessOf(previous), access) } });
+      await this.event(tx, accountId, actor, 'MEMBER_ACCESS_CHANGED', { targetUserId: userId, changes: { companies: { added, removed }, ...accessChanges(previous && accessOf(previous), access) } });
       return { userId, version: this.memberVersion(await this.memberRows(tx, accountId, userId), saved) };
     }, false);
   }
-  private async revokeNero(tx: AccountTx, companyId: string, userId: string, actor: string) {
+  private async revokeNero(tx: AccountTx, companyId: string, userId: string, actor: string): Promise<number> {
     const associations = await tx.update(whatsappLinkCompanies).set({ status: 'REVOKED', revokedAt: new Date(), updatedAt: new Date() }).where(and(eq(whatsappLinkCompanies.companyId, companyId), eq(whatsappLinkCompanies.userId, userId), eq(whatsappLinkCompanies.status, 'ACTIVE'))).returning();
     for (const a of associations) await tx.insert(whatsappConsentEvents).values({ linkId: a.linkId, companyLinkId: a.id, actorUserId: actor, event: 'REVOKED', source: 'ADMIN' });
     await tx.update(whatsappRequests).set({ status: 'CANCELED', updatedAt: new Date() }).where(and(eq(whatsappRequests.companyId, companyId), eq(whatsappRequests.userId, userId), inArray(whatsappRequests.status, ['AWAITING_REPLY', 'READY', 'PROCESSING'])));
     await tx.update(whatsappLinkChallenges).set({ status: 'CANCELED', updatedAt: new Date() }).where(and(eq(whatsappLinkChallenges.companyId, companyId), eq(whatsappLinkChallenges.userId, userId), inArray(whatsappLinkChallenges.status, ['PENDING', 'CANDIDATE'])));
     if (associations.length) await tx.update(whatsappOutboundMessages).set({ status: 'CANCELED', failureReason: 'Acesso à empresa removido', updatedAt: new Date() }).where(and(inArray(whatsappOutboundMessages.companyLinkId, associations.map(a => a.id)), inArray(whatsappOutboundMessages.status, ['QUEUED', 'SENDING'])));
+    return associations.length;
   }
   async list(accountId: string, actor: string, input: z.output<typeof userListSchema>) {
     const { account } = await this.requireOwner(accountId, actor);
@@ -392,6 +432,135 @@ export class UsersService {
       const query = input.search.toLowerCase();
       const all = [...members, ...invitations].filter(r => !query || `${r.name} ${r.email}`.toLowerCase().includes(query)).sort((a, b) => a.name.localeCompare(b.name));
       return { items: all.slice(input.offset, input.offset + input.limit), total: all.length };
+    });
+  }
+  /** Convite da contratação com destino nesta empresa, travado. Fora do alcance: "não encontrado", sem revelar se existe (Spec C1 INV-3). */
+  private async invitationInCompany(tx: AccountTx, accountId: string, companyId: string, id: string) {
+    const [row] = await tx.select({ invite: userInvitations }).from(userInvitations)
+      .innerJoin(userInvitationCompanies, and(eq(userInvitationCompanies.invitationId, userInvitations.id), eq(userInvitationCompanies.companyId, companyId)))
+      .where(and(eq(userInvitations.id, id), eq(userInvitations.accountId, accountId))).for('update', { of: userInvitations });
+    if (!row) throw new NotFoundException('Convite não encontrado nesta empresa');
+    return row.invite;
+  }
+  /** Pré-condições do Nero (D7, RN4, RN5): versão do ensaio, se houver, e convite pendente. Mais estritas que o site, que aceita cancelar de novo como no-op. */
+  private requirePendingForNero(invite: Invitation, expectedVersion: number | null) {
+    if (expectedVersion !== null && invite.version !== expectedVersion) throw conflict('VERSION_CONFLICT');
+    if (invite.status === 'ACCEPTED') throw conflict('INVITATION_ALREADY_ACCEPTED');
+    if (invite.status !== 'PENDING') throw new GoneException('Convite não está pendente');
+  }
+  private async invitationResult(tx: AccountTx, invite: Invitation): Promise<z.infer<typeof invitationCommandResult>> {
+    const destinations = await tx.select({ tradeName: companies.tradeName }).from(userInvitationCompanies).innerJoin(companies, eq(companies.id, userInvitationCompanies.companyId))
+      .where(eq(userInvitationCompanies.invitationId, invite.id)).orderBy(asc(companies.tradeName));
+    return { invitationId: invite.id, versionBefore: invite.version, name: invite.invitedName, maskedEmail: maskEmail(invite.emailNormalized), companies: destinations.map(c => c.tradeName) };
+  }
+  /** Cancelar convite pelo Nero, na transação do ActionService (ensaio revertido ou confirmação). Mesmo efeito do `revoke` do site. */
+  async revokeInvitationInTx(tx: AccountTx, input: InvitationCommandInput): Promise<InvitationCommandResult> {
+    const { replayed, result } = await this.commandInTx(tx, input.accountId, input.actorUserId, input.requestKey, 'REVOKE',
+      { invitationId: input.invitationId, companyId: input.companyId, expectedVersion: input.expectedVersion, source: input.origin.source }, async tx => {
+        const invite = await this.invitationInCompany(tx, input.accountId, input.companyId, input.invitationId);
+        this.requirePendingForNero(invite, input.expectedVersion);
+        await tx.update(userInvitations).set({ status: 'REVOKED', revokedAt: new Date(), updatedAt: new Date() }).where(eq(userInvitations.id, invite.id));
+        await this.cancelEmails(tx, invite.id);
+        await this.event(tx, input.accountId, input.actorUserId, 'INVITATION_REVOKED', { invitationId: invite.id }, input.origin);
+        return this.invitationResult(tx, invite);
+      }, false);
+    return { replayed, ...invitationCommandResult.parse(result) };
+  }
+  /** Reenviar convite pelo Nero: mesmos destinos, mesmas regras do site (cooldown, limite diário, vagas). O e-mail entra no outbox desta transação. */
+  async resendInvitationInTx(tx: AccountTx, input: InvitationCommandInput): Promise<InvitationCommandResult> {
+    const { replayed, result } = await this.commandInTx(tx, input.accountId, input.actorUserId, input.requestKey, 'RESEND',
+      { invitationId: input.invitationId, companyId: input.companyId, expectedVersion: input.expectedVersion, source: input.origin.source }, async (tx, { account }) => {
+        const invite = await this.invitationInCompany(tx, input.accountId, input.companyId, input.invitationId);
+        this.requirePendingForNero(invite, input.expectedVersion);
+        const selection = (await tx.select({ id: userInvitationCompanies.companyId }).from(userInvitationCompanies).where(eq(userInvitationCompanies.invitationId, invite.id))).map(c => c.id).sort();
+        const updated = await this.reissueInTx(tx, input.accountId, account.name, invite, selection, false);
+        await this.event(tx, input.accountId, input.actorUserId, 'INVITATION_RESENT', { invitationId: invite.id, changes: { version: updated.version, companyIds: selection } }, input.origin);
+        return this.invitationResult(tx, invite);
+      });
+    return { replayed, ...invitationCommandResult.parse(result) };
+  }
+  /** Empresas que continuam com o usuário precisam estar disponíveis: mesmo critério e mesma trava de `selected`. */
+  private async requireAvailable(tx: AccountTx, accountId: string, companyIds: string[]) {
+    try {
+      await this.selected(tx, accountId, [...companyIds].sort());
+    } catch (error) {
+      if (error instanceof NotFoundException) throw conflict('COMPANY_UNAVAILABLE');
+      throw error;
+    }
+  }
+  /**
+   * Desativar pelo Nero (RN6): só quem tem vínculo ativo nesta empresa; o titular nunca. COMPANY tira só esta empresa;
+   * ACCOUNT tira todas, como o "desativar" do site. Mesmo núcleo do site (`applyCompanies`), com a versão lida sob a trava (D6).
+   */
+  async removeMemberInTx(tx: AccountTx, input: MemberRemovalInput): Promise<MemberRemovalResult> {
+    const { replayed, result } = await this.commandInTx(tx, input.accountId, input.actorUserId, input.requestKey, 'MEMBER_COMPANIES',
+      { userId: input.userId, companyId: input.companyId, scope: input.scope, expectedVersion: input.expectedVersion, source: input.origin.source }, async (tx, { account }) => {
+        if (input.userId === account.ownerUserId) throw conflict('OWNER_PROTECTED');
+        // Ordem de travas única: account_members, depois company_users, depois companies.
+        const access = await this.accessRow(tx, input.accountId, input.userId, true);
+        const before = await this.memberRows(tx, input.accountId, input.userId, true);
+        if (!before.some(r => r.companyId === input.companyId && r.status === 'ACTIVE')) throw new NotFoundException('Usuário sem acesso a esta empresa');
+        const versionBefore = this.memberVersion(before, access);
+        if (input.expectedVersion !== null && input.expectedVersion !== versionBefore) throw conflict('VERSION_CONFLICT');
+        const keep = input.scope === 'COMPANY' ? before.filter(r => r.status === 'ACTIVE' && r.companyId !== input.companyId).map(r => r.companyId) : [];
+        await this.requireAvailable(tx, input.accountId, keep);
+        const [user] = await tx.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, input.userId));
+        const changes = await this.applyCompanies(tx, input.accountId, input.actorUserId, input.userId, before, keep, input.origin);
+        await this.event(tx, input.accountId, input.actorUserId, 'MEMBER_COMPANIES_CHANGED',
+          { targetUserId: input.userId, changes: { added: changes.added, removed: changes.removed, scope: input.scope } }, input.origin);
+        const names = (ids: string[]) => ids.map(id => before.find(r => r.companyId === id)!.companyName).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+        return { userId: input.userId, versionBefore, name: user.name, maskedEmail: maskEmail(user.email), removedCompanies: names(changes.removed),
+          remainingCompanies: names(keep), revokedInvitations: changes.revokedInvitations, neroAccessRevoked: changes.neroAccessRevoked };
+      }, false);
+    return { replayed, ...memberRemovalResult.parse(result) };
+  }
+  /**
+   * Leitura do Nero (Spec C1 D2-D4, RN2, RN3): membros com vínculo nesta empresa, o titular e os convites não aceitos com destino nela.
+   * Só o titular. Filtra no servidor; não reaproveita `list`, que carrega a conta inteira com e-mails completos e permissões.
+   */
+  async companyRoster(accountId: string, actor: string, companyId: string, filter: RosterFilter): Promise<CompanyRoster> {
+    const { account } = await this.requireOwner(accountId, actor);
+    return this.database.db.transaction(async tx => {
+      const [company] = await tx.select({ tradeName: companies.tradeName }).from(companies).where(and(eq(companies.id, companyId), eq(companies.accountId, accountId)));
+      if (!company) throw new NotFoundException('Empresa não encontrada nesta contratação');
+      const capacity = (await this.capacityInTx(tx, accountId)).find(r => r.companyId === companyId)!;
+      const people = await tx.select({ id: users.id, name: users.name, email: users.email, status: companyUsers.status }).from(companyUsers)
+        .innerJoin(users, eq(users.id, companyUsers.userId)).where(eq(companyUsers.companyId, companyId));
+      if (!people.some(p => p.id === account.ownerUserId)) {
+        const [owner] = await tx.select({ id: users.id, name: users.name, email: users.email }).from(users).where(eq(users.id, account.ownerUserId));
+        people.push({ ...owner, status: 'ACTIVE' });
+      }
+      const ids = people.map(p => p.id);
+      const active = await tx.select({ userId: companyUsers.userId, tradeName: companies.tradeName }).from(companyUsers).innerJoin(companies, eq(companies.id, companyUsers.companyId))
+        .where(and(eq(companies.accountId, accountId), inArray(companyUsers.userId, ids), eq(companyUsers.status, 'ACTIVE'))).orderBy(asc(companies.tradeName));
+      const labels = await tx.select({ userId: accountMembers.userId, roleLabel: accountMembers.roleLabel }).from(accountMembers)
+        .where(and(eq(accountMembers.accountId, accountId), inArray(accountMembers.userId, ids)));
+      const rows: { item: RosterItem; searchable: string }[] = people.map(p => {
+        const owner = p.id === account.ownerUserId;
+        const roleLabel = owner ? 'OWNER' : (labels.find(l => l.userId === p.id)?.roleLabel ?? 'COLLABORATOR') as RoleLabel;
+        return { searchable: `${p.name} ${p.email}`.toLowerCase(), item: { id: p.id, kind: 'MEMBER', name: p.name, maskedEmail: maskEmail(p.email),
+          situation: owner ? 'OWNER' : p.status === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE', roleLabel, companies: active.filter(a => a.userId === p.id).map(a => a.tradeName), expiresAt: null, deliveryStatus: null } };
+      });
+      const invites = await tx.select({ invite: userInvitations }).from(userInvitations)
+        .innerJoin(userInvitationCompanies, and(eq(userInvitationCompanies.invitationId, userInvitations.id), eq(userInvitationCompanies.companyId, companyId)))
+        .where(and(eq(userInvitations.accountId, accountId), ne(userInvitations.status, 'ACCEPTED')));
+      for (const { invite } of invites) {
+        const details = await this.inviteDetails(tx, invite);
+        rows.push({ searchable: `${invite.invitedName} ${invite.emailNormalized}`.toLowerCase(), item: { id: invite.id, kind: 'INVITATION', name: invite.invitedName,
+          maskedEmail: maskEmail(invite.emailNormalized), situation: details.status as RosterSituation, roleLabel: invite.roleLabel as RoleLabel,
+          companies: details.companies.map(c => c.tradeName).sort((a, b) => a.localeCompare(b, 'pt-BR')), expiresAt: invite.expiresAt, deliveryStatus: details.delivery?.sendStatus ?? null } });
+      }
+      const count = (...situations: RosterSituation[]) => rows.filter(r => situations.includes(r.item.situation)).length;
+      const query = filter.search?.trim().toLowerCase() ?? '';
+      const matched = rows.filter(r => ROSTER_FILTER[filter.situation].includes(r.item.situation) && (!query || r.searchable.includes(query)))
+        .map(r => r.item)
+        .sort((a, b) => Number(b.situation === 'OWNER') - Number(a.situation === 'OWNER') || a.name.localeCompare(b.name, 'pt-BR'));
+      return {
+        companyName: company.tradeName,
+        capacity: { limit: capacity.limit, occupied: capacity.occupied, reserved: capacity.reserved, available: capacity.available },
+        totals: { active: count('OWNER', 'ACTIVE'), noAccess: count('INACTIVE'), pendingInvites: count('PENDING'), closedInvites: count('EXPIRED', 'REVOKED') },
+        items: matched.slice(0, filter.limit), matched: matched.length,
+      };
     });
   }
   async expireDue() {

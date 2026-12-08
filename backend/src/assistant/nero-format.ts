@@ -6,6 +6,14 @@ export const money = (value: number | string) => new Intl.NumberFormat('pt-BR', 
 
 export const brDate = (isoDate: string) => isoDate.split('-').reverse().join('/');
 
+/** Data (e, se pedido, hora) no fuso da empresa, no formato brasileiro. */
+export const brDateIn = (date: Date, timezone: string, withTime = false) => new Intl.DateTimeFormat('pt-BR', {
+  timeZone: timezone, day: '2-digit', month: '2-digit', year: 'numeric', ...(withTime ? { hour: '2-digit', minute: '2-digit' } : {}),
+}).format(date);
+
+/** Rótulo do ambiente da NFS-e (Tipo de emissão na tela Empresa; ambiente da série). */
+export const NFSE_ENVIRONMENT_LABEL: Record<string, string> = { HOMOLOGATION: 'Homologação', PRODUCTION: 'Produção' };
+
 /** Tamanho de arquivo para o histórico e para o resumo das propostas. */
 export function fileSize(bytes: number) {
   return bytes < 1024 * 1024

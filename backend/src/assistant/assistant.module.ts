@@ -1,4 +1,10 @@
 import { Module } from '@nestjs/common';
+import { CompaniesModule } from '../companies/companies.module.js';
+import { CompaniesService } from '../companies/companies.service.js';
+import { CertificateService } from '../fiscal/certificate.service.js';
+import { FiscalModule } from '../fiscal/fiscal.module.js';
+import { FiscalService } from '../fiscal/fiscal.service.js';
+import { NfseReadinessService } from '../fiscal/nfse-readiness.service.js';
 import { CustomersModule } from '../customers/customers.module.js';
 import { CustomersService } from '../customers/customers.service.js';
 import { DatabaseService } from '../database/database.module.js';
@@ -14,6 +20,8 @@ import { SalesPaymentsService } from '../sales/sales-payments.service.js';
 import { SalesService } from '../sales/sales.service.js';
 import { ServicesModule } from '../services/services.module.js';
 import { ServicesService } from '../services/services.service.js';
+import { UsersModule } from '../users/users.module.js';
+import { UsersService } from '../users/users.service.js';
 import { WhatsAppModule } from '../whatsapp/whatsapp.module.js';
 import { ActionService } from './actions/action.service.js';
 import { AgentOrchestrator } from './agent-orchestrator.service.js';
@@ -35,15 +43,17 @@ import { createToolRegistry } from './tools/index.js';
 import { ToolRegistry } from './tools/registry.js';
 
 @Module({
-  imports: [WhatsAppModule, CustomersModule, ServicesModule, SalesModule, FinanceModule, ReportsModule, FilesModule, CrmModule],
+  imports: [WhatsAppModule, CustomersModule, ServicesModule, SalesModule, FinanceModule, ReportsModule, FilesModule, CrmModule, CompaniesModule, FiscalModule, UsersModule],
   providers: [
     {
       provide: ToolRegistry,
       useFactory: (database: DatabaseService, customers: CustomersService, services: ServicesService, sales: SalesService, payments: SalesPaymentsService, finance: FinanceReadService, reports: ReportsReadService, financeDates: FinanceDatesService, pdfs: ReportsPdfService, delivery: NeroDocumentDelivery, media: ReceivedMediaService,
-        leads: LeadsService, opportunities: OpportunitiesService, meetings: MeetingsService, leadCapture: LeadCaptureService, reminders: MeetingReminderService) =>
-        createToolRegistry(database, { customers, services, sales, payments, finance, reports, financeDates, pdfs, delivery, media, leads, opportunities, meetings, leadCapture, reminders }),
+        leads: LeadsService, opportunities: OpportunitiesService, meetings: MeetingsService, leadCapture: LeadCaptureService, reminders: MeetingReminderService,
+        companies: CompaniesService, certificates: CertificateService, readiness: NfseReadinessService, fiscal: FiscalService, users: UsersService) =>
+        createToolRegistry(database, { customers, services, sales, payments, finance, reports, financeDates, pdfs, delivery, media, leads, opportunities, meetings, leadCapture, reminders, companies, certificates, readiness, fiscal, users }),
       inject: [DatabaseService, CustomersService, ServicesService, SalesService, SalesPaymentsService, FinanceReadService, ReportsReadService, FinanceDatesService, ReportsPdfService, NeroDocumentDelivery, ReceivedMediaService,
-        LeadsService, OpportunitiesService, MeetingsService, LeadCaptureService, MeetingReminderService],
+        LeadsService, OpportunitiesService, MeetingsService, LeadCaptureService, MeetingReminderService,
+        CompaniesService, CertificateService, NfseReadinessService, FiscalService, UsersService],
     },
     { provide: NERO_MODEL, useFactory: () => new OpenAINeroModel() },
     { provide: NERO_TRANSCRIBER, useFactory: () => new OpenAITranscriber() },

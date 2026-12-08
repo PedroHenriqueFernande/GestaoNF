@@ -1,5 +1,9 @@
 // backend/tests/nero-crm-fixture.ts
 // Ambiente de teste do Nero CRM: banco isolado, módulos reais, contexto de execução, registro e ações.
+import { CompaniesService } from '../src/companies/companies.service.js';
+import { CertificateService } from '../src/fiscal/certificate.service.js';
+import { FiscalService } from '../src/fiscal/fiscal.service.js';
+import { NfseReadinessService } from '../src/fiscal/nfse-readiness.service.js';
 import 'reflect-metadata';
 import { Module } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -24,6 +28,8 @@ import { CustomersModule } from '../src/customers/customers.module.js';
 import { CustomersService } from '../src/customers/customers.service.js';
 import { ServicesModule } from '../src/services/services.module.js';
 import { ServicesService } from '../src/services/services.service.js';
+import { UsersModule } from '../src/users/users.module.js';
+import { UsersService } from '../src/users/users.service.js';
 import { ReportsModule } from '../src/reports/reports.module.js';
 import { ReportsPdfService } from '../src/reports/reports-pdf.service.js';
 import { ReportsReadService } from '../src/reports/reports-read.service.js';
@@ -46,7 +52,7 @@ class OfflineMedia extends WhatsAppMediaService {
   override async download(): Promise<never> { throw new Error('Download indisponível no teste do Nero CRM'); }
 }
 
-@Module({ imports: [SalesModule, FinanceModule, CrmModule, CustomersModule, ServicesModule, ReportsModule] })
+@Module({ imports: [SalesModule, FinanceModule, CrmModule, CustomersModule, ServicesModule, ReportsModule, UsersModule] })
 class NeroCrmFeature {}
 
 export type CrmFixture = Awaited<ReturnType<typeof setupNeroCrm>>;
@@ -100,6 +106,7 @@ export async function setupNeroCrm(prefix: string) {
       pdfs: app.get(ReportsPdfService), delivery: new NeroDocumentDelivery(databaseService, new OfflineMeta(), new WahaPdfStagingService(databaseService)),
       media: new ReceivedMediaService(databaseService, new OfflineMedia(), app.get(FilesService)),
       leads: app.get(LeadsService), opportunities: app.get(OpportunitiesService), meetings, leadCapture, reminders: app.get(MeetingReminderService),
+      companies: app.get(CompaniesService), certificates: app.get(CertificateService), readiness: app.get(NfseReadinessService), fiscal: app.get(FiscalService), users: app.get(UsersService),
     });
     const actions = new ActionService(databaseService, registry);
     /** Ferramenta de leitura disponível no contexto (falha se o catálogo não a oferecer). */

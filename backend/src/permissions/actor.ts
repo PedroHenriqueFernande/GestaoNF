@@ -56,11 +56,15 @@ export function requirePermission(actor: Actor, key: PermissionKey, entry: strin
   assertPolicy(actor, { kind: 'all', keys: [key] }, entry);
 }
 
-/** Permissão declarada por ferramenta do Nero ou do suporte (Spec 9). Lista = qualquer uma delas. */
-export type ToolPermission = PermissionKey | readonly [PermissionKey, ...PermissionKey[]] | 'ANY_MEMBER';
+/** Permissão declarada por ferramenta do Nero ou do suporte (Spec 9). Lista = qualquer uma delas. 'ACCOUNT_OWNER' = só o titular da contratação. */
+export type ToolPermission = PermissionKey | readonly [PermissionKey, ...PermissionKey[]] | 'ANY_MEMBER' | 'ACCOUNT_OWNER';
 
+// Os literais vêm antes do ramo de string: 'ACCOUNT_OWNER' não é chave e viraria { kind: 'all' }, negando todos, inclusive o titular.
 export const toolPolicy = (permission: ToolPermission): PermissionPolicy =>
-  permission === 'ANY_MEMBER' ? { kind: 'member' } : typeof permission === 'string' ? { kind: 'all', keys: [permission] } : { kind: 'any', keys: permission };
+  permission === 'ANY_MEMBER' ? { kind: 'member' }
+    : permission === 'ACCOUNT_OWNER' ? { kind: 'owner' }
+      : typeof permission === 'string' ? { kind: 'all', keys: [permission] }
+        : { kind: 'any', keys: permission };
 
 export const toolAllowed = (actor: Actor, permission: ToolPermission) => denialOf(actor, toolPolicy(permission)) === null;
 

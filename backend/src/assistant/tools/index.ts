@@ -5,7 +5,11 @@ import type { LeadsService } from '../../crm/leads.service.js';
 import type { MeetingReminderService } from '../../crm/meeting-reminder.service.js';
 import type { MeetingsService } from '../../crm/meetings.service.js';
 import type { OpportunitiesService } from '../../crm/opportunities.service.js';
+import type { CompaniesService } from '../../companies/companies.service.js';
 import type { CustomersService } from '../../customers/customers.service.js';
+import type { CertificateService } from '../../fiscal/certificate.service.js';
+import type { FiscalService } from '../../fiscal/fiscal.service.js';
+import type { NfseReadinessService } from '../../fiscal/nfse-readiness.service.js';
 import type { FinanceDatesService } from '../../finance/finance-dates.service.js';
 import type { FinanceReadService } from '../../finance/finance-read.service.js';
 import type { ReportsPdfService } from '../../reports/reports-pdf.service.js';
@@ -13,9 +17,11 @@ import type { ReportsReadService } from '../../reports/reports-read.service.js';
 import type { SalesPaymentsService } from '../../sales/sales-payments.service.js';
 import type { SalesService } from '../../sales/sales.service.js';
 import type { ServicesService } from '../../services/services.service.js';
+import type { UsersService } from '../../users/users.service.js';
 import type { NeroDocumentDelivery } from '../documents/document-delivery.js';
 import type { ReceivedMediaService } from '../media/received-media.service.js';
 import { attachFilesOperation } from './attachment-operations.js';
+import { createCompanyTool } from './company-tools.js';
 import { createCustomerSearchTool, createServiceSearchTool } from './catalog-tools.js';
 import { createAgendaTool, createLeadSearchTool, createResponsiblesTool } from './crm-read-tools.js';
 import { createCustomerOperation, updateCustomerOperation } from './customer-operations.js';
@@ -23,6 +29,7 @@ import { createLeadOperation } from './lead-operations.js';
 import { cancelMeetingOperation, createMeetingOperation, meetingOutcomeOperation, rescheduleMeetingOperation } from './meeting-operations.js';
 import { datesOperation } from './date-operations.js';
 import { createReportPdfTool } from './document-tools.js';
+import { createSeriesTool, createTaxProfilesTool } from './fiscal-tools.js';
 import { createReceivablesTool } from './finance-tools.js';
 import { cancelSaleOperation, receiptOperation, reverseOperation } from './payment-operations.js';
 import { confirmSaleOperation, createDraftOperation, discardDraftOperation } from './sale-draft-operations.js';
@@ -33,9 +40,13 @@ import { ToolRegistry } from './registry.js';
 import { createReportTool } from './report-tools.js';
 import { createSaleDetailTool, createSalesListTool } from './sales-tools.js';
 import { newTopicTool, switchCompanyTool } from './session-tools.js';
+import { removeMemberOperation, resendInvitationOperation, revokeInvitationOperation } from './user-operations.js';
+import { createUsersTool } from './user-tools.js';
 
 export type ReadServices = { customers: CustomersService; services: ServicesService; sales: SalesService; payments: SalesPaymentsService; finance: FinanceReadService; reports: ReportsReadService; financeDates: FinanceDatesService; pdfs: ReportsPdfService; delivery: NeroDocumentDelivery; media: ReceivedMediaService;
   leads: LeadsService; opportunities: OpportunitiesService; meetings: MeetingsService; leadCapture: LeadCaptureService; reminders: MeetingReminderService;
+  companies: CompaniesService; certificates: CertificateService; readiness: NfseReadinessService; fiscal: FiscalService;
+  users: UsersService;
 };
 
 /** Registro padrão. Fases seguintes acrescentam operações WRITE aqui. */
@@ -51,6 +62,10 @@ export function createToolRegistry(database: DatabaseService, readers: ReadServi
     .registerRead(createReceivablesTool(readers.finance))
     .registerRead(createReportTool(readers.reports))
     .registerRead(createReportPdfTool(readers.reports, readers.pdfs, readers.delivery))
+    .registerRead(createCompanyTool(readers.companies, readers.certificates, readers.readiness))
+    .registerRead(createSeriesTool(readers.fiscal, readers.companies))
+    .registerRead(createTaxProfilesTool(readers.fiscal, readers.companies))
+    .registerRead(createUsersTool(readers.users))
     .registerRead(switchCompanyTool)
     .registerRead(newTopicTool)
     .registerWrite(createCustomerOperation(readers.customers))
@@ -71,5 +86,8 @@ export function createToolRegistry(database: DatabaseService, readers: ReadServi
     .registerWrite(createMeetingOperation(readers.meetings, readers.reminders))
     .registerWrite(rescheduleMeetingOperation(readers.meetings))
     .registerWrite(cancelMeetingOperation(readers.meetings))
-    .registerWrite(meetingOutcomeOperation(readers.meetings));
+    .registerWrite(meetingOutcomeOperation(readers.meetings))
+    .registerWrite(revokeInvitationOperation(readers.users))
+    .registerWrite(resendInvitationOperation(readers.users))
+    .registerWrite(removeMemberOperation(readers.users));
 }

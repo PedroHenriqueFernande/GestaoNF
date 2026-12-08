@@ -1,5 +1,10 @@
+import { CompaniesService } from '../src/companies/companies.service.js';
+import { CertificateService } from '../src/fiscal/certificate.service.js';
+import { FiscalService } from '../src/fiscal/fiscal.service.js';
+import { NfseReadinessService } from '../src/fiscal/nfse-readiness.service.js';
 import 'reflect-metadata';
 import { Module } from '@nestjs/common';
+import { ALL_PERMISSIONS } from '@gestaonf/permissions';
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -29,6 +34,7 @@ import { FilesService } from '../src/files/files.service.js';
 import { FinanceDatesService } from '../src/finance/finance-dates.service.js';
 import { FinanceModule } from '../src/finance/finance.module.js';
 import { FinanceReadService } from '../src/finance/finance-read.service.js';
+import { NOT_ALLOWED_GUIDANCE } from '../src/permissions/actor.js';
 import { resolveActor } from '../src/permissions/permission-resolver.js';
 import { ReportsModule } from '../src/reports/reports.module.js';
 import { ReportsPdfService } from '../src/reports/reports-pdf.service.js';
@@ -38,12 +44,15 @@ import { SalesPaymentsService } from '../src/sales/sales-payments.service.js';
 import { SalesService } from '../src/sales/sales.service.js';
 import { ServicesModule } from '../src/services/services.module.js';
 import { ServicesService } from '../src/services/services.service.js';
+import { UsersModule } from '../src/users/users.module.js';
+import { UsersService } from '../src/users/users.service.js';
 import { MetaCloudClient } from '../src/whatsapp/meta-cloud.client.js';
 import { WhatsAppConnectionService } from '../src/whatsapp/whatsapp-connection.service.js';
 import { WhatsAppLinkService } from '../src/whatsapp/whatsapp-link.service.js';
 import { WhatsAppMediaService } from '../src/whatsapp/whatsapp-media.service.js';
 import { WhatsAppOutboundService } from '../src/whatsapp/whatsapp-outbound.service.js';
 import { createHttpApp, createTestDatabase, seedCompany, type TestDb } from './helpers/crm-test-env.js';
+import { seedInvitation, seedPerson, userTablesSnapshot } from './helpers/users-test-kit.js';
 
 // Só o sorteio dos números de pedido é fixo (A, B e B-só); o filtro de empresa não é tocado.
 const { nextOrderCode } = vi.hoisted(() => { let n = 90917; return { nextOrderCode: () => String(n++) }; });
@@ -63,7 +72,7 @@ class OfflineMedia extends WhatsAppMediaService {
   override async download(): Promise<never> { throw new Error('Download indisponível no teste'); }
 }
 
-@Module({ imports: [SalesModule, FinanceModule, CrmModule, CustomersModule, ServicesModule, ReportsModule] })
+@Module({ imports: [SalesModule, FinanceModule, CrmModule, CustomersModule, ServicesModule, ReportsModule, UsersModule] })
 class IsolationFeature {}
 
 /** Modelo roteirizado: devolve as respostas na ordem e guarda uma cópia do que recebeu em cada chamada. */
@@ -100,6 +109,7 @@ let conversations: ConversationService;
 let media: ReceivedMediaService;
 let staging: WahaPdfStagingService;
 let salesService: SalesService;
+let usersService: UsersService;
 
 let ownerId: string, accountId: string, companyA: string, companyB: string;
 let connectionId: string, activationId: string, linkId: string, linkCompanyA: string, linkCompanyB: string;
@@ -127,6 +137,7 @@ beforeAll(async () => {
   await database.migrate();
   const app = await createHttpApp(db, IsolationFeature);
   const databaseService = app.get(DatabaseService);
+  usersService = app.get(UsersService);
 
   // Duas empresas da mesma conta e o mesmo usuário (titular de ambas).
   const seed = await seedCompany(db, 'Empresa A');
@@ -190,6 +201,7 @@ beforeAll(async () => {
     pdfs: app.get(ReportsPdfService), delivery: new NeroDocumentDelivery(databaseService, new OfflineMeta(), staging), media,
     leads: app.get(LeadsService), opportunities: app.get(OpportunitiesService), meetings: app.get(MeetingsService),
       leadCapture: app.get(LeadCaptureService), reminders: app.get(MeetingReminderService),
+      companies: app.get(CompaniesService), certificates: app.get(CertificateService), readiness: app.get(NfseReadinessService), fiscal: app.get(FiscalService), users: app.get(UsersService),
   });
   actions = new ActionService(databaseService, registry);
   const connections = new WhatsAppConnectionService(databaseService);
@@ -594,5 +606,191 @@ describe('4 a 6. troca de empresa pelo Nero completo (WAHA)', () => {
       await expect(staging.open(stagingId, forged)).rejects.toMatchObject({ code: 'UNAVAILABLE' });
       await expect(staging.open(stagingId, forged)).rejects.toBeInstanceOf(WahaStagingError);
     }
+  });
+});
+
+describe('C2. empresa e fiscal: a conversa em A não enxerga B', () => {
+  beforeAll(async () => {
+    await db.insert(s.nfseSeries).values({ companyId: companyB, environment: 'HOMOLOGATION', issuerTaxIdSnapshot: '11444777000161', municipalityIbgeCode: '3304557',
+      seriesNumber: 777, initialNumber: 1n, nextNumber: 42n, isDefault: true, createdByUserId: ownerId });
+    const [profile] = await db.insert(s.nfseTaxProfiles).values({ companyId: companyB, name: 'Regra exclusiva de B', scope: 'COMPANY', isDefault: true, createdByUserId: ownerId }).returning();
+    await db.insert(s.nfseTaxProfileRevisions).values({ companyId: companyB, profileId: profile.id, revision: 1, effectiveFrom: '2026-01-01', issRatePercent: '4.2500', createdByUserId: ownerId });
+    await db.insert(s.companyFiscalCertificates).values({ companyId: companyB, subjectTaxId: '11444777000161', fingerprintSha256: 'b'.repeat(64), serialNumber: 'SERIE-B',
+      subjectSummary: 'CN=B', issuerSummary: 'CN=AC', notBefore: new Date(Date.now() - 86_400_000), notAfter: new Date(Date.now() + 30 * 86_400_000),
+      encryptedPayload: 'cifrado', encryptionKeyId: 'teste', createdByUserId: ownerId });
+  });
+
+  it('as três consultas em A não trazem nada de B; em B, os dados de B aparecem', async () => {
+    const { ctx } = await contextFor(companyA);
+    const company = await runRead(ctx, 'consultar_empresa', {});
+    expect(company.output.empresa).toMatchObject({ nomeFantasia: 'Empresa A' });
+    expect(company.output.certificado).toMatchObject({ situacao: 'Não cadastrado' });
+    expect(JSON.stringify(company.output)).not.toContain('Empresa B');
+    expect((await runRead(ctx, 'consultar_series', { ambiente: 'TODOS', numero_serie: null })).output).toMatchObject({ series: [], total: 0 });
+    expect((await runRead(ctx, 'consultar_series', { ambiente: 'TODOS', numero_serie: 777 })).output).toMatchObject({ series: [], total: 0 });
+    expect((await runRead(ctx, 'consultar_tributacao', { situacao: 'TODAS', busca: null })).output).toMatchObject({ regras: [], total: 0 });
+
+    const asB = await contextFor(companyB);
+    expect((await runRead(asB.ctx, 'consultar_series', { ambiente: 'TODOS', numero_serie: null })).output).toMatchObject({ total: 1 });
+    expect((await runRead(asB.ctx, 'consultar_tributacao', { situacao: 'TODAS', busca: null })).output).toMatchObject({ total: 1 });
+    expect((await runRead(asB.ctx, 'consultar_empresa', {})).output.certificado).toMatchObject({ situacao: 'Ativo' });
+  });
+
+  it('titular das empresas A e B que é membro só com company.access da empresa C, de outra conta: em C vê só consultar_empresa de C', async () => {
+    const other = await seedCompany(db, 'Empresa C');
+    await db.insert(s.companyUsers).values({ companyId: other.companyId, userId: ownerId, role: 'COLLABORATOR' });
+    await db.insert(s.accountMembers).values({ accountId: other.accountId, userId: ownerId, roleLabel: 'COLLABORATOR', permissions: ['company.access'] });
+    const ctxC = await loadExecutionContext(db, {
+      channel: 'WHATSAPP', confirmation: 'POLL', userId: ownerId, companyId: other.companyId, companyLinkId: randomUUID(), companyName: 'Empresa C',
+      companyCount: 3, linkId, conversationId: randomUUID(), runId: randomUUID(),
+    });
+    if (!ctxC) throw new Error('Contexto da empresa C indisponível');
+    expect(ctxC.actor.accountOwner).toBe(false);
+    const names = registry.readTools(ctxC).map((tool) => tool.name);
+    expect(names).toContain('consultar_empresa');
+    expect(names).not.toContain('consultar_series');
+    expect(names).not.toContain('consultar_tributacao');
+    const company = await runRead(ctxC, 'consultar_empresa', {});
+    expect(company.output.empresa).toMatchObject({ nomeFantasia: 'Empresa C' });
+    expect(company.output).not.toHaveProperty('prontidao');
+    expect(JSON.stringify(company.output)).not.toMatch(/Empresa A|Empresa B/);
+  });
+});
+
+describe('C1. usuários: alcance da empresa da conversa, conta cruzada e revogação', () => {
+  const USER_TOOLS = ['consultar_usuarios', 'cancelar_convite', 'reenviar_convite', 'desativar_usuario'];
+  const MARTA_SENDER = '5511999990002';
+  const MARTA_CHAT = `${MARTA_SENDER}@c.us`;
+  const NO_COMPANY = 'Este número não possui uma empresa vinculada com acesso ativo. Entre em Nero no GestãoNF e vincule a empresa por QR Code.';
+  const processEvent = async (event: Awaited<ReturnType<typeof inboxEvent>>) => { await nilo.processInboxEvent(event.id, activationId); };
+  let bruno: string;
+  let inviteB: typeof s.userInvitations.$inferSelect;
+
+  beforeAll(async () => {
+    // Bruno e o convite da Carla só existem na empresa B.
+    bruno = await seedPerson(db, { accountId, ownerId }, { name: 'Bruno Beta', email: 'bruno.beta@example.test', companyIds: [companyB] });
+    inviteB = await seedInvitation(db, { accountId, ownerId }, { name: 'Carla Beta', email: 'carla.beta@example.test', companyIds: [companyB] });
+  });
+
+  it('em A, consultar_usuarios não mostra quem só tem B; cancelar e desativar alvos de B a partir de A dão "não encontrado" e não gravam', async () => {
+    const { ctx } = await contextFor(companyA);
+    const read = JSON.stringify((await runRead(ctx, 'consultar_usuarios', { situacao: 'TODOS', busca: null })).output);
+    expect(read).toContain('Titular');
+    for (const foreign of ['Bruno Beta', 'Carla Beta', bruno, inviteB.id]) expect(read).not.toContain(foreign);
+
+    const before = await userTablesSnapshot(db);
+    expect(await actions.propose(ctx, [{ tool: 'cancelar_convite', args: { id: inviteB.id } }])).toMatchObject({ ok: false, cause: { message: 'Não encontrei esse convite nesta empresa.' } });
+    expect(await actions.propose(ctx, [{ tool: 'reenviar_convite', args: { id: inviteB.id } }])).toMatchObject({ ok: false, cause: { message: 'Não encontrei esse convite nesta empresa.' } });
+    expect(await actions.propose(ctx, [{ tool: 'desativar_usuario', args: { id: bruno, escopo: 'TODAS_AS_EMPRESAS' } }])).toMatchObject({ ok: false, cause: { message: 'Não encontrei esse usuário com acesso a esta empresa.' } });
+    expect(await userTablesSnapshot(db)).toBe(before);
+
+    // Controle positivo: na conversa de B, os dois aparecem.
+    const asB = await contextFor(companyB);
+    const readB = JSON.stringify((await runRead(asB.ctx, 'consultar_usuarios', { situacao: 'TODOS', busca: null })).output);
+    expect(readB).toContain('Bruno Beta');
+    expect(readB).toContain('Carla Beta');
+  });
+
+  it('a confirmação forjada em A com a versão legítima de B falha por "não encontrado" e não grava', async () => {
+    const asB = await contextFor(companyB);
+    const proposed = await actions.propose(asB.ctx, [{ tool: 'cancelar_convite', args: { id: inviteB.id } }]);
+    expect(proposed.ok).toBe(true);
+    const [legitimate] = await db.select().from(s.assistantActions).where(eq(s.assistantActions.id, proposed.ok ? proposed.actionId : randomUUID()));
+    await db.update(s.assistantActions).set({ status: 'REJECTED' }).where(eq(s.assistantActions.id, legitimate.id));
+    const asA = await contextFor(companyA);
+    const operation = { tool: 'cancelar_convite', args: { id: inviteB.id } };
+    const [forged] = await db.insert(s.assistantActions).values({
+      assistantRunId: asA.ctx.runId, companyId: companyA, userId: ownerId, conversationId: asA.conversation.id,
+      toolName: 'propor_operacoes', riskLevel: 'WRITE', status: 'AWAITING_CONFIRMATION',
+      arguments: { operations: [operation], operationVersions: legitimate.arguments.operationVersions }, operations: [operation],
+      summaryText: 'Proposta forjada', summaryHash: '0'.repeat(64), confirmationExpiresAt: new Date(Date.now() + 600_000),
+    }).returning();
+    const before = await userTablesSnapshot(db);
+    expect(await actions.confirm(forged.id, asA.ctx)).toMatchObject({ status: 'FAILED', cause: { message: 'Não encontrei esse convite nesta empresa.' } });
+    expect(await userTablesSnapshot(db)).toBe(before);
+    await db.update(s.assistantActions).set({ status: 'REJECTED' }).where(eq(s.assistantActions.id, forged.id));
+  });
+
+  it('titular de A e B que é membro (com todas as chaves) da empresa D, de outra conta: em D nenhuma ferramenta de usuários, e o serviço nega', async () => {
+    const other = await seedCompany(db, 'Empresa D');
+    await db.insert(s.companyUsers).values({ companyId: other.companyId, userId: ownerId, role: 'MANAGER' });
+    await db.insert(s.accountMembers).values({ accountId: other.accountId, userId: ownerId, roleLabel: 'MANAGER', permissions: [...ALL_PERMISSIONS] });
+    const ctxD = await loadExecutionContext(db, {
+      channel: 'WHATSAPP', confirmation: 'POLL', userId: ownerId, companyId: other.companyId, companyLinkId: randomUUID(), companyName: 'Empresa D',
+      companyCount: 3, linkId, conversationId: randomUUID(), runId: randomUUID(),
+    });
+    if (!ctxD) throw new Error('Contexto da empresa D indisponível');
+    expect(ctxD.actor.accountOwner).toBe(false);
+    const names = [...registry.readTools(ctxD), ...registry.writeOperations(ctxD)].map((tool) => tool.name);
+    for (const tool of USER_TOOLS) expect(names).not.toContain(tool);
+    expect(await actions.propose(ctxD, [{ tool: 'desativar_usuario', args: { id: other.ownerId, escopo: 'TODAS_AS_EMPRESAS' } }]))
+      .toMatchObject({ ok: false, cause: { kind: 'FORBIDDEN', message: NOT_ALLOWED_GUIDANCE } });
+    expect(await refusal(usersService.companyRoster(other.accountId, ownerId, other.companyId, { situation: 'ALL', search: null, limit: 10 }))).toMatchObject({ status: 403 });
+    expect(await refusal(db.transaction((tx) => usersService.removeMemberInTx(tx, { accountId: other.accountId, actorUserId: ownerId, companyId: other.companyId,
+      userId: other.ownerId, scope: 'ACCOUNT', expectedVersion: null, requestKey: randomUUID(), origin: { source: 'NERO', companyId: other.companyId } })))).toMatchObject({ status: 403 });
+  });
+
+  it('revogação na mensagem seguinte: ESTA_EMPRESA leva o Nero da Marta para B; TODAS_AS_EMPRESAS corta o Nero sem chamar o modelo', async () => {
+    // Marta: membro de A e B, com o próprio número vinculado às duas empresas na mesma conexão WAHA.
+    const marta = await seedPerson(db, { accountId, ownerId }, { name: 'Marta Nero', email: 'marta.nero@example.test', companyIds: [companyA, companyB], permissions: ['nero.use', 'customers.access', 'customers.edit'] });
+    const [martaLink] = await db.insert(s.whatsappLinks).values({ connectionId, userId: marta, senderId: MARTA_SENDER, phoneE164: `+${MARTA_SENDER}` }).returning();
+    await db.insert(s.whatsappSessions).values({ linkId: martaLink.id, userId: marta });
+    const bindMarta = async (companyId: string) => {
+      const [challenge] = await db.insert(s.whatsappLinkChallenges).values({
+        connectionId, userId: marta, companyId, tokenHash: randomUUID().replace(/-/g, '').padEnd(64, '0'), status: 'CONFIRMED',
+        candidateSenderId: MARTA_SENDER, expiresAt: new Date(Date.now() + 600_000), confirmedAt: new Date(),
+      }).returning();
+      const [row] = await db.insert(s.whatsappLinkCompanies).values({ linkId: martaLink.id, connectionId, userId: marta, companyId, challengeId: challenge.id }).returning();
+      return row.id;
+    };
+    const martaA = await bindMarta(companyA);
+    await bindMarta(companyB);
+    const [martaConversationA] = await db.insert(s.neroConversations).values({ linkId: martaLink.id, userId: marta, companyId: companyA, companyLinkId: martaA, activationId, status: 'ACTIVE' }).returning();
+    // Proposta pendente da Marta em A (alterar o e-mail do cliente de A).
+    const martaEvent = await inboxEvent({ senderId: MARTA_SENDER, chatId: MARTA_CHAT, messageText: 'contexto da Marta' });
+    const [martaRun] = await db.insert(s.assistantRuns).values({ inboxEventId: martaEvent.id, linkId: martaLink.id, companyId: companyA, companyLinkId: martaA, userId: marta, model: 'teste' }).returning();
+    const pendingOperation = { tool: 'alterar_cliente', args: { id: customerA.id, alteracoes: { email: 'marta.mudou@example.test' } } };
+    const [martaPending] = await db.insert(s.assistantActions).values({
+      assistantRunId: martaRun.id, companyId: companyA, userId: marta, conversationId: martaConversationA.id, toolName: 'propor_operacoes', riskLevel: 'WRITE',
+      status: 'AWAITING_CONFIRMATION', arguments: { operations: [pendingOperation] }, operations: [pendingOperation],
+      summaryText: 'Proposta da Marta', summaryHash: '0'.repeat(64), confirmationExpiresAt: new Date(Date.now() + 600_000),
+    }).returning();
+    const customerEmailBefore = (await db.select().from(s.customers).where(eq(s.customers.id, customerA.id)))[0].email;
+
+    // O titular, em A, tira a Marta só de A.
+    const asA = await contextFor(companyA);
+    const removeFromA = await actions.propose(asA.ctx, [{ tool: 'desativar_usuario', args: { id: marta, escopo: 'ESTA_EMPRESA' } }]);
+    expect(removeFromA.ok).toBe(true);
+    expect(await actions.confirm(removeFromA.ok ? removeFromA.actionId : randomUUID(), asA.ctx)).toMatchObject({ status: 'EXECUTED' });
+
+    // A próxima mensagem da Marta: a conversa de A fecha por LINK_REVOKED e a nova abre em B.
+    model.script = [say('Oi, Marta. Como posso ajudar?')];
+    await processEvent(await inboxEvent({ senderId: MARTA_SENDER, chatId: MARTA_CHAT, messageText: 'oi' }));
+    const [closedA] = await db.select().from(s.neroConversations).where(eq(s.neroConversations.id, martaConversationA.id));
+    expect(closedA).toMatchObject({ status: 'CLOSED', closedReason: 'LINK_REVOKED' });
+    const [martaActive] = await db.select().from(s.neroConversations).where(and(eq(s.neroConversations.linkId, martaLink.id), eq(s.neroConversations.status, 'ACTIVE')));
+    expect(martaActive.companyId).toBe(companyB);
+    expect(model.seen.at(-1)).toContain('Empresa desta conversa: Empresa B');
+    expect(model.seen.at(-1)).not.toContain('Empresa desta conversa: Empresa A');
+    // A proposta pendente em A não pode mais ser confirmada: o contexto da Marta em A não existe.
+    expect(await loadExecutionContext(db, { channel: 'WHATSAPP', confirmation: 'POLL', userId: marta, companyId: companyA, companyLinkId: martaA, companyName: 'Empresa A',
+      companyCount: 2, linkId: martaLink.id, conversationId: martaConversationA.id, runId: martaRun.id })).toBeNull();
+    expect((await db.select().from(s.assistantActions).where(eq(s.assistantActions.id, martaPending.id)))[0].status).not.toBe('EXECUTED');
+    expect((await db.select().from(s.customers).where(eq(s.customers.id, customerA.id)))[0].email).toBe(customerEmailBefore);
+
+    // O titular, em B, tira a Marta de todas as empresas: a próxima mensagem dela recebe o texto fixo e o modelo não é chamado.
+    const asB = await contextFor(companyB);
+    const removeAll = await actions.propose(asB.ctx, [{ tool: 'desativar_usuario', args: { id: marta, escopo: 'TODAS_AS_EMPRESAS' } }]);
+    expect(removeAll.ok).toBe(true);
+    expect(await actions.confirm(removeAll.ok ? removeAll.actionId : randomUUID(), asB.ctx)).toMatchObject({ status: 'EXECUTED' });
+    const calls = model.seen.length;
+    await processEvent(await inboxEvent({ senderId: MARTA_SENDER, chatId: MARTA_CHAT, messageText: 'oi de novo' }));
+    expect(model.seen.length).toBe(calls);
+    const [lastToMarta] = await db.select().from(s.whatsappOutboundMessages).where(eq(s.whatsappOutboundMessages.linkId, martaLink.id)).orderBy(desc(s.whatsappOutboundMessages.createdAt)).limit(1);
+    expect(lastToMarta.body).toBe(NO_COMPANY);
+
+    // O Nero do titular não foi afetado.
+    const ownerLinks = await db.select().from(s.whatsappLinkCompanies).where(and(eq(s.whatsappLinkCompanies.linkId, linkId), eq(s.whatsappLinkCompanies.status, 'ACTIVE')));
+    expect(ownerLinks.map((row) => row.id).sort()).toEqual([linkCompanyA, linkCompanyB].sort());
   });
 });
