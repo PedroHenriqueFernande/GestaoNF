@@ -121,7 +121,6 @@ export class FiscalService {
     const { companyId, id } = series;
     const [linked] = await db.select({ id: nfseSeries.id }).from(nfseSeries)
       .where(and(eq(nfseSeries.companyId, companyId), eq(nfseSeries.id, id), or(
-        exists(db.select({ id: sales.id }).from(sales).where(and(eq(sales.companyId, companyId), eq(sales.fiscalSeriesId, id)))),
         exists(db.select({ id: nfseDps.id }).from(nfseDps).where(and(eq(nfseDps.companyId, companyId), eq(nfseDps.seriesId, id)))),
         exists(db.select({ id: nfseSeriesAdjustments.id }).from(nfseSeriesAdjustments).where(and(eq(nfseSeriesAdjustments.companyId, companyId), eq(nfseSeriesAdjustments.seriesId, id)))),
       ))).limit(1);

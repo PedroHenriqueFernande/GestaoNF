@@ -1,12 +1,12 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { DOMParser } from '@xmldom/xmldom';
 import { validateXML } from 'xmllint-wasm';
 import { SignedXml } from 'xml-crypto';
+import { NFSE_ENVIRONMENTS, type NfseEnvironment } from './nfse-environments.js';
 import type { NfseGroup, NfseSnapshot } from './nfse.types.js';
 
-export const NFSE_CONTRACT = 'national-homologation-20261124';
 // Versão do leiaute (TVerNFSe) aceita hoje pela SEFIN em Produção Restrita: em 07/12/2026 só "1.02" passou no esquema
 // (1.00, 1.01, 1.10 e 2.00 voltaram E1235), embora o pacote XSD publicado (20261124) ainda liste 1.00|1.01.
 export const NFSE_LAYOUT_VERSION = '1.02';
@@ -16,8 +16,22 @@ export const ACCESS_KEY_PATTERN = /^\d{8}[12][0-9A-Z]{14}\d{17}[0-9A-Z]{10}$/;
 export const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 export const escapeXml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 export const tag = (name: string, value: string | null | undefined) => value == null ? '' : `<${name}>${escapeXml(value)}</${name}>`;
-const schemaNames = ['DPS_v1.01.xsd', 'NFSe_v1.01.xsd', 'pedRegEvento_v1.01.xsd', 'evento_v1.01.xsd', 'tiposEventos_v1.01.xsd', 'tiposComplexos_v1.01.xsd', 'tiposSimples_v1.01.xsd', 'xmldsig-core-schema.xsd'];
-let schemas: Promise<Array<{ fileName: string; contents: string }>> | undefined;
+/** Última competência atendida: a partir de 2027 o Simples precisa do IBS/CBS, ainda não implementado (D1). */
+export const SUPPORTED_COMPETENCE_UNTIL = '2026-12-31';
+export const competenceSupported = (competence: string) => competence <= SUPPORTED_COMPETENCE_UNTIL;
+
+const schemaCache = new Map<string, Promise<Array<{ fileName: string; contents: string }>>>();
+/** Todos os XSD da pasta do pacote, lidos uma vez por pasta. O pacote oficial é copiado sem alterações, então os nomes não são fixados aqui. */
+function packageSchemas(dir: string) {
+  let cached = schemaCache.get(dir);
+  if (!cached) {
+    const folder = new URL(`./contracts/${dir}/`, import.meta.url);
+    cached = readdir(folder).then(names => Promise.all(names.filter(name => name.endsWith('.xsd')).map(async fileName => ({ fileName, contents: await readFile(new URL(fileName, folder), 'utf8') }))));
+    cached.catch(() => schemaCache.delete(dir));
+    schemaCache.set(dir, cached);
+  }
+  return cached;
+}
 type OfficialService = { name: string; specificGroup: string; incidenceAt: 'PROVIDER' | 'PERFORMANCE' | 'CUSTOMER' | 'UNKNOWN' };
 const officialServices = JSON.parse(readFileSync(new URL('./contracts/homologation-20261124/services.json', import.meta.url), 'utf8')) as Record<string, OfficialService>;
 const officialNbsCodes = new Set(JSON.parse(readFileSync(new URL('./contracts/homologation-20261124/nbs-codes.json', import.meta.url), 'utf8')) as string[]);
@@ -57,7 +71,7 @@ export function dpsIdentifier(municipality: string, taxId: string, series: numbe
 
 export function buildDps(snapshot: NfseSnapshot, group: NfseGroup, number: string, issuedAt: string) {
   const { issuer, customer, series } = snapshot;
-  if (!series || !issuer.taxId || !issuer.cityIbgeCode || !customer.taxId || !group.nationalTaxCode || !group.municipalityIbgeCode) throw new Error('Dados insuficientes para gerar a DPS.');
+  if (!snapshot.environment || !series || !issuer.taxId || !issuer.cityIbgeCode || !customer.taxId || !group.nationalTaxCode || !group.municipalityIbgeCode) throw new Error('Dados insuficientes para gerar a DPS.');
   const issuedDate = new Date(issuedAt);
   if (Number.isNaN(issuedDate.valueOf())) throw new Error('Data de emissao invalida.');
   const fiscalIssuedAt = fiscalTimestamp(issuedDate);
@@ -69,16 +83,19 @@ export function buildDps(snapshot: NfseSnapshot, group: NfseGroup, number: strin
   if (subst && (!ACCESS_KEY_PATTERN.test(subst.accessKey) || !['01', '02', '03', '04', '05', '99'].includes(subst.reasonCode) || (subst.reasonCode === '99' && !subst.reasonText))) throw new Error('Dados de substituição inválidos.');
   const substitution = subst ? `<subst>${tag('chSubstda', subst.accessKey)}${tag('cMotivo', subst.reasonCode)}${tag('xMotivo', subst.reasonText)}</subst>` : '';
   const totalTax = snapshot.simplesOption === '2' ? tag('indTotTrib', '0') : tag('pTotTribSN', input.simplesTotalTaxPercent);
-  const xml = `<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="${NFSE_LAYOUT_VERSION}"><infDPS Id="${id}">${tag('tpAmb', snapshot.environment === 'HOMOLOGATION' ? '2' : '1')}${tag('dhEmi', fiscalIssuedAt)}${tag('verAplic', 'GestaoNF-1.0')}${tag('serie', String(series.number))}${tag('nDPS', number)}${tag('dCompet', group.competence)}${tag('tpEmit', '1')}${tag('finNFSe', '0')}${tag('cLocEmi', issuer.cityIbgeCode)}${substitution}<prest>${tag('CNPJ', issuer.taxId)}${snapshot.simplesOption === '2' ? '' : tag('IM', issuer.municipalRegistration)}<regTrib>${tag('opSimpNac', snapshot.simplesOption)}${snapshot.simplesOption === '3' ? tag('regApTribSN', snapshot.simplesTaxationRegime) : ''}${tag('regEspTrib', snapshot.specialTaxRegime)}</regTrib></prest><toma>${tag(customer.taxId.length === 11 ? 'CPF' : 'CNPJ', customer.taxId)}${tag('xNome', customer.name)}${address}${tag('email', customer.email)}</toma>${tag('indDest', '0')}<serv><locPrest>${tag('cLocPrestacao', group.municipalityIbgeCode)}</locPrest><cServ>${tag('cTribNac', group.nationalTaxCode)}${snapshot.simplesOption === '2' ? '' : tag('cTribMun', group.municipalTaxCode)}${tag('cNBS', group.nbsCode)}${tag('xDescServ', group.description)}</cServ></serv><valores><vServPrest>${tag('vServ', group.grossAmount)}</vServPrest>${group.discountAmount === '0.00' ? '' : `<vDescCondIncond>${tag('vDescIncond', group.discountAmount)}</vDescCondIncond>`}<trib><tribMun>${tag('tribISSQN', '1')}${tag('tpRetISSQN', '1')}</tribMun><totTrib>${totalTax}</totTrib></trib></valores></infDPS></DPS>`;
+  const xml = `<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="${NFSE_LAYOUT_VERSION}"><infDPS Id="${id}">${tag('tpAmb', NFSE_ENVIRONMENTS[snapshot.environment].tpAmb)}${tag('dhEmi', fiscalIssuedAt)}${tag('verAplic', 'GestaoNF-1.0')}${tag('serie', String(series.number))}${tag('nDPS', number)}${tag('dCompet', group.competence)}${tag('tpEmit', '1')}${tag('finNFSe', '0')}${tag('cLocEmi', issuer.cityIbgeCode)}${substitution}<prest>${tag('CNPJ', issuer.taxId)}${snapshot.simplesOption === '2' ? '' : tag('IM', issuer.municipalRegistration)}<regTrib>${tag('opSimpNac', snapshot.simplesOption)}${snapshot.simplesOption === '3' ? tag('regApTribSN', snapshot.simplesTaxationRegime) : ''}${tag('regEspTrib', snapshot.specialTaxRegime)}</regTrib></prest><toma>${tag(customer.taxId.length === 11 ? 'CPF' : 'CNPJ', customer.taxId)}${tag('xNome', customer.name)}${address}${tag('email', customer.email)}</toma>${tag('indDest', '0')}<serv><locPrest>${tag('cLocPrestacao', group.municipalityIbgeCode)}</locPrest><cServ>${tag('cTribNac', group.nationalTaxCode)}${snapshot.simplesOption === '2' ? '' : tag('cTribMun', group.municipalTaxCode)}${tag('cNBS', group.nbsCode)}${tag('xDescServ', group.description)}</cServ></serv><valores><vServPrest>${tag('vServ', group.grossAmount)}</vServPrest>${group.discountAmount === '0.00' ? '' : `<vDescCondIncond>${tag('vDescIncond', group.discountAmount)}</vDescCondIncond>`}<trib><tribMun>${tag('tribISSQN', '1')}${tag('tpRetISSQN', '1')}</tribMun><totTrib>${totalTax}</totTrib></trib></valores></infDPS></DPS>`;
   return { id, xml };
 }
 
 export type FiscalXmlKind = 'DPS' | 'NFSe' | 'pedRegEvento' | 'evento';
-export async function validateFiscalXml(xml: string, kind: FiscalXmlKind = 'DPS') {
+export async function validateFiscalXml(xml: string, kind: FiscalXmlKind, environment: NfseEnvironment) {
   if (Buffer.byteLength(xml) > 2 * 1024 * 1024 || /<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('XML fiscal inválido ou acima do limite.');
-  schemas ??= Promise.all(schemaNames.map(async fileName => ({ fileName, contents: await readFile(new URL(`./contracts/homologation-20261124/${fileName}`, import.meta.url), 'utf8') })));
-  const all = await schemas;
-  const result = await validateXML({ xml: [{ fileName: `${kind}.xml`, contents: xml }], schema: [all.find(s => s.fileName === `${kind}_v1.01.xsd`)!], preload: all, maxMemoryPages: 1024 });
+  const dir = NFSE_ENVIRONMENTS[environment].schemaDir;
+  if (!dir) throw new Error('Pacote fiscal do ambiente não registrado.');
+  const all = await packageSchemas(dir);
+  const main = all.filter(schema => new RegExp(`^${kind}_v\\d+\\.\\d+\\.xsd$`).test(schema.fileName));
+  if (main.length !== 1) throw new Error(`Esquema ${kind} não encontrado no pacote fiscal do ambiente.`);
+  const result = await validateXML({ xml: [{ fileName: `${kind}.xml`, contents: xml }], schema: [main[0]], preload: all, maxMemoryPages: 1024 });
   return { valid: result.valid, errors: result.errors.slice(0, 8).map(e => e.message.slice(0, 700)) };
 }
 

@@ -13,6 +13,7 @@ import { anyCompanyCanOpen, permissionView, quickActionCompanies, WorkspaceAcces
 import { RegistrationDialog } from './RegistrationDialog';
 import { SupportWidget } from '../features/support/SupportWidget';
 import { HeaderNoticeSlot } from './ActionToast';
+import { NfseRejectionNotices } from '../features/fiscal/NfseRejectionNotices';
 import './dropdown.css';
 import './workspace-sidebar.css';
 import { confirmLeave } from './leave-guard';
@@ -240,6 +241,7 @@ export function WorkspaceLayout({ user, companies, operationCompanyId, supportCo
       </HeaderNoticeSlot.Provider>
       {/* A ajuda fica acessível em qualquer escopo; a empresa da conversa só é informada quando o contexto da tela a identifica. */}
       {!onboarding && <SupportWidget key={user.id} userId={user.id} companyId={supportCompanyId} />}
+      {!onboarding && <NfseRejectionNotices key={user.id} userId={user.id} />}
     </div>
     {shortcutChoice && <RegistrationDialog eyebrow="AÇÃO RÁPIDA" title="Escolha a empresa" description="Selecione o destino deste cadastro." panelClassName="shortcut-company-choice" initialFocus="button[data-company-choice]" onClose={() => setShortcutChoice(null)}>
       {() => <>{quickActionCompanies(companies ?? [], shortcutChoice.screen, shortcutChoice.requires).map(target => <button key={target.id} data-company-choice type="button" className="button button--secondary" onClick={() => { navigate(shortcutPath(shortcutChoice, target.id)); setShortcutChoice(null); }}>{target.tradeName}</button>)}</>}

@@ -10,7 +10,6 @@ import { CustomerLookup, customerLookupKey, type CustomerChoice } from '../custo
 import { ServiceCreateModal } from '../services/ServiceCreateModal';
 import { SaleDropdown } from './SaleDropdown';
 import { SaleAttachments } from '../files/SaleAttachments';
-import { NfseSaleActions } from '../fiscal/NfseSaleActions';
 import { usePermissions, WorkspaceAccessRevoked } from '../permissions/usePermissions';
 import { blockSignKeys, discountCents, discountPercent, fieldIds, fixed, grossCents, lineTotalCents, money, serverFieldId, today, toDraftRequest, unsigned, type DraftRequest, type ItemLine, type PaymentLine } from './sale-draft';
 import { SaleDiscardDialog } from './SaleDiscardDialog';
@@ -324,10 +323,6 @@ export function SaleEditor({ companyId, companies, draft, userId, onCompanyChang
     } finally { openingDiscard.current = false; }
   }
 
-  const fiscalDirty = !!draft && (customerId !== draft.customerId || soldOn !== draft.soldOn || workOrderNumber !== (draft.workOrderNumber ?? '') || ruleChanged ||
-    items.length !== draft.items.length || items.some((line, index) => { const original = draft.items[index]; return !original || line.id !== original.id || line.serviceId !== original.serviceId ||
-      fixed(line.quantity, 4) !== fixed(original.quantity, 4) || fixed(line.unitPrice, 2) !== fixed(original.unitPrice, 2) || fixed(line.discountAmount || '0', 2) !== fixed(original.discountAmount, 2) ||
-      (line.description ?? null) !== original.descriptionSnapshot || (line.performedOn ?? null) !== original.performedOn; }));
   return <main ref={mainRef} id="workspace-main" className="sale-editor-page" tabIndex={-1}>
     <header className="sale-editor-header">
       <h1 className="sr-only">{confirmedEdit ? `Editar venda #${draft.orderCode}` : savedSale ? `Continuar pedido #${savedSale.orderCode}` : 'Nova venda de serviço'}</h1>
@@ -370,7 +365,6 @@ export function SaleEditor({ companyId, companies, draft, userId, onCompanyChang
           {(canAttach || confirmedEdit || savedSale) && <div className="sale-editor-attachments">
             <div className="sale-editor-document-actions">
               {canAttach && <SaleAttachments key={companyId} companyId={companyId} files={attachments} onChange={(files) => { autosave.now(); setAttachments(files); }} onBusyChange={setUploading} disabled={saving} confirmRemoval={!confirmedEdit} />}
-              {confirmedEdit && <div className="sale-editor-fiscal-actions"><NfseSaleActions companyId={companyId} saleId={draft.id} saleVersion={draft.version} disabled={saving || uploading || fiscalDirty} /></div>}
             </div>
             {confirmedEdit && <small className="sale-editor-order-code">Pedido #{draft.orderCode}</small>}
             {savedSale && <small className="sale-editor-order-code">Rascunho #{savedSale.orderCode}</small>}

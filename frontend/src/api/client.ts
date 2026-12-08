@@ -1,6 +1,6 @@
 import type { FinanceLedgerFilters, FinanceLedgerList, FinanceLedgerSummary, FinanceLedgerOverviewList, FinanceLedgerOverviewSummary, ManualEntryInput, ManualEntryResult, ManualInstallment, ManualMovementResult } from './finance-manual.types';
 import type { PermissionKey, RoleLabel } from '@gestaonf/permissions';
-import type { NfseCancelInput, NfseCancellation, NfseEmission, NfsePreview, NfsePreviewInput, NfseSaleState, NfseSubstitutionInput } from './nfse.types';
+import type { NfseCancelInput, NfseCancellation, NfseEmission, NfsePreview, NfsePreviewInput, NfseRejectionFeed, NfseRejectionNotice, NfseSaleState, NfseSubstitutionInput } from './nfse.types';
 const API_URL = (import.meta.env.VITE_API_URL ?? `${window.location.protocol}//${window.location.hostname}:4030`).replace(/\/$/, '');
 
 export type User = { id: string; name: string; email: string; avatarId: string | null; profileVersion: number };
@@ -452,6 +452,10 @@ export const api = {
   /** DANFSe das NFS-e autorizadas da venda, gerado pelo servidor a partir do XML oficial. */
   nfseSalePdf: (companyId: string, saleId: string) => requestBlob(`/sales/${saleId}/nfse/pdf`, companyId),
   nfseState: (companyId: string, saleId: string) => request<NfseSaleState>(`/sales/${saleId}/nfse/state`, {}, { companyId }),
+  /** Recusas não vistas pedidas pelo próprio usuário, em todas as empresas dele (sem X-Company-Id). */
+  nfseRejections: () => request<NfseRejectionFeed>('/fiscal/nfse/my-rejections'),
+  acknowledgeNfseRejection: (kind: NfseRejectionNotice['kind'], id: string) =>
+    request<void>(`/fiscal/nfse/my-rejections/${kind === 'EMISSION' ? 'emissions' : 'cancellations'}/${id}/acknowledge`, { method: 'POST' }),
   cancelNfse: (companyId: string, documentId: string, key: string, input: NfseCancelInput) => request<NfseCancellation>(`/fiscal/nfse/documents/${documentId}/cancel`, { method: 'POST', headers: { 'Idempotency-Key': key }, body: json(input) }, { companyId }),
   reconcileNfseCancellation: (companyId: string, eventId: string) => request<NfseCancellation>(`/fiscal/nfse/document-events/${eventId}/reconcile`, { method: 'POST' }, { companyId }),
   openNfseSubstitution: (companyId: string, documentId: string, input: NfseSubstitutionInput) => request<{ documentId: string }>(`/fiscal/nfse/documents/${documentId}/substitution`, { method: 'POST', body: json(input) }, { companyId }),

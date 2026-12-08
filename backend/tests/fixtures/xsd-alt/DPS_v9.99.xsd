@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Pacote mínimo só para testes: aceita <DPS/> vazio no namespace da NFS-e. Prova que cada ambiente valida no próprio pacote. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="http://www.sped.fazenda.gov.br/nfse" xmlns="http://www.sped.fazenda.gov.br/nfse" elementFormDefault="qualified">
+  <xs:element name="DPS"><xs:complexType/></xs:element>
+</xs:schema>

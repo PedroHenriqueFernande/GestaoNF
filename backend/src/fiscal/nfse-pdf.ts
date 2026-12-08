@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
-import type { Document as XmlDocument, Element as XmlElement } from '@xmldom/xmldom';
+import QRCode from 'qrcode';
+import type { Element as XmlElement } from '@xmldom/xmldom';
+import { DANFSE, DANFSE_BLOCKS, DANFSE_HEADER, MUNICIPALITY_MAX_CHARS, type Box } from './danfse-layout.js';
 import { parseFiscalXml } from './nfse-contract.js';
 import type { NfseParty, NfsePreview } from './nfse.types.js';
 
@@ -133,7 +136,7 @@ export function nfsePreviewPdf(preview: NfsePreview): Promise<Buffer> {
       if (index) pdf.addPage();
       const environment = preview.environment === 'HOMOLOGATION' ? 'Homologação' : preview.environment === 'PRODUCTION' ? 'Produção' : 'Não configurado';
       watermark('NOTA NÃO OFICIAL');
-      header('DANFSe v2.0', 'Documento Auxiliar da NFS-e', [`Município: ${shown(preview.issuer.cityName)}`, `Ambiente da série: ${environment}`], 'NFS-e sem validade jurídica');
+      header('Prévia da NFS-e', 'Documento Auxiliar da NFS-e', [`Município: ${shown(preview.issuer.cityName)}`, `Ambiente da série: ${environment}`], 'NFS-e sem validade jurídica');
 
       section('Identificação da NFS-e');
       fields([
@@ -160,96 +163,277 @@ export function nfsePreviewPdf(preview: NfsePreview): Promise<Buffer> {
   });
 }
 
-export type AuthorizedNfse = { officialXml: string; status: 'AUTHORIZED' | 'CANCELLED' | 'SUBSTITUTED'; orderCode: string };
+export type AuthorizedNfse = { officialXml: string; status: 'AUTHORIZED' | 'CANCELLED' | 'SUBSTITUTED' };
+export type DanfseContent = { accessKey: string; qrUrl: string; banner: string | null; watermark: 'CANCELADA' | 'SUBSTITUÍDA' | null;
+  municipality: string; generator: string; environment: string; values: Record<string, string>; suppressed: Record<string, string>; complementary: string };
 
 const NS = 'http://www.sped.fazenda.gov.br/nfse';
-const SIMPLES: Record<string, string> = { '1': 'Não optante', '2': 'MEI / SIMEI', '3': 'ME/EPP no Simples Nacional' };
-const ISS_RETENTION: Record<string, string> = { '1': 'Não retido', '2': 'Retido pelo tomador', '3': 'Retido pelo intermediário' };
-const ISS_TAXATION: Record<string, string> = { '1': 'Operação tributável', '2': 'Imunidade', '3': 'Exportação de serviço', '4': 'Não incidência' };
-const timestamp = (value: string | null) => value ? new Date(value).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : null;
-const taxId = (value: string | null) => !value ? null : value.length === 14 ? value.replace(/^(.{2})(.{3})(.{3})(.{4})(.{2})$/, '$1.$2.$3/$4-$5') : value.length === 11 ? value.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : value;
+const DASH = '-'; // nota 12: campo sem informação no XML
+/**
+ * Descrições das opções do leiaute (XSD local, Anexo I do leiaute e NT 008). Código sem descrição conhecida é exibido como veio.
+ * cStat: 101 não consta do XSD nem do Anexo I; as demais situações são as do enum TStat.
+ */
+const OPTIONS = {
+  tpEmit: { '1': 'Prestador', '2': 'Tomador', '3': 'Intermediário' },
+  ambGer: { '1': 'Prefeitura', '2': 'Sistema Nacional da NFS-e' },
+  tpAmb: { '1': 'Produção', '2': 'Homologação' },
+  opSimpNac: { '1': 'Não Optante', '2': 'Optante - Microempreendedor Individual (MEI)', '3': 'Optante - Microempresa ou Empresa de Pequeno Porte (ME/EPP)' },
+  tribISSQN: { '1': 'Operação Tributável', '2': 'Imunidade', '3': 'Exportação de Serviço', '4': 'Não Incidência' },
+  tpRetISSQN: { '1': 'Não Retido', '2': 'Retido pelo Tomador', '3': 'Retido pelo Intermediário' },
+  regEspTrib: { '0': 'Nenhum', '1': 'Ato Cooperado (Cooperativa)', '2': 'Estimativa', '3': 'Microempresa Municipal', '4': 'Notário ou Registrador', '5': 'Profissional Autônomo', '6': 'Sociedade de Profissionais', '9': 'Outros' },
+  cStat: { '100': 'NFS-e Gerada', '102': 'NFS-e de Decisão Judicial ou Administrativa', '103': 'NFS-e Avulsa', '107': 'NFS-e MEI' },
+  finNFSe: { '0': 'NFS-e regular' },
+  regApTribSN: {
+    '1': 'Regime de apuração dos tributos federais e municipal pelo Simples Nacional',
+    '2': 'Regime de apuração dos tributos federais pelo SN e o ISSQN pela NFS-e conforme respectiva legislação municipal do tributo',
+    '3': 'Regime de apuração dos tributos federais e municipal pela NFS-e conforme respectivas legislações federal e municipal de cada tributo',
+  },
+} as const satisfies Record<string, Record<string, string>>;
+const describe = (table: keyof typeof OPTIONS, code: string | null) => code ? (OPTIONS[table] as Record<string, string>)[code] ?? code : null;
+
+const children = (scope: XmlElement | undefined) => scope ? Array.from({ length: scope.childNodes.length }, (_, i) => scope.childNodes.item(i))
+  .filter((node): node is XmlElement => !!node && node.nodeType === 1 && (node as XmlElement).namespaceURI === NS) : [];
+/** Caminho por filhos diretos: evita confundir infNFSe/valores com infDPS/valores. */
+const at = (scope: XmlElement | undefined, ...names: string[]) => names.reduce<XmlElement | undefined>((node, name) => children(node).find(c => c.localName === name), scope);
+const read = (scope: XmlElement | undefined, ...names: string[]) => at(scope, ...names)?.textContent?.trim() || null;
+
+const fmt = {
+  money: (v: string | null) => v ? new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(v)) : null,
+  percent: (v: string | null) => v ? `${Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%` : null,
+  date: (v: string | null) => v ? v.slice(0, 10).split('-').reverse().join('/') : null,
+  dateTime: (v: string | null) => v ? new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'medium' }).format(new Date(v)).replace(',', '') : null,
+  taxId: (v: string | null) => !v ? null : v.length === 14 ? v.replace(/^(.{2})(.{3})(.{3})(.{4})(.{2})$/, '$1.$2.$3/$4-$5') : v.length === 11 ? v.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : v,
+  cep: (v: string | null) => v ? v.replace(/^(\d{2})(\d{3})(\d{3})$/, '$1.$2-$3') : null,
+  taxCode: (v: string | null) => v ? v.replace(/^(\d{2})(\d{2})(\d{2})$/, '$1.$2.$3') : null,
+  nbs: (v: string | null) => v ? v.replace(/^(\d)(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3.$4') : null,
+};
+const join = (parts: Array<string | null>, separator = ' / ') => parts.some(Boolean) ? parts.map(p => p ?? DASH).join(separator) : null;
+const truncate = (text: string, max?: number) => max && text.length > max ? `${text.slice(0, max - 3)}...` : text;
+
+export function danfseContent(document: AuthorizedNfse): DanfseContent {
+  const root = parseFiscalXml(document.officialXml).documentElement as unknown as XmlElement;
+  const inf = at(root, 'infNFSe');
+  const dps = at(inf, 'DPS', 'infDPS');
+  if (!inf || !dps) throw new Error('XML oficial da NFS-e sem infNFSe/infDPS.');
+  const accessKey = (inf.getAttribute('Id') ?? '').replace(/^NFS/, '');
+  const emit = at(inf, 'emit');
+  const emitCity = read(emit, 'enderNac', 'cMun');
+  const emitUf = read(emit, 'enderNac', 'UF');
+  const cityOf = (party: XmlElement | undefined) => {
+    const ext = read(party, 'end', 'endExt', 'xCidade');
+    if (ext) return ext;
+    // O XML só traz o nome do município do emitente (xLocEmi); para outro município não há nome no XML (nota 12).
+    return read(party, 'end', 'endNac', 'cMun') && read(party, 'end', 'endNac', 'cMun') === emitCity ? join([read(inf, 'xLocEmi'), emitUf]) : null;
+  };
+  const party = (prefix: string, node: XmlElement | undefined, fallback?: XmlElement) => ({
+    [`${prefix}.taxId`]: fmt.taxId(read(node, 'CNPJ') ?? read(node, 'CPF') ?? read(node, 'NIF') ?? read(fallback, 'CNPJ') ?? read(fallback, 'CPF')),
+    [`${prefix}.im`]: read(node, 'IM') ?? read(fallback, 'IM'),
+    [`${prefix}.phone`]: read(node, 'fone') ?? read(fallback, 'fone'),
+    [`${prefix}.name`]: read(node, 'xNome') ?? read(fallback, 'xNome'),
+    [`${prefix}.city`]: cityOf(node) ?? (fallback ? join([read(inf, 'xLocEmi'), emitUf]) : null),
+    [`${prefix}.ibgeCep`]: join([read(node, 'end', 'endNac', 'cMun') ?? read(fallback, 'enderNac', 'cMun'), fmt.cep(read(node, 'end', 'endNac', 'CEP') ?? read(fallback, 'enderNac', 'CEP')) ?? read(node, 'end', 'endExt', 'cEndPost')]),
+    [`${prefix}.address`]: [read(node, 'end', 'xLgr') ?? read(fallback, 'enderNac', 'xLgr'), read(node, 'end', 'nro') ?? read(fallback, 'enderNac', 'nro'), read(node, 'end', 'xCpl') ?? read(fallback, 'enderNac', 'xCpl'), read(node, 'end', 'xBairro') ?? read(fallback, 'enderNac', 'xBairro')].filter(Boolean).join(', ') || null,
+    [`${prefix}.email`]: read(node, 'email') ?? read(fallback, 'email'),
+  });
+  const prest = at(dps, 'prest'), toma = at(dps, 'toma'), interm = at(dps, 'interm'), dest = at(dps, 'IBSCBS', 'dest');
+  const serv = at(dps, 'serv'), dpsValues = at(dps, 'valores'), tribMun = at(dpsValues, 'trib', 'tribMun'), tribFed = at(dpsValues, 'trib', 'tribFed');
+  const pisCofins = at(tribFed, 'piscofins'), totals = at(inf, 'valores'), ibs = at(inf, 'IBSCBS'), ibsValues = at(ibs, 'valores'), ibsTotals = at(ibs, 'totCIBS');
+  const pisCofinsWithheld = read(pisCofins, 'tpRetPisCofins') === '1';
+  const sum = (...v: Array<string | null>) => v.some(Boolean) ? v.reduce((t, x) => t + Number(x ?? 0), 0).toFixed(2) : null;
+  const raw: Record<string, string | null> = {
+    accessKey, number: read(inf, 'nNFSe'), competence: fmt.date(read(dps, 'dCompet')), processedAt: fmt.dateTime(read(inf, 'dhProc')),
+    dpsNumber: read(dps, 'nDPS'), dpsSeries: read(dps, 'serie'), dpsIssuedAt: fmt.dateTime(read(dps, 'dhEmi')),
+    issuerRole: describe('tpEmit', read(dps, 'tpEmit')), status: describe('cStat', read(inf, 'cStat')), purpose: describe('finNFSe', read(dps, 'IBSCBS', 'finNFSe')),
+    ...party('provider', prest, emit),
+    'provider.simples': describe('opSimpNac', read(prest, 'regTrib', 'opSimpNac')), 'provider.simplesRegime': describe('regApTribSN', read(prest, 'regTrib', 'regApTribSN')),
+    ...party('customer', toma), ...party('recipient', dest), ...party('intermediary', interm),
+    'service.taxCode': join([fmt.taxCode(read(serv, 'cServ', 'cTribNac')), read(serv, 'cServ', 'cTribMun')]),
+    'service.nbs': fmt.nbs(read(serv, 'cServ', 'cNBS')),
+    'service.place': join([read(inf, 'xLocPrestacao'), read(serv, 'locPrest', 'cPaisPrestacao')]),
+    'service.taxCodeDescription': read(inf, 'xTribMun') ?? read(inf, 'xTribNac'),
+    'service.description': read(serv, 'cServ', 'xDescServ'),
+    'municipal.taxation': describe('tribISSQN', read(tribMun, 'tribISSQN')),
+    'municipal.incidence': join([read(inf, 'xLocIncid'), read(tribMun, 'cPaisResult')]),
+    'municipal.specialRegime': describe('regEspTrib', read(prest, 'regTrib', 'regEspTrib')),
+    'municipal.immunity': read(tribMun, 'tpImunidade'), 'municipal.suspension': read(tribMun, 'exigSusp', 'tpSusp'),
+    'municipal.suspensionProcess': read(tribMun, 'exigSusp', 'nProcesso'), 'municipal.benefit': read(totals, 'tpBM'),
+    'municipal.benefitAmount': fmt.money(read(totals, 'vCalcBM') ?? read(tribMun, 'BM', 'vRedBCBM')),
+    'municipal.deductions': fmt.money(read(dpsValues, 'vDedRed', 'vDR') ?? read(totals, 'vCalcDR')),
+    'municipal.unconditionalDiscount': fmt.money(read(dpsValues, 'vDescCondIncond', 'vDescIncond')),
+    'municipal.base': fmt.money(read(totals, 'vBC')), 'municipal.rate': fmt.percent(read(totals, 'pAliqAplic')),
+    'municipal.withholding': describe('tpRetISSQN', read(tribMun, 'tpRetISSQN')), 'municipal.amount': fmt.money(read(totals, 'vISSQN')),
+    'federal.irrf': fmt.money(read(tribFed, 'vRetIRRF')), 'federal.cp': fmt.money(read(tribFed, 'vRetCP')),
+    'federal.social': fmt.money(pisCofinsWithheld ? sum(read(tribFed, 'vRetCSLL'), read(pisCofins, 'vPis'), read(pisCofins, 'vCofins')) : read(tribFed, 'vRetCSLL')),
+    'federal.pis': fmt.money(pisCofinsWithheld ? '0' : read(pisCofins, 'vPis')), 'federal.cofins': fmt.money(pisCofinsWithheld ? '0' : read(pisCofins, 'vCofins')),
+    'federal.socialDescription': read(pisCofins, 'tpRetPisCofins'),
+    'ibsCbs.cst': join([read(dps, 'IBSCBS', 'valores', 'trib', 'gIBSCBS', 'CST'), read(dps, 'IBSCBS', 'valores', 'trib', 'gIBSCBS', 'cClassTrib')]),
+    'ibsCbs.operation': join([read(dps, 'IBSCBS', 'cIndOp'), read(ibs, 'cLocalidadeIncid'), read(ibs, 'xLocalidadeIncid')]),
+    'ibsCbs.exclusions': fmt.money(sum(read(dpsValues, 'vDescCondIncond', 'vDescIncond'), read(ibsValues, 'vCalcReeRepRes'), read(totals, 'vISSQN'), read(pisCofins, 'vPis'), read(pisCofins, 'vCofins'))),
+    'ibsCbs.base': fmt.money(read(ibsValues, 'vBC')),
+    'ibsCbs.rateReductions': join([fmt.percent(read(ibsValues, 'uf', 'pRedAliqUF')), fmt.percent(read(ibsValues, 'mun', 'pRedAliqMun')), fmt.percent(read(ibsValues, 'fed', 'pRedAliqCBS'))]),
+    'ibsCbs.ibsRates': join([fmt.percent(read(ibsValues, 'uf', 'pIBSUF')), fmt.percent(read(ibsValues, 'mun', 'pIBSMun'))]),
+    'ibsCbs.ibsMunEffective': fmt.percent(read(ibsValues, 'mun', 'pAliqEfetMun')), 'ibsCbs.ibsMunAmount': fmt.money(read(ibsTotals, 'gIBS', 'gIBSMunTot', 'vIBSMun')),
+    'ibsCbs.ibsUfEffective': fmt.percent(read(ibsValues, 'uf', 'pAliqEfetUF')), 'ibsCbs.ibsUfAmount': fmt.money(read(ibsTotals, 'gIBS', 'gIBSUFTot', 'vIBSUF')),
+    'ibsCbs.ibsTotal': fmt.money(read(ibsTotals, 'gIBS', 'vIBSTot')), 'ibsCbs.cbsRate': fmt.percent(read(ibsValues, 'fed', 'pCBS')),
+    'ibsCbs.cbsEffective': fmt.percent(read(ibsValues, 'fed', 'pAliqEfetCBS')), 'ibsCbs.cbsAmount': fmt.money(read(ibsTotals, 'gCBS', 'vCBS')),
+    'totals.service': fmt.money(read(dpsValues, 'vServPrest', 'vServ')), 'totals.unconditionalDiscount': fmt.money(read(dpsValues, 'vDescCondIncond', 'vDescIncond')),
+    'totals.conditionalDiscount': fmt.money(read(dpsValues, 'vDescCondIncond', 'vDescCond')), 'totals.withheld': fmt.money(read(totals, 'vTotalRet')),
+    'totals.net': fmt.money(read(totals, 'vLiq')), 'totals.ibsCbs': fmt.money(sum(read(ibsTotals, 'gIBS', 'vIBSTot'), read(ibsTotals, 'gCBS', 'vCBS'))),
+    'totals.netPlusIbsCbs': fmt.money(read(ibsTotals, 'vTotNF')),
+  };
+  const fields = DANFSE_BLOCKS.flatMap(block => block.fields).filter(field => field.key !== 'complementary');
+  const values = Object.fromEntries(fields.map(field => [field.key, truncate(raw[field.key] ?? DASH, field.maxChars)]));
+  const notIdentified = (title: string) => `${title} NÃO IDENTIFICADO NA NFS-e`;
+  const suppressed: Record<string, string> = {};
+  if (!toma) suppressed.customer = notIdentified('TOMADOR/ADQUIRENTE DA OPERAÇÃO');
+  if (!dest) suppressed.recipient = toma ? 'O DESTINATÁRIO É O PRÓPRIO TOMADOR/ADQUIRENTE DA OPERAÇÃO' : notIdentified('DESTINATÁRIO DA OPERAÇÃO');
+  if (!interm) suppressed.intermediary = notIdentified('INTERMEDIÁRIO DA OPERAÇÃO');
+  if (!tribMun || read(tribMun, 'tribISSQN') === '4') suppressed.municipal = 'TRIBUTAÇÃO MUNICIPAL (ISSQN) - OPERAÇÃO NÃO SUJEITA AO ISSQN';
+  const totTrib = at(dpsValues, 'trib', 'totTrib');
+  const amount = (group: string, f: (v: string | null) => string | null) => (['Fed', 'Est', 'Mun'] as const).map((sphere, i) => `${['Federais', 'Estaduais', 'Municipais'][i]}: ${f(read(totTrib, group, `${group}${sphere}`)) ?? DASH}`).join(' ; ');
+  const totalsLine = `${DANFSE.totalsPrefix} ${at(totTrib, 'vTotTrib') ? amount('vTotTrib', fmt.money) : at(totTrib, 'pTotTrib') ? amount('pTotTrib', fmt.percent)
+    : read(totTrib, 'pTotTribSN') ? `Simples Nacional: ${fmt.percent(read(totTrib, 'pTotTribSN'))}` : 'Federais: - ; Estaduais: - ; Municipais: -'}`;
+  const extras = ([['Inf. Cont.', read(serv, 'infoCompl', 'xInfComp')], ['NFS-e Subst.', read(dps, 'subst', 'chSubstda')], ['Doc. Ref.', read(serv, 'infoCompl', 'docRef')],
+    ['Cod. Obra', read(serv, 'obra', 'cObra')], ['Insc. Imob.', read(dps, 'IBSCBS', 'imovel', 'inscImobFisc')], ['Cod. Evt.', read(serv, 'atvEvento', 'idAtvEvt')],
+    ['Doc. Tec.', read(serv, 'infoCompl', 'idDocTec')], ['Núm. Ped.', read(serv, 'infoCompl', 'xPed')], ['Item Ped.', read(serv, 'infoCompl', 'gItemPed', 'xItemPed')],
+    ['Inf. A. T. Mun.', read(inf, 'xOutInf')]] as const).flatMap(([label, value]) => value ? [`${label}: ${value}`] : []).join(' | ');
+  // Até 2.000 caracteres sem sacrificar a linha de totais, que é fixa (nota 10).
+  const room = DANFSE.complementaryMax - totalsLine.length - 3;
+  const complementary = extras ? `${truncate(extras, room)} | ${totalsLine}` : totalsLine;
+  const tpAmb = read(dps, 'tpAmb');
+  // Na NT, o campo MUNICÍPIO não é exibido quando o item do cTribNac é 99.
+  const hideMunicipality = read(serv, 'cServ', 'cTribNac')?.slice(2, 4) === '99';
+  return {
+    accessKey, qrUrl: `${DANFSE.qrUrl}${accessKey}`, banner: tpAmb === '2' ? DANFSE.banner : null,
+    watermark: document.status === 'CANCELLED' ? 'CANCELADA' : document.status === 'SUBSTITUTED' ? 'SUBSTITUÍDA' : null,
+    municipality: hideMunicipality ? '' : truncate(`Município: ${join([read(inf, 'xLocEmi'), emitUf]) ?? DASH}`, MUNICIPALITY_MAX_CHARS + 'Município: '.length),
+    generator: `Ambiente Gerador: ${describe('ambGer', read(inf, 'ambGer')) ?? DASH}`, environment: `Tipo de Ambiente: ${describe('tpAmb', tpAmb) ?? DASH}`,
+    values, suppressed, complementary,
+  };
+}
+
+/** Mede o texto em cm: altura do conteúdo na largura dada, com o rótulo (`labelPt`) e o respiro interno. Injetada para o layout ser testável. */
+export type MeasureText = (text: string, widthCm: number, sizePt: number, labelPt: number) => number;
 
 /**
- * DANFSe das notas autorizadas da venda, montado a partir do XML oficial devolvido pela SEFIN (fonte única dos dados).
- * Uma página por nota. Notas de homologação levam a marca d'água HOMOLOGAÇÃO; canceladas e substituídas, a faixa correspondente.
+ * Alturas verticais que dependem do conteúdo (NT 008, 2.3 e 2.4.5; as alturas da tabela são mínimas). Blocos suprimidos sobem os seguintes;
+ * a Descrição do Serviço cresce até caber, limitada ao que Informações Complementares pode ceder sem ficar menor que o seu conteúdo.
+ * Informações Complementares sempre termina em `bodyBottomCm`.
  */
-export function nfseDocumentPdf(documents: AuthorizedNfse[]): Promise<Buffer> {
-  return render(`NFS-e — pedido ${documents[0]?.orderCode ?? ''}`, (doc, watermark) => {
-    const { pdf, width, left, ensure, section, fields, note, header } = layout(doc);
-    for (const [index, document] of documents.entries()) {
-      if (index) pdf.addPage();
-      const xml = parseFiscalXml(document.officialXml);
-      const first = (scope: XmlElement | XmlDocument, name: string): XmlElement | undefined => scope.getElementsByTagNameNS(NS, name)[0] ?? undefined;
-      const value = (scope: XmlElement | XmlDocument | undefined, name: string) => scope ? first(scope, name)?.textContent?.trim() || null : null;
-      const inf = first(xml, 'infNFSe');
-      const dps = inf && first(inf, 'infDPS');
-      if (!inf || !dps) throw new Error('XML oficial da NFS-e sem infNFSe/infDPS.');
-      const emit = first(inf, 'emit');
-      const toma = first(dps, 'toma');
-      const serv = first(dps, 'serv');
-      // Os totais apurados ficam em infNFSe/valores (filho direto); a DPS tem outro "valores" mais abaixo.
-      const totals = Array.from(inf.childNodes).find((node): node is XmlElement => node.nodeType === 1 && (node as XmlElement).localName === 'valores' && (node as XmlElement).namespaceURI === NS);
-      const homologation = value(dps, 'tpAmb') === '2';
-      const accessKey = inf.getAttribute('Id')?.replace(/^NFS/, '') ?? '';
+export function danfseFlow(content: DanfseContent, measure: MeasureText) {
+  const fields = DANFSE_BLOCKS.flatMap(block => block.fields);
+  const description = fields.find(field => field.key === 'service.description')!;
+  const complementary = fields.find(field => field.key === 'complementary')!;
+  const suppressionLift = DANFSE_BLOCKS.reduce((total, block, index) => content.suppressed[block.key]
+    ? total + (DANFSE_BLOCKS[index + 1].box[3] - block.box[3]) - DANFSE.suppressedHeightCm : total, 0);
+  const descriptionNeeded = measure(content.values['service.description'], DANFSE.bodyWidthCm, DANFSE.contentPt, DANFSE.fieldLabelPt + 1);
+  const complementaryNeeded = measure(content.complementary, DANFSE.bodyWidthCm, DANFSE.contentPt, 0);
+  const room = complementary.box[0] + suppressionLift - complementaryNeeded;
+  const descriptionExtra = Math.max(0, Math.min(descriptionNeeded - description.box[0], room));
+  const complementaryTop = complementary.box[3] - suppressionLift + descriptionExtra;
+  return { suppressionLift, descriptionNeeded, descriptionHeight: description.box[0] + descriptionExtra, descriptionExtra,
+    complementaryNeeded, complementaryTop, complementaryHeight: DANFSE.bodyBottomCm - complementaryTop };
+}
 
-      watermark(homologation ? 'HOMOLOGAÇÃO' : null);
-      if (document.status !== 'AUTHORIZED') {
-        pdf.fillColor('#9e3024').font('Helvetica-Bold').fontSize(9).text(document.status === 'CANCELLED' ? 'NFS-e CANCELADA' : 'NFS-e SUBSTITUÍDA', left, pdf.y);
-        pdf.moveDown(.7);
-      }
-      header('DANFSe', 'Documento Auxiliar da NFS-e', [`Município de emissão: ${shown(value(inf, 'xLocEmi'))}`, `Ambiente: ${homologation ? 'Homologação' : 'Produção'}`]);
+const CM = 72 / 2.54;
+const FONT_REGULAR = fileURLToPath(new URL('./assets/fonts/LiberationSans-Regular.ttf', import.meta.url));
+const FONT_BOLD = fileURLToPath(new URL('./assets/fonts/LiberationSans-Bold.ttf', import.meta.url));
+const PAD = 1.5; // pt
 
-      section('Identificação da NFS-e');
-      fields([
-        ['Número da NFS-e', value(inf, 'nNFSe')], ['Competência', value(dps, 'dCompet') && date(value(dps, 'dCompet')!)], ['Data/hora da autorização', timestamp(value(inf, 'dhProc'))],
-        ['Série / número da DPS', [value(dps, 'serie'), value(dps, 'nDPS')].filter(Boolean).join(' / ')], ['Data/hora de emissão da DPS', timestamp(value(dps, 'dhEmi'))],
-        ['Situação', document.status === 'CANCELLED' ? 'Cancelada' : document.status === 'SUBSTITUTED' ? 'Substituída' : 'Autorizada'],
-      ]);
-      fields([['Chave de acesso', accessKey]], 1);
+function danfseDocument() {
+  const pdf = new PDFDocument({ size: 'A4', margin: 0, autoFirstPage: false, info: { Title: 'DANFSe', Author: 'GestãoNF' } });
+  pdf.registerFont('Sans', FONT_REGULAR);
+  pdf.registerFont('Sans-Bold', FONT_BOLD);
+  return pdf;
+}
 
-      section('Prestador do serviço');
-      const emitAddress = emit && first(emit, 'enderNac');
-      fields([
-        ['Nome / nome empresarial', value(emit, 'xNome')], ['CPF / CNPJ', taxId(value(emit, 'CNPJ') ?? value(emit, 'CPF'))], ['Inscrição municipal', value(emit, 'IM')],
-        ['Endereço', [value(emitAddress, 'xLgr'), value(emitAddress, 'nro'), value(emitAddress, 'xBairro')].filter(Boolean).join(', ')],
-        ['UF / CEP', [value(emitAddress, 'UF'), value(emitAddress, 'CEP')].filter(Boolean).join(' / ')], ['Simples Nacional', SIMPLES[value(dps, 'opSimpNac') ?? ''] ?? null],
-        ['E-mail', value(emit, 'email')?.toLowerCase()], ['Telefone', value(emit, 'fone')],
-      ]);
+/** Medidor de texto com a fonte real do DANFSe (Liberation Sans). Usado pelo desenho e pelos testes de layout. */
+export const measureWith = (pdf: Doc): MeasureText => (text, widthCm, size, labelPt) => {
+  pdf.font('Sans').fontSize(size);
+  return (pdf.heightOfString(text, { width: widthCm * CM - 2 * PAD }) + labelPt + 2 * PAD) / CM;
+};
+export const danfseMeasure = (): MeasureText => measureWith(danfseDocument());
 
-      section('Tomador do serviço');
-      const tomaAddress = toma && first(toma, 'end');
-      fields([
-        ['Nome / nome empresarial', value(toma, 'xNome')], ['CPF / CNPJ', taxId(value(toma, 'CNPJ') ?? value(toma, 'CPF'))], ['E-mail', value(toma, 'email')],
-        ['Endereço', [value(tomaAddress, 'xLgr'), value(tomaAddress, 'nro'), value(tomaAddress, 'xBairro')].filter(Boolean).join(', ')],
-        ['Código IBGE / CEP', [value(tomaAddress, 'cMun'), value(tomaAddress, 'CEP')].filter(Boolean).join(' / ')],
-      ]);
+/** Um DANFSe por nota, página única cada (NT 008, 2.2), desenhado só com dados do XML. */
+export async function nfseDocumentPdf(documents: AuthorizedNfse[]): Promise<Buffer> {
+  const contents = documents.map(danfseContent);
+  const qrs = await Promise.all(contents.map(c => QRCode.toBuffer(c.qrUrl, { errorCorrectionLevel: 'M', margin: 0, width: 240 })));
+  const pdf = danfseDocument();
+  const chunks: Buffer[] = [];
+  pdf.on('data', chunk => chunks.push(Buffer.from(chunk)));
+  const done = new Promise<Buffer>((resolve, reject) => { pdf.on('end', () => resolve(Buffer.concat(chunks))); pdf.on('error', reject); });
+  contents.forEach((content, i) => drawDanfse(pdf, content, qrs[i]));
+  pdf.end();
+  return done;
+}
 
-      section('Serviço prestado');
-      fields([
-        ['Código de tributação nacional', [value(serv, 'cTribNac'), value(inf, 'xTribNac')].filter(Boolean).join(' · ')], ['Código NBS', value(serv, 'cNBS')], ['Código municipal', value(serv, 'cTribMun')],
-        ['Local da prestação', value(inf, 'xLocPrestacao')], ['Município de incidência', value(inf, 'xLocIncid')],
-      ]);
-      note(`Descrição do serviço\n${value(serv, 'xDescServ') ?? '—'}`, 40);
+function drawDanfse(pdf: Doc, content: DanfseContent, qr: Buffer) {
+  pdf.addPage({ size: 'A4', margin: 0 });
+  const rect = ([h, w, x, y]: Box, dy = 0) => ({ x: x * CM, y: (y - dy) * CM, w: w * CM, h: h * CM });
+  /** O Anexo I não traz moldura por campo: só o sombreamento (2.2.3) e as linhas divisórias dos blocos, desenhadas por `rule`. */
+  const cell = (box: Box, dy = 0, shaded = false) => {
+    const r = rect(box, dy);
+    if (shaded) pdf.save().rect(r.x, r.y, r.w, r.h).fill(DANFSE.shade).restore();
+    return r;
+  };
+  const rule = (y: number) => pdf.lineWidth(DANFSE.linePt).strokeColor('#000').moveTo(DANFSE.bodyLeftCm * CM, y * CM).lineTo((DANFSE.bodyLeftCm + DANFSE.bodyWidthCm) * CM, y * CM).stroke();
+  const write = (text: string, r: { x: number; y: number; w: number; h: number }, size: number, bold = false, opts: { color?: string; align?: 'left' | 'center' | 'right'; dy?: number } = {}) =>
+    pdf.font(bold ? 'Sans-Bold' : 'Sans').fontSize(size).fillColor(opts.color ?? '#000')
+      .text(text, r.x + PAD, r.y + PAD + (opts.dy ?? 0), { width: r.w - 2 * PAD, height: Math.max(size, r.h - 2 * PAD - (opts.dy ?? 0)), ellipsis: true, align: opts.align ?? 'left' });
 
-      section('Tributação municipal (ISSQN)');
-      // Base, alíquota e retenção só existem quando a SEFIN apura o ISSQN (o MEI recolhe pelo DAS e não tem esses campos).
-      const vBC = value(totals, 'vBC'), rate = value(totals, 'pAliqAplic'), retained = value(totals, 'vTotalRet'), iss = value(totals, 'vISSQN');
-      fields([
-        ['Tributação do ISSQN', ISS_TAXATION[value(dps, 'tribISSQN') ?? ''] ?? value(dps, 'tribISSQN')], ['Retenção do ISSQN', ISS_RETENTION[value(dps, 'tpRetISSQN') ?? ''] ?? value(dps, 'tpRetISSQN')],
-        ['ISSQN apurado', iss ? money(iss) : value(dps, 'opSimpNac') === '2' ? 'Recolhido no DAS (MEI)' : null],
-        ...(vBC ? [['Base de cálculo', money(vBC)] as Field] : []), ...(rate ? [['Alíquota aplicada', `${rate}%`] as Field] : []), ...(retained ? [['Total retido', money(retained)] as Field] : []),
-      ]);
+  // Marca d'água antes do conteúdo (fica por baixo): diagonal, ≥ 50 pt, cinza K35 (2.5.1 e 2.5.2).
+  if (content.watermark) pdf.save().rotate(-45, { origin: [10.5 * CM, 14.85 * CM] }).font('Sans').fontSize(DANFSE.watermarkPt).fillColor(DANFSE.watermarkColor)
+    .text(content.watermark, 0, 14.85 * CM - DANFSE.watermarkPt / 2, { width: 21 * CM, align: 'center' }).restore();
 
-      section('Valor total da NFS-e');
-      fields([
-        ['Valor do serviço', value(dps, 'vServ') && money(value(dps, 'vServ')!)], ['Desconto incondicionado', money(value(dps, 'vDescIncond') ?? '0')],
-        ['Valor líquido da NFS-e', value(totals, 'vLiq') && money(value(totals, 'vLiq')!)],
-      ]);
+  // Cabeçalho (2.4.3).
+  const H = DANFSE_HEADER;
+  cell(H.frame, 0, true);
+  const logo = rect(H.logo);
+  pdf.image(NFSE_LOGO, logo.x, logo.y, { fit: [logo.w, logo.h] });
+  const description = rect(H.description);
+  write(DANFSE.headerTitle, description, DANFSE.headerTitlePt, true, { align: 'center' });
+  write(DANFSE.headerSubtitle, description, DANFSE.headerTitlePt, true, { align: 'center', dy: 11 });
+  if (content.banner) write(content.banner, description, DANFSE.headerTitlePt, true, { align: 'center', dy: 22, color: DANFSE.bannerColor });
+  if (content.municipality) write(content.municipality, rect(H.municipality), DANFSE.municipalityPt);
+  write(content.generator, rect(H.generator), DANFSE.environmentPt);
+  write(content.environment, rect(H.environment), DANFSE.environmentPt);
+  const code = rect(H.qr);
+  pdf.image(qr, code.x, code.y, { width: code.w, height: code.h });
+  // Três linhas de 6 pt (2.4.3) precisam de mais que os 0,68 cm mínimos da tabela; o quadro do QR termina antes do bloco seguinte.
+  write(DANFSE.qrNote, rect([DANFSE_BLOCKS[1].box[3] - 0.05 - H.qrNote[3], H.qrNote[1], H.qrNote[2], H.qrNote[3]]), DANFSE.qrNotePt, false, { align: 'center' });
 
-      section('Informações complementares');
-      note(`Pedido #${document.orderCode}. A autenticidade desta NFS-e pode ser consultada no Portal Nacional da NFS-e (www.nfse.gov.br/consultapublica) com a chave de acesso acima.`);
-      ensure(30);
-      pdf.fillColor('#68777f').font('Helvetica').fontSize(7).text(`Nota ${index + 1} de ${documents.length} · DANFSe gerado pelo GestãoNF a partir do XML oficial autorizado`, left, pdf.y + 9, { width });
+  // Blocos: um bloco suprimido (2.3) vira uma linha de 0,32 cm e os seguintes sobem; Informações Complementares cresce.
+  // As alturas da tabela são mínimas: a Descrição do Serviço (até 1.300 caracteres) cresce até caber, empurrando os blocos seguintes
+  // para baixo (como no Anexo I), e Informações Complementares cede o espaço (ver `danfseFlow`).
+  const flow = danfseFlow(content, measureWith(pdf));
+  const descriptionExtra = flow.descriptionExtra;
+  let lift = 0;
+  for (const [index, block] of DANFSE_BLOCKS.entries()) {
+    const next = DANFSE_BLOCKS[index + 1];
+    const blockHeight = next ? next.box[3] - block.box[3] : 0;
+    const message = content.suppressed[block.key];
+    if (index > 0) rule(block.box[3] - lift);
+    if (message) {
+      const r = cell([DANFSE.suppressedHeightCm, DANFSE.bodyWidthCm, DANFSE.bodyLeftCm, block.box[3]], lift, true);
+      write(message, r, DANFSE.blockTitlePt, true);
+      lift += blockHeight - DANFSE.suppressedHeightCm;
+      continue;
     }
-  });
+    if (block.title) write(block.title, cell(block.box, lift, true), DANFSE.blockTitlePt, true);
+    for (const field of block.fields) {
+      const grows = field.key === 'complementary';
+      const box: Box = grows ? [flow.complementaryHeight, field.box[1], field.box[2], flow.complementaryTop]
+        : field.key === 'service.description' ? [field.box[0] + descriptionExtra, field.box[1], field.box[2], field.box[3]] : field.box;
+      const r = cell(box, grows ? 0 : lift, field.shaded);
+      const value = grows ? content.complementary : content.values[field.key];
+      if (field.label) {
+        const labelPt = block.captionCaps || field.captionCaps ? DANFSE.identificationLabelPt : DANFSE.fieldLabelPt;
+        write(field.label, r, labelPt, true);
+        write(value, r, DANFSE.contentPt, false, { dy: labelPt + 1 });
+      } else write(value, r, DANFSE.contentPt);
+    }
+    if (block.key === 'service') lift -= descriptionExtra;
+  }
+  // Borda da página: 1 pt em volta do corpo (2.2.3).
+  pdf.lineWidth(DANFSE.borderPt).rect(DANFSE.bodyLeftCm * CM, DANFSE.bodyTopCm * CM, DANFSE.bodyWidthCm * CM, (DANFSE.bodyBottomCm - DANFSE.bodyTopCm) * CM).stroke();
 }

@@ -1,7 +1,8 @@
 import { ConflictException, Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { and, desc, eq, inArray, ne } from 'drizzle-orm';
-import { integrationOutbox, nfseDocumentEvents, nfseDocuments, nfseDps, nfseEvents, saleItems, sales } from '@gestaonf/database/schema';
+import { companies, integrationOutbox, nfseDocumentEvents, nfseDocuments, nfseDps, nfseEvents, saleItems, sales } from '@gestaonf/database/schema';
 import { DatabaseService } from '../database/database.module.js';
+import { companyHasPendingFiscalWork, companyLockedError } from './company-fiscal-lock.js';
 import { hash } from './nfse-contract.js';
 import { eventIdentifier, CANCELLATION_EVENT } from './nfse-event-contract.js';
 import { NfsePreviewService } from './nfse-preview.service.js';
@@ -43,7 +44,6 @@ export class NfseDocumentActionsService {
       const [sameKey] = await tx.select().from(nfseDocumentEvents).where(and(eq(nfseDocumentEvents.companyId, companyId), eq(nfseDocumentEvents.requestKey, key))).limit(1);
       if (sameKey) { if (sameKey.requestHash !== requestHash) throw new ConflictException('Chave idempotente incompatível.'); return sameKey; }
       if (context.document.status !== 'AUTHORIZED') throw new ConflictException({ code: 'NFSE_NOT_ACTIVE', message: 'Esta NFS-e já foi cancelada ou substituída.' });
-      if (context.document.environment !== 'HOMOLOGATION') throw new UnprocessableEntityException('Cancelamento em produção ainda não está disponível.');
       const state = await saleFiscalState(tx, companyId, context.saleId);
       if (state.inProgress) throw new ConflictException({ code: 'NFSE_IN_PROGRESS', message: 'Há uma solicitação fiscal em andamento para esta venda. Aguarde o resultado antes de cancelar a nota.' });
       const [active] = await tx.select({ id: nfseDocumentEvents.id }).from(nfseDocumentEvents).where(and(eq(nfseDocumentEvents.documentId, documentId), eq(nfseDocumentEvents.eventType, CANCELLATION_EVENT), ne(nfseDocumentEvents.status, 'REJECTED'))).limit(1);
@@ -62,8 +62,8 @@ export class NfseDocumentActionsService {
     await requireMembershipPermission(this.database.db, userId, companyId, 'sales.nfse_edit', 'POST /fiscal/nfse/documents/:id/substitution');
     return this.database.db.transaction(async tx => {
       const context = await this.lockDocument(tx, companyId, documentId);
+      if (await companyHasPendingFiscalWork(tx, companyId)) throw companyLockedError();
       if (context.document.status !== 'AUTHORIZED') throw new ConflictException({ code: 'NFSE_NOT_ACTIVE', message: 'Esta NFS-e já foi cancelada ou substituída.' });
-      if (context.document.environment !== 'HOMOLOGATION') throw new UnprocessableEntityException('Substituição em produção ainda não está disponível.');
       if (context.document.substitutionReasonCode) throw new ConflictException({ code: 'SUBSTITUTION_ALREADY_OPEN', message: 'Já existe uma substituição aberta para esta NFS-e.' });
       if (context.saleStatus !== 'CONFIRMED') throw new ConflictException('Somente vendas confirmadas podem ter a nota substituída.');
       const state = await saleFiscalState(tx, companyId, context.saleId);
@@ -129,11 +129,14 @@ export class NfseDocumentActionsService {
     return latest;
   }
 
-  /** Locks the sale first and the document second, the same order used by issuance and sale edits. */
+  /** Locks the company (shared) first, then the sale and the document, the same order used by issuance and sale edits. */
   private async lockDocument(tx: Tx, companyId: string, documentId: string) {
     const [found] = await tx.select({ document: nfseDocuments, dps: nfseDps }).from(nfseDocuments).innerJoin(nfseDps, and(eq(nfseDps.companyId, nfseDocuments.companyId), eq(nfseDps.id, nfseDocuments.dpsId)))
       .where(and(eq(nfseDocuments.companyId, companyId), eq(nfseDocuments.id, documentId))).limit(1);
     if (!found?.dps.sourceSaleId) throw new NotFoundException('NFS-e não encontrada.');
+    // Ordem dos locks: empresa → venda → documento. FOR SHARE não bloqueia outras ações de documento, mas se serializa com a emissão
+    // (FOR NO KEY UPDATE): um cancelamento recém-criado sempre é visto pela checagem de pendência da emissão.
+    await tx.select({ id: companies.id }).from(companies).where(eq(companies.id, companyId)).for('share');
     const [sale] = await tx.select({ version: sales.version, status: sales.status }).from(sales).where(and(eq(sales.companyId, companyId), eq(sales.id, found.dps.sourceSaleId))).for('update');
     const [document] = await tx.select().from(nfseDocuments).where(and(eq(nfseDocuments.companyId, companyId), eq(nfseDocuments.id, documentId))).for('update').limit(1);
     return { document, saleId: found.dps.sourceSaleId, saleVersion: sale.version, saleStatus: sale.status, dpsId: found.dps.id, emissionId: found.dps.emissionId, dpsSnapshot: found.dps.snapshot as unknown as NfseSnapshot };

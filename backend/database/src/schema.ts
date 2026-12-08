@@ -872,6 +872,8 @@ export const nfseDps = pgTable('nfse_dps', {
   foreignKey({ name: 'nfse_dps_sale_fk', columns: [t.companyId, t.sourceSaleId], foreignColumns: [sales.companyId, sales.id] }).onDelete('restrict'),
   check('nfse_dps_status_chk', sql`${t.status} IN ('RESERVED','READY','SENDING','UNKNOWN','REJECTED','AUTHORIZED')`),
   check('nfse_dps_request_hash_chk', sql`${t.requestHash} ~ '^[a-f0-9]{64}$'`),
+  // Trava da empresa (D8) e varredura de alertas: só as DPS sem destino decidido.
+  index('nfse_dps_company_pending_idx').on(t.companyId).where(sql`${t.status} IN ('RESERVED','READY','SENDING','UNKNOWN')`),
 ]);
 
 export const nfsePreviews = pgTable('nfse_previews', {
@@ -904,9 +906,12 @@ export const nfseEmissionRequests = pgTable('nfse_emission_requests', {
   kind: varchar('kind', { length: 16 }).default('ISSUE').notNull(),
   previousEmissionId: uuid('previous_emission_id'),
   substitutesDocumentId: uuid('substitutes_document_id'),
+  /** Aviso de recusa encerrado (visto, não aplicável ou superado) — D15. */
+  noticeClosedAt: timestamp('notice_closed_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 }, (t): PgTableExtraConfigValue[] => [
   unique('nfse_emissions_company_id_id_uq').on(t.companyId, t.id),
+  index('nfse_emissions_open_notice_idx').on(t.createdByUserId).where(sql`${t.noticeClosedAt} IS NULL`),
   unique('nfse_emissions_request_key_uq').on(t.companyId, t.requestKey),
   index('nfse_emissions_sale_idx').on(t.companyId, t.saleId, t.environment, t.createdAt),
   foreignKey({ name: 'nfse_emissions_previous_fk', columns: [t.companyId, t.previousEmissionId], foreignColumns: [t.companyId, t.id] }).onDelete('restrict'),
@@ -980,14 +985,18 @@ export const nfseDocumentEvents = pgTable('nfse_document_events', {
   requestKey: uuid('request_key').notNull(),
   requestHash: varchar('request_hash', { length: 64 }).notNull(),
   createdByUserId: uuid('created_by_user_id').notNull().references(() => users.id, { onDelete: 'restrict' }),
+  /** Aviso de recusa encerrado (visto, não aplicável ou superado) — D15. */
+  noticeClosedAt: timestamp('notice_closed_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, t => [
   unique('nfse_document_events_company_id_id_uq').on(t.companyId, t.id),
+  index('nfse_document_events_open_notice_idx').on(t.createdByUserId).where(sql`${t.noticeClosedAt} IS NULL`),
   unique('nfse_document_events_request_key_uq').on(t.companyId, t.requestKey),
   uniqueIndex('nfse_document_events_active_uq').on(t.documentId, t.eventType).where(sql`${t.status}<>'REJECTED'`),
   uniqueIndex('nfse_document_events_identifier_uq').on(t.environment, t.identifier).where(sql`${t.status}<>'REJECTED'`),
   index('nfse_document_events_document_idx').on(t.companyId, t.documentId, t.createdAt),
+  index('nfse_document_events_company_pending_idx').on(t.companyId).where(sql`${t.status} IN ('PENDING','READY','SENDING','UNKNOWN')`),
   foreignKey({ name: 'nfse_document_events_document_fk', columns: [t.companyId, t.documentId], foreignColumns: [nfseDocuments.companyId, nfseDocuments.id] }).onDelete('restrict'),
   foreignKey({ name: 'nfse_document_events_certificate_fk', columns: [t.companyId, t.certificateId], foreignColumns: [companyFiscalCertificates.companyId, companyFiscalCertificates.id] }).onDelete('restrict'),
   check('nfse_document_events_environment_chk', sql`${t.environment} IN ('HOMOLOGATION','PRODUCTION')`),

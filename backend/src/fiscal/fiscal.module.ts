@@ -13,6 +13,8 @@ import { NfseProcessorService } from './nfse-processor.service.js';
 import { NfseEventProcessorService } from './nfse-event-processor.service.js';
 import { NfseDocumentActionsService } from './nfse-document-actions.service.js';
 import { NfseReadinessService } from './nfse-readiness.service.js';
+import { NfseRejectionsController } from './nfse-rejections.controller.js';
+import { NfseRejectionsService } from './nfse-rejections.service.js';
 
-@Module({ imports: [AuthModule, FilesModule], controllers: [FiscalController, CertificateController, NfseController], providers: [FiscalService, CertificateService, NfsePreviewService, NfseIssuanceService, NationalNfseClient, NfseProcessorService, NfseEventProcessorService, NfseDocumentActionsService, NfseReadinessService], exports: [FiscalService, CertificateService, NfseReadinessService, NfseProcessorService, NfseEventProcessorService] })
+@Module({ imports: [AuthModule, FilesModule], controllers: [FiscalController, CertificateController, NfseController, NfseRejectionsController], providers: [FiscalService, CertificateService, NfsePreviewService, NfseIssuanceService, NationalNfseClient, NfseProcessorService, NfseEventProcessorService, NfseDocumentActionsService, NfseReadinessService, NfseRejectionsService], exports: [FiscalService, CertificateService, NfseReadinessService, NfseProcessorService, NfseEventProcessorService] })
 export class FiscalModule {}

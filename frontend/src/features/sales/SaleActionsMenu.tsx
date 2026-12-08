@@ -1,12 +1,12 @@
 import { Fragment, useId, useLayoutEffect, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MoreHorizontal } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { api } from '../../api/client';
 import { useDropdown } from '../../components/useDropdown';
 import { NfseActionDialog, type NfseActionKind } from '../fiscal/NfseActionForm';
-import { download, type NfsePermissions } from '../fiscal/NfseSaleActions';
+import { download, type NfsePermissions } from '../fiscal/nfse-helpers';
 import { saleFinancePath, type SaleActions } from './sale-permissions';
 
 /** NFS-e da venda no menu: só para venda confirmada. Erros (do XML) vão para `onNotice`. */
@@ -21,6 +21,11 @@ export function SaleActionsMenu({ orderCode, companyId, actions, nfse, onEdit, o
   const [nfseAction, setNfseAction] = useState<{ kind: NfseActionKind; document: { id: string; number: string } } | null>(null);
   // Mesma chave do botão de NFS-e da linha: o estado vem do cache compartilhado, sem outra requisição.
   const nfseState = useQuery({ queryKey: ['nfse-state', companyId, nfse?.saleId], queryFn: () => api.nfseState(companyId, nfse!.saleId), enabled: !!nfse?.confirmed, staleTime: 30_000 });
+  const queryClient = useQueryClient();
+  const substitution = nfse?.confirmed ? nfseState.data?.substitution ?? null : null;
+  const discardSubstitution = useMutation({ mutationFn: (documentId: string) => api.discardNfseSubstitution(companyId, documentId),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['nfse-state', companyId, nfse?.saleId] }),
+    onError: cause => nfse?.onNotice(cause instanceof Error && cause.message ? cause.message : 'Não foi possível desistir da substituição.') });
   const menu = useDropdown();
   const { open, close, triggerRef, panelRef } = menu;
   const menuId = useId();
@@ -73,6 +78,8 @@ export function SaleActionsMenu({ orderCode, companyId, actions, nfse, onEdit, o
   const documents = nfse?.confirmed ? nfseState.data?.activeDocuments ?? [] : [];
   /** Com cancelamento ou substituição em curso, a nota só pode ser baixada. */
   const nfseIdle = !nfseState.data?.inProgress;
+  /** Substituir obedece à trava da empresa (D8); cancelar não entra nela. */
+  const substitutionAllowed = nfseIdle && !nfseState.data?.companyLocked;
   if (!actions.edit && !actions.remove && !actions.discard && !actions.finance && !documents.length) return null;
   const label = `Ações da venda #${orderCode}`;
   const choose = (action: () => void) => { close(); action(); };
@@ -96,7 +103,8 @@ export function SaleActionsMenu({ orderCode, companyId, actions, nfse, onEdit, o
       {documents.map((document, index) => <Fragment key={document.id}>
         {(index > 0 || actions.edit || actions.finance || actions.remove || actions.discard) && <div role="separator" className="dropdown-separator" />}
         <button type="button" role="menuitem" className="dropdown-item" onClick={() => choose(() => void saveXml(document.id, document.number))}>{numbered('Baixar XML da NFS-e', document.number)}</button>
-        {nfseIdle && nfse?.permissions.correct && document.canSubstitute && <button type="button" role="menuitem" className="dropdown-item" onClick={() => choose(() => setNfseAction({ kind: 'substitute', document }))}>{numbered('Substituir NFS-e', document.number)}</button>}
+        {substitutionAllowed && nfse?.permissions.correct && document.canSubstitute && <button type="button" role="menuitem" className="dropdown-item" onClick={() => choose(() => setNfseAction({ kind: 'substitute', document }))}>{numbered('Substituir NFS-e', document.number)}</button>}
+        {nfseIdle && nfse?.permissions.correct && substitution?.documentId === document.id && <button type="button" role="menuitem" className="dropdown-item" disabled={discardSubstitution.isPending} onClick={() => choose(() => discardSubstitution.mutate(substitution.documentId))}>{numbered('Desistir da substituição', document.number)}</button>}
         {nfseIdle && nfse?.permissions.cancel && document.canCancel && <button type="button" role="menuitem" className="dropdown-item" onClick={() => choose(() => setNfseAction({ kind: 'cancel', document }))}>{numbered('Cancelar NFS-e', document.number)}</button>}
       </Fragment>)}
     </div>

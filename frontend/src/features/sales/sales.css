@@ -51,11 +51,6 @@
 .sale-editor-header{margin-bottom:22px}
 .sale-back{display:inline-flex;align-items:center;gap:7px;min-height:32px;padding:0;border:0;background:transparent;color:var(--primary-dark);font-size:13px;font-weight:650}
 .sale-back:hover{text-decoration:underline}
-.sale-editor-fiscal-actions{min-width:0;max-width:100%}
-.sale-editor-fiscal-actions .nfse-sale-actions__buttons>.button{max-width:100%;white-space:normal}
-.sale-editor-fiscal-actions .nfse-sale-actions small{color:var(--sale-muted)}
-.sale-editor-fiscal-actions .nfse-sale-actions__history{border-color:var(--primary);background:var(--surface);color:var(--primary-dark);box-shadow:none}
-.sale-editor-fiscal-actions .nfse-sale-actions__history:hover:not(:disabled){background:var(--primary-light)}
 
 .sale-editor-form,.sale-editor-fields{display:grid;min-width:0;grid-template-columns:minmax(0,1fr);gap:18px}
 .sale-editor-section{
@@ -171,9 +166,11 @@
 .sales-table td.sales-actions-cell{padding:0 4px}
 .sales-table th.sales-actions-head{text-align:center}
 .sales-actions-cell__inner{display:flex;align-items:center;justify-content:center;gap:6px}
-.sales-mobile-card-wrap{position:relative}
-.sales-mobile-card-wrap .sales-mobile-card{padding-right:56px}
+.sales-mobile-card-wrap{position:relative;border-bottom:1px solid var(--sale-border);background:var(--surface)}
+.sales-mobile-card-wrap .sales-mobile-card{padding-right:56px;border-bottom:0}
 .sales-mobile-card__actions{position:absolute;top:8px;right:8px}
+/* Ações de NFS-e no fluxo, como rodapé do cartão: não cobrem valor nem criador, em qualquer largura. */
+.sales-mobile-card-wrap>.nfse-row-block{padding:0 14px 14px;background:var(--surface);justify-items:stretch}.sales-mobile-card-wrap>.nfse-row-block>.nfse-row{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:6px}.sales-mobile-card-wrap .nfse-row-notice{max-width:none;text-align:left}
 .sale-field-hint{margin:6px 0 0;color:var(--sale-muted);font-size:11px}
 @media(max-width:740px){
   .sale-editor-section,.sale-editor-notes{padding:16px}

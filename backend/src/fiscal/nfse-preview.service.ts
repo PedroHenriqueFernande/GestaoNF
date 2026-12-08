@@ -4,7 +4,10 @@ import { and, eq } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.module.js';
 import { isValidCnpj, isValidCpf } from '../customers/tax-id.js';
 import { amount, cents } from '../sales/sales-money.js';
-import { NFSE_CONTRACT, buildDps, hash, isOfficialNbsCode, officialService, validateFiscalXml } from './nfse-contract.js';
+import { buildDps, competenceSupported, hash, isOfficialNbsCode, officialService, validateFiscalXml } from './nfse-contract.js';
+import { companyHasPendingFiscalWork } from './company-fiscal-lock.js';
+import { NFSE_ENVIRONMENTS, asNfseEnvironment, environmentConfig } from './nfse-environments.js';
+import { NFSE_MESSAGES } from './nfse-messages.js';
 import type { NfsePreviewInput } from './nfse.schemas.js';
 import type { NfseGroup, NfseIssue, NfseParty, NfsePreview, NfseSnapshot } from './nfse.types.js';
 import { CertificateService } from './certificate.service.js';
@@ -51,17 +54,22 @@ export class NfsePreviewService {
     }
     const addressParts = [recipient.street, recipient.number, recipient.district, recipient.postalCode, recipient.cityIbgeCode];
     if (addressParts.some(Boolean) && !addressParts.every(Boolean)) add('CUSTOMER_ADDRESS', 'Complete logradouro, número, bairro, CEP e município do cliente, ou remova o endereço incompleto.', 'street', 'customer');
-    // O Tipo de emissão da empresa escolhe o ambiente; só as séries dele concorrem.
-    const environmentName = company.nfseEnvironment === 'PRODUCTION' ? 'produção' : 'homologação';
-    if (company.nfseEnvironment === 'PRODUCTION') add('PRODUCTION_DISABLED', 'Emissão em produção ainda não disponível. Para testar, altere o Tipo de emissão da empresa para Homologação.', 'nfseEnvironment', 'company');
-    const compatible = seriesRows.filter(s => s.environment === company.nfseEnvironment && s.issuerTaxIdSnapshot === company.taxId && s.municipalityIbgeCode === company.cityIbgeCode);
-    const defaults = compatible.filter(s => s.isDefault);
-    const selected = defaults.length === 1 ? defaults[0] : defaults.length === 0 && compatible.length === 1 ? compatible[0] : null;
-    if (!selected) add('SERIES_REQUIRED', compatible.length ? `Defina uma única série padrão de ${environmentName} para a empresa em Fiscal → Séries e numeração.` : `Cadastre uma série de ${environmentName} compatível com o CNPJ e município da empresa.`, 'series', 'series');
-    if (selected && selected.nextNumber > 999999999999999n) add('SERIES_EXHAUSTED', 'A numeração desta série está esgotada.', 'nextNumber', 'series');
     const today = new Intl.DateTimeFormat('sv-SE', { timeZone: company.timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
     const fiscal = await saleFiscalState(db, companyId, saleId);
     const substitution = fiscal.substitution;
+    // Ambiente: o Tipo de emissão da empresa; na substituição, o da nota substituída (chSubstda só existe no ambiente dela).
+    const [substituted] = substitution ? await db.select({ environment: nfseDocuments.environment }).from(nfseDocuments)
+      .where(and(eq(nfseDocuments.companyId, companyId), eq(nfseDocuments.id, substitution.documentId))).limit(1) : [];
+    const environment = asNfseEnvironment(substituted?.environment ?? company.nfseEnvironment);
+    const definition = NFSE_ENVIRONMENTS[environment];
+    const compatible = seriesRows.filter(s => s.environment === environment && s.issuerTaxIdSnapshot === company.taxId && s.municipalityIbgeCode === company.cityIbgeCode);
+    const defaults = compatible.filter(s => s.isDefault);
+    const selected = defaults.length === 1 ? defaults[0] : defaults.length === 0 && compatible.length === 1 ? compatible[0] : null;
+    if (!selected) {
+      if (environment === 'PRODUCTION' && !compatible.length) add('SERIES_NOT_FOUND', NFSE_MESSAGES.SERIES_NOT_FOUND, 'series', 'series');
+      else add('SERIES_REQUIRED', compatible.length ? `Defina uma única série padrão de ${definition.label} para a empresa em Fiscal → Séries e numeração.` : `Cadastre uma série de ${definition.label} compatível com o CNPJ e município da empresa.`, 'series', 'series');
+    }
+    if (selected && selected.nextNumber > 999999999999999n) add('SERIES_EXHAUSTED', 'A numeração desta série está esgotada.', 'nextNumber', 'series');
     if (fiscal.inProgress) add('NFSE_IN_PROGRESS', 'Há uma solicitação fiscal em andamento para esta venda. Aguarde o resultado antes de emitir novamente.', 'status', 'sale');
     // Normal emission covers only the items without an active note; a substitute covers the whole sale.
     const included = substitution ? items : items.filter(({ item }) => !fiscal.coveredItemIds.has(item.id));
@@ -70,6 +78,7 @@ export class NfsePreviewService {
     for (const { item, service } of included) {
       const competence = input.competence ?? item.performedOn ?? sale.soldOn ?? today;
       if (competence > today) add('FUTURE_COMPETENCE', `A competência de ${item.serviceNameSnapshot} não pode ser futura.`, 'competence', 'sale');
+      if (!competenceSupported(competence) && !issues.some(i => i.code === 'COMPETENCE_2027_UNSUPPORTED')) add('COMPETENCE_2027_UNSUPPORTED', NFSE_MESSAGES.COMPETENCE_2027_UNSUPPORTED, 'competence', 'sale');
       if (!item.performedOn && !input.competence) add('CONFIRM_COMPETENCE', `Confira a data da prestação de ${item.serviceNameSnapshot}; foi sugerida a data da venda.`, 'competence', 'sale', 'WARNING');
       const code = item.nationalTaxCodeSnapshot ?? service.nationalTaxCode;
       const nbs = item.nbsCodeSnapshot ?? service.nbsCode;
@@ -125,16 +134,16 @@ export class NfsePreviewService {
     }
     if (company.simplesNationalOption === '3' && !input.simplesTotalTaxPercent) add('TOTAL_TAX_REQUIRED', 'Informe o percentual aproximado total dos tributos do Simples para esta prestação. Ele é diferente da alíquota do ISS.', 'simplesTotalTaxPercent', 'sale');
     if (!cert) add('CERTIFICATE_MISSING', 'Cadastre o certificado A1 da empresa para poder emitir. A prévia pode ser consultada.', 'certificate', 'company', 'WARNING');
-    const snapshot: NfseSnapshot = { schemaVersion: 1, saleId, saleVersion: sale.version, orderCode: sale.orderCode, generatedAt: new Date().toISOString(), contractVersion: NFSE_CONTRACT,
-      environment: selected?.environment as NfseSnapshot['environment'] ?? null, series: selected ? { id: selected.id, number: selected.seriesNumber, nextNumber: selected.nextNumber.toString(), version: selected.version } : null,
+    const snapshot: NfseSnapshot = { schemaVersion: 1, saleId, saleVersion: sale.version, orderCode: sale.orderCode, generatedAt: new Date().toISOString(), contractVersion: definition.contractId ?? '',
+      environment, series: selected ? { id: selected.id, number: selected.seriesNumber, nextNumber: selected.nextNumber.toString(), version: selected.version } : null,
       issuer, customer: recipient, customerId: customer.id, simplesOption: company.simplesNationalOption, simplesTaxationRegime: simplesTaxationRegimeFor(company.simplesNationalOption), specialTaxRegime: SPECIAL_TAX_REGIME, groups: [...groups.values()], totalAmount: wholeSale ? sale.totalAmount : amount(includedTotal), issues,
       ...(substitution ? { substitution: { documentId: substitution.documentId, accessKey: substitution.accessKey, reasonCode: substitution.reasonCode, reasonText: substitution.reasonText } } : {}),
       input: { ...(input.competence ? { competence: input.competence } : {}), ...(input.municipalityIbgeCode ? { municipalityIbgeCode: input.municipalityIbgeCode } : {}), ...(input.simplesTotalTaxPercent ? { simplesTotalTaxPercent: input.simplesTotalTaxPercent } : {}) }, certificate: cert ? { id: cert.id, expiresAt: cert.notAfter.toISOString(), status: cert.notAfter > new Date() ? 'ACTIVE' : 'EXPIRED', trusted: false } : null };
-    if (!issues.some(i => i.severity === 'ERROR') && selected?.environment === 'HOMOLOGATION') {
+    if (!issues.some(i => i.severity === 'ERROR') && selected && definition.schemaDir) {
       for (const [i, group] of snapshot.groups.entries()) {
         try {
           const { xml } = buildDps(snapshot, group, String(selected.nextNumber + BigInt(i)), snapshot.generatedAt);
-          const validation = await validateFiscalXml(xml);
+          const validation = await validateFiscalXml(xml, 'DPS', environment);
           if (!validation.valid) add('XML_SCHEMA', 'A estrutura fiscal desta operação ainda não está pronta para emissão. Revise os dados e contate o suporte se persistir.', 'xml', 'integration');
         } catch { add('XML_VALIDATION_FAILED', 'Não foi possível conferir a estrutura fiscal. Tente novamente.', 'xml', 'integration'); }
       }
@@ -145,14 +154,15 @@ export class NfsePreviewService {
   async emissionIssues(companyId: string, snapshot: NfseSnapshot): Promise<NfseIssue[]> {
     const result: NfseIssue[] = [];
     const add = (code: string, message: string) => result.push({ code, message, field: 'integration', target: 'integration', severity: 'ERROR' });
-    if (snapshot.environment === 'PRODUCTION') add('PRODUCTION_DISABLED', 'Emissão em produção ainda não disponível. Para testar, altere o Tipo de emissão da empresa para Homologação.');
-    if (process.env.NFSE_HOMOLOGATION_ENABLED !== 'true') add('HOMOLOGATION_DISABLED', 'O envio em homologação ainda não está habilitado no servidor.');
+    // Prévias anteriores a esta versão podem ter environment nulo (sem série); elas já trazem erro de série.
+    const environment = asNfseEnvironment(snapshot.environment ?? 'HOMOLOGATION');
+    const config = environmentConfig(environment);
+    if (environment === 'PRODUCTION' && !config.available) add('PRODUCTION_UNAVAILABLE', NFSE_MESSAGES.PRODUCTION_UNAVAILABLE);
+    if (environment === 'HOMOLOGATION' && process.env.NFSE_HOMOLOGATION_ENABLED !== 'true') add('HOMOLOGATION_DISABLED', 'O envio em homologação ainda não está habilitado no servidor.');
     if (process.env.NFSE_CONTRACT_CONFIRMED !== 'true' || !['RSA_SHA1', 'RSA_SHA256'].includes(process.env.NFSE_SIGNATURE_PROFILE ?? '')) add('CONTRACT_PENDING', 'A configuração de comunicação e assinatura do ambiente nacional precisa ser concluída no servidor.');
-    try {
-      const raw = process.env.NFSE_SEFIN_HOMOLOGATION_URL;
-      const endpoint = raw ? new URL(raw) : null;
-      if (!endpoint || endpoint.protocol !== 'https:' || endpoint.hostname !== 'sefin.producaorestrita.nfse.gov.br' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash || (endpoint.port && endpoint.port !== '443')) throw new Error();
-    } catch { add('SEFIN_URL_PENDING', 'Configure a URL oficial da SEFIN de homologação no servidor.'); }
+    if (environment === 'HOMOLOGATION' && !config.baseUrl) add('SEFIN_URL_PENDING', 'Configure a URL oficial da SEFIN de homologação no servidor.');
+    // Calculada a cada leitura da prévia (não fica no snapshot): a trava some assim que a pendência se resolve.
+    if (await companyHasPendingFiscalWork(this.database.db, companyId)) add('NFSE_COMPANY_LOCKED', NFSE_MESSAGES.NFSE_COMPANY_LOCKED);
     if (!snapshot.certificate || snapshot.certificate.status !== 'ACTIVE') add('CERTIFICATE_REQUIRED', 'É necessário um certificado A1 válido da empresa para emitir.');
     else {
       try { await this.certificates.withSigningCredential(companyId, async () => undefined); }

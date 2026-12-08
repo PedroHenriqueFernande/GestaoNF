@@ -1,0 +1,1212 @@
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { ConflictException, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { createServer } from 'node:https';
+import { createServer as createTcpServer } from 'node:net';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { createTestDatabase } from './helpers/crm-test-env.js';
+import * as s from '@gestaonf/database/schema';
+import { companyHasPendingFiscalWork, pendingDpsQuery, pendingEventQuery } from '../src/fiscal/company-fiscal-lock.js';
+import { FiscalService } from '../src/fiscal/fiscal.service.js';
+import type { DatabaseService } from '../src/database/database.module.js';
+import { NfseWorkerService, type OperatorAlert } from '../src/jobs/nfse-worker.service.js';
+import { NfseRejectionsService } from '../src/fiscal/nfse-rejections.service.js';
+import { NationalNfseClient, NationalTransportError, classifyTransportFailure, nationalErrorCodes, transmit } from '../src/fiscal/nfse-national.client.js';
+import { SUPPORTED_COMPETENCE_UNTIL, competenceSupported, validateFiscalXml } from '../src/fiscal/nfse-contract.js';
+import { buildCancellationRequest } from '../src/fiscal/nfse-event-contract.js';
+import { PDFDocument as PdfLib } from 'pdf-lib';
+import { danfseContent, danfseFlow, danfseMeasure, nfseDocumentPdf } from '../src/fiscal/nfse-pdf.js';
+import { DANFSE, DANFSE_BLOCKS, DANFSE_HEADER } from '../src/fiscal/danfse-layout.js';
+import { NFSE_MESSAGES, withSefinDetail } from '../src/fiscal/nfse-messages.js';
+import { NFSE_ENVIRONMENTS, asNfseEnvironment, environmentConfig } from '../src/fiscal/nfse-environments.js';
+import { ALT_SCHEMA_DIR, HOMOLOGATION_BASE_URL, PRODUCTION_BASE_URL, TEST_PRODUCTION_HOST, COMPETENCE, emitAndAuthorize, officialNfseResponse, sefinStub, type SefinRequest, accessKey, addSeries, createConfirmedSale, createIsolatedDatabase, createWorld, enableProduction, lookupStub, salesService, seedCancellationEvent, type NationalCall, testCredential, testPfx, fiscalServices, newCnpj, type World, type Sale, previewAndEmit, seedEmission, setCompanyEnvironment, preserveFiscalEnv, restoreProduction, withoutProductionPackage, type TestDb } from './nfse-fixtures.js';
+
+let database: Awaited<ReturnType<typeof createIsolatedDatabase>>;
+let db: TestDb;
+beforeAll(async () => { database = await createIsolatedDatabase('nfse_production'); db = database.db; });
+afterAll(async () => { await database?.drop(); });
+let restoreEnv: () => void;
+beforeEach(() => { restoreEnv = preserveFiscalEnv(); });
+afterEach(() => { restoreProduction(); restoreEnv(); });
+
+describe('fixtures fiscais', () => {
+  it('cria empresa, série do ambiente pedido e venda confirmada', async () => {
+    const world = await createWorld(db, 'PRODUCTION');
+    const sale = await createConfirmedSale(db, world);
+    expect(world.series.environment).toBe('PRODUCTION');
+    expect(sale.status).toBe('CONFIRMED');
+    const [company] = await db.select().from(s.companies).where(eq(s.companies.id, world.company));
+    expect(company.nfseEnvironment).toBe('PRODUCTION');
+  });
+});
+
+describe('mensagens fixas (D5)', () => {
+  it('mantém os textos exatos da Spec', () => {
+    expect(NFSE_MESSAGES).toEqual({
+      SERIES_NOT_FOUND: 'Série não encontrada',
+      DPS_NUMBER_TAKEN: 'Essa numeração já está preenchida, busque a sequência correta para emitir a nota',
+      SEFIN_CONNECTION: 'Não foi possível conectar à SEFIN Nacional. Nada foi emitido. Tente novamente em alguns minutos.',
+      SEFIN_CERTIFICATE: 'A SEFIN Nacional recusou o certificado da empresa. Nada foi emitido. Confira se o certificado A1 é o e-CNPJ da empresa e está válido.',
+      CANCEL_DEADLINE: 'O prazo definido pelo município para cancelar esta nota terminou. Solicite a análise fiscal do cancelamento no Portal Nacional da NFS-e.',
+      SUBSTITUTION_DEADLINE: 'O prazo definido pelo município para substituir esta nota terminou. Solicite a análise fiscal do cancelamento no Portal Nacional da NFS-e.',
+      COMPETENCE_2027_UNSUPPORTED: 'Notas com competência a partir de 01/01/2027 ainda não podem ser emitidas: o GestãoNF está se adequando ao IBS/CBS do Simples Nacional.',
+      NFSE_COMPANY_LOCKED: 'Nota travada, aguarde.',
+      PRODUCTION_UNAVAILABLE: 'Emissão de nota real indisponível no momento. Contate o suporte.',
+    });
+    expect(withSefinDetail('SEFIN_CONNECTION', 'HTTP 503')).toBe(`${NFSE_MESSAGES.SEFIN_CONNECTION}\nHTTP 503`);
+    expect(withSefinDetail('SEFIN_CONNECTION', null)).toBe(NFSE_MESSAGES.SEFIN_CONNECTION);
+  });
+});
+
+describe('host por ambiente (teste 7)', () => {
+  it('homologação aceita só o host de Produção Restrita', () => {
+    process.env.NFSE_HOMOLOGATION_ENABLED = 'true';
+    process.env.NFSE_SEFIN_HOMOLOGATION_URL = `${HOMOLOGATION_BASE_URL}/`;
+    expect(environmentConfig('HOMOLOGATION')).toMatchObject({ available: true, reason: null, tpAmb: '2', baseUrl: HOMOLOGATION_BASE_URL });
+    process.env.NFSE_SEFIN_HOMOLOGATION_URL = PRODUCTION_BASE_URL;
+    expect(environmentConfig('HOMOLOGATION')).toMatchObject({ available: false, reason: 'URL_INVALID', baseUrl: null });
+  });
+  it('produção sem pacote registrado fica indisponível', () => {
+    withoutProductionPackage();
+    Object.assign(process.env, { NFSE_PRODUCTION_ENABLED: 'true', NFSE_SEFIN_PRODUCTION_URL: PRODUCTION_BASE_URL });
+    expect(environmentConfig('PRODUCTION')).toMatchObject({ available: false, reason: 'PACKAGE_MISSING' });
+  });
+  it('produção aceita só o host registrado, na porta 443, e exige a flag', () => {
+    enableProduction();
+    expect(environmentConfig('PRODUCTION')).toMatchObject({ available: true, tpAmb: '1', baseUrl: PRODUCTION_BASE_URL });
+    process.env.NFSE_SEFIN_PRODUCTION_URL = HOMOLOGATION_BASE_URL;
+    expect(environmentConfig('PRODUCTION').reason).toBe('URL_INVALID');
+    process.env.NFSE_SEFIN_PRODUCTION_URL = `https://${TEST_PRODUCTION_HOST}:8443/SefinNacional`;
+    expect(environmentConfig('PRODUCTION').reason).toBe('URL_INVALID');
+    process.env.NFSE_SEFIN_PRODUCTION_URL = PRODUCTION_BASE_URL;
+    process.env.NFSE_PRODUCTION_ENABLED = 'false';
+    expect(environmentConfig('PRODUCTION').reason).toBe('DISABLED');
+  });
+  it('recusa ambiente desconhecido', () => {
+    expect(asNfseEnvironment('PRODUCTION')).toBe('PRODUCTION');
+    expect(() => asNfseEnvironment('DEV')).toThrow('Ambiente fiscal desconhecido.');
+    expect(NFSE_ENVIRONMENTS.HOMOLOGATION.allowedHost).toBe('sefin.producaorestrita.nfse.gov.br');
+  });
+});
+
+describe('cliente por ambiente (teste 7)', () => {
+  it('monta a URL do ambiente e recusa host de outro ambiente', () => {
+    enableProduction();
+    const client = new NationalNfseClient();
+    expect(client.configuration('PRODUCTION')).toBe(PRODUCTION_BASE_URL);
+    process.env.NFSE_SEFIN_PRODUCTION_URL = HOMOLOGATION_BASE_URL;
+    expect(() => client.configuration('PRODUCTION')).toThrow(NFSE_MESSAGES.PRODUCTION_UNAVAILABLE);
+  });
+  it('envio sem probe exige o ambiente disponível', async () => {
+    withoutProductionPackage();
+    process.env.NFSE_CONTRACT_CONFIRMED = 'true';
+    const credential = { pfx: Buffer.alloc(0), passphrase: '' };
+    await expect(new NationalNfseClient().call('PRODUCTION', 'POST', '/nfse', credential, '<DPS/>')).rejects.toThrow(NFSE_MESSAGES.PRODUCTION_UNAVAILABLE);
+  });
+  it('com pacote e URL válidos, só a trava de call() barra o envio (flag desligada ou contrato não confirmado)', async () => {
+    enableProduction();
+    const client = new NationalNfseClient();
+    const credential = { pfx: Buffer.alloc(0), passphrase: '' };
+    expect(client.configuration('PRODUCTION')).toBe(PRODUCTION_BASE_URL);
+    process.env.NFSE_CONTRACT_CONFIRMED = 'true';
+    process.env.NFSE_PRODUCTION_ENABLED = 'false';
+    expect(client.configuration('PRODUCTION')).toBe(PRODUCTION_BASE_URL); // a URL não depende da flag
+    await expect(client.call('PRODUCTION', 'POST', '/nfse', credential, '<DPS/>')).rejects.toThrow(NFSE_MESSAGES.PRODUCTION_UNAVAILABLE);
+    await expect(client.call('PRODUCTION', 'GET', '/dps/1', credential)).rejects.toThrow(NFSE_MESSAGES.PRODUCTION_UNAVAILABLE);
+    process.env.NFSE_PRODUCTION_ENABLED = 'true';
+    process.env.NFSE_CONTRACT_CONFIRMED = 'false';
+    await expect(client.call('PRODUCTION', 'POST', '/nfse', credential, '<DPS/>')).rejects.toThrow(NFSE_MESSAGES.PRODUCTION_UNAVAILABLE);
+    process.env.NFSE_CONTRACT_CONFIRMED = 'true';
+    process.env.NFSE_HOMOLOGATION_ENABLED = 'false';
+    await expect(client.call('HOMOLOGATION', 'POST', '/nfse', credential, '<DPS/>')).rejects.toThrow('O envio em homologação precisa estar configurado e habilitado.');
+  });
+});
+
+describe('contrato por ambiente', () => {
+  it('valida no XSD do pacote do ambiente e recusa ambiente sem pacote', async () => {
+    withoutProductionPackage();
+    await expect(validateFiscalXml('<DPS/>', 'DPS', 'PRODUCTION')).rejects.toThrow('Pacote fiscal do ambiente não registrado.');
+    enableProduction();
+    expect((await validateFiscalXml('<DPS xmlns="http://www.sped.fazenda.gov.br/nfse"/>', 'DPS', 'PRODUCTION')).valid).toBe(false);
+    expect((await validateFiscalXml('<DPS xmlns="http://www.sped.fazenda.gov.br/nfse"/>', 'DPS', 'HOMOLOGATION')).valid).toBe(false);
+  });
+  it('cada ambiente valida no próprio pacote, alternando, sem misturar o cache', async () => {
+    enableProduction();
+    NFSE_ENVIRONMENTS.PRODUCTION.schemaDir = ALT_SCHEMA_DIR; // restaurado pelo afterEach (restoreProduction)
+    const xml = '<DPS xmlns="http://www.sped.fazenda.gov.br/nfse"/>';
+    expect((await validateFiscalXml(xml, 'DPS', 'PRODUCTION')).valid).toBe(true);
+    expect((await validateFiscalXml(xml, 'DPS', 'HOMOLOGATION')).valid).toBe(false);
+    expect((await validateFiscalXml(xml, 'DPS', 'PRODUCTION')).valid).toBe(true);
+  });
+  it('competência suportada até 2026-12-31 (D1)', () => {
+    expect(SUPPORTED_COMPETENCE_UNTIL).toBe('2026-12-31');
+    expect(competenceSupported('2026-12-31')).toBe(true);
+    expect(competenceSupported('2027-01-01')).toBe(false);
+  });
+  it('pedido de evento leva tpAmb do ambiente (teste 3)', () => {
+    const taxId = newCnpj();
+    for (const [environment, tpAmb] of [['PRODUCTION', '1'], ['HOMOLOGATION', '2']] as const) {
+      const xml = buildCancellationRequest({ accessKey: accessKey(taxId, 1), authorTaxId: taxId, reasonCode: '1', reasonText: 'Erro de digitação no valor', environment, at: new Date('2026-12-07T12:00:00Z') });
+      expect(xml).toContain(`<tpAmb>${tpAmb}</tpAmb>`);
+    }
+  });
+});
+
+describe('prévia por ambiente', () => {
+  it('produção sem série: "Série não encontrada", sem reserva (teste 4)', async () => {
+    enableProduction();
+    const world = await createWorld(db);
+    await setCompanyEnvironment(db, world, 'PRODUCTION');
+    const sale = await createConfirmedSale(db, world);
+    const services = fiscalServices(db, world);
+    const preview = await services.previews.create(world.company, world.owner, sale.id, randomUUID(), {});
+    expect(preview.environment).toBe('PRODUCTION');
+    expect(preview.issues).toContainEqual(expect.objectContaining({ code: 'SERIES_NOT_FOUND', message: NFSE_MESSAGES.SERIES_NOT_FOUND }));
+    await expect(services.issuance.emit(world.company, world.owner, sale.id, preview.id, randomUUID())).rejects.toBeInstanceOf(UnprocessableEntityException);
+    expect(await db.select().from(s.nfseDps).where(eq(s.nfseDps.companyId, world.company))).toHaveLength(0);
+    const [series] = await db.select().from(s.nfseSeries).where(eq(s.nfseSeries.id, world.series.id));
+    expect(series.nextNumber).toBe(1n);
+  });
+
+  it('competência de 2027 bloqueia a prévia nos dois ambientes (teste 6)', async () => {
+    for (const environment of ['HOMOLOGATION', 'PRODUCTION'] as const) {
+      enableProduction();
+      const world = await createWorld(db, environment);
+      const sale = await createConfirmedSale(db, world);
+      const services = fiscalServices(db, world);
+      const blocked = await services.previews.create(world.company, world.owner, sale.id, randomUUID(), { competence: '2027-01-01' });
+      expect(blocked.issues.filter(i => i.code === 'COMPETENCE_2027_UNSUPPORTED')).toEqual([expect.objectContaining({ message: NFSE_MESSAGES.COMPETENCE_2027_UNSUPPORTED })]);
+      expect(blocked.canEmit).toBe(false);
+      const allowed = await services.previews.create(world.company, world.owner, sale.id, randomUUID(), { competence: COMPETENCE });
+      expect(allowed.issues.map(i => i.code)).not.toContain('COMPETENCE_2027_UNSUPPORTED');
+      expect(allowed.canEmit).toBe(true);
+    }
+  });
+
+  it('produção sem pacote registrado: "Emissão de nota real indisponível" (RF-12)', async () => {
+    withoutProductionPackage();
+    const world = await createWorld(db, 'PRODUCTION');
+    const sale = await createConfirmedSale(db, world);
+    const preview = await fiscalServices(db, world).previews.create(world.company, world.owner, sale.id, randomUUID(), {});
+    expect(preview.emissionIssues).toContainEqual(expect.objectContaining({ code: 'PRODUCTION_UNAVAILABLE', message: NFSE_MESSAGES.PRODUCTION_UNAVAILABLE }));
+    expect(preview.canEmit).toBe(false);
+  });
+
+  it('substituição usa o ambiente e a série da nota original (RF-01)', async () => {
+    enableProduction();
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    await seedEmission(db, world, sale, { dpsStatus: 'AUTHORIZED', number: 1, substitutionOpen: { reasonCode: '01', reasonText: null, saleVersion: sale.version } });
+    await addSeries(db, world, 'PRODUCTION');
+    await setCompanyEnvironment(db, world, 'PRODUCTION');
+    const preview = await fiscalServices(db, world).previews.create(world.company, world.owner, sale.id, randomUUID(), {});
+    expect(preview.substitution).toBeTruthy();
+    expect(preview.environment).toBe('HOMOLOGATION');
+    expect(preview.series?.id).toBe(world.series.id);
+  });
+});
+
+describe('emissão por ambiente (teste 1)', () => {
+  it('empresa em produção: solicitação e DPS gravadas em PRODUCTION', async () => {
+    enableProduction();
+    const world = await createWorld(db, 'PRODUCTION');
+    const sale = await createConfirmedSale(db, world);
+    const emission = await previewAndEmit(fiscalServices(db, world), world, sale.id);
+    expect(emission.environment).toBe('PRODUCTION');
+    const [dps] = await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id));
+    expect(dps).toMatchObject({ environment: 'PRODUCTION', seriesId: world.series.id, status: 'RESERVED' });
+  });
+  it('troca do Tipo de emissão entre prévia e emissão: 409 sem reserva', async () => {
+    enableProduction();
+    const world = await createWorld(db);
+    await addSeries(db, world, 'PRODUCTION');
+    const sale = await createConfirmedSale(db, world);
+    const services = fiscalServices(db, world);
+    const preview = await services.previews.create(world.company, world.owner, sale.id, randomUUID(), {});
+    expect(preview.canEmit).toBe(true);
+    await setCompanyEnvironment(db, world, 'PRODUCTION');
+    await expect(services.issuance.emit(world.company, world.owner, sale.id, preview.id, randomUUID())).rejects.toBeInstanceOf(ConflictException);
+    expect(await db.select().from(s.nfseDps).where(eq(s.nfseDps.companyId, world.company))).toHaveLength(0);
+  });
+  it('teste 9 (D4): nota de homologação trava a venda em produção; após o cancelamento, emite em produção encadeada', async () => {
+    enableProduction();
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const calls: SefinRequest[] = [];
+    const services = fiscalServices(db, world, sefinStub(calls));
+    const { document, emission: homologation } = await emitAndAuthorize(services, world, sale.id);
+    expect(document!.environment).toBe('HOMOLOGATION');
+    const production = await addSeries(db, world, 'PRODUCTION');
+    await setCompanyEnvironment(db, world, 'PRODUCTION');
+
+    // Bloqueio: a cobertura dos itens não separa ambientes (D4).
+    const blocked = await services.previews.create(world.company, world.owner, sale.id, randomUUID(), {});
+    expect(blocked.canEmit).toBe(false);
+    expect([...blocked.issues, ...blocked.emissionIssues]).toContainEqual(expect.objectContaining({ code: 'NFSE_ALREADY_AUTHORIZED' }));
+    const error = await services.issuance.emit(world.company, world.owner, sale.id, blocked.id, randomUUID()).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(UnprocessableEntityException);
+    expect((error as UnprocessableEntityException).getResponse()).toMatchObject({ code: 'NFSE_NOT_READY', issues: expect.arrayContaining([expect.objectContaining({ code: 'NFSE_ALREADY_AUTHORIZED' })]) });
+    expect(await db.select().from(s.nfseDps).where(and(eq(s.nfseDps.companyId, world.company), eq(s.nfseDps.environment, 'PRODUCTION')))).toHaveLength(0);
+    expect((await db.select().from(s.nfseSeries).where(eq(s.nfseSeries.id, production.id)))[0].nextNumber).toBe(1n);
+
+    // Cancelamento registrado no ambiente do documento libera a venda.
+    const event = await services.actions.requestCancellation(world.company, world.owner, document!.id, randomUUID(), { reasonCode: '1', reasonText: 'Erro de digitação no valor' });
+    expect(await services.events.process(world.company, event.id)).toBe('DONE');
+    expect(calls.at(-1)).toMatchObject({ environment: 'HOMOLOGATION' });
+
+    const { emission, dps, document: real, outcome } = await emitAndAuthorize(services, world, sale.id);
+    expect(outcome).toBe('DONE');
+    expect(emission.environment).toBe('PRODUCTION');
+    expect(dps).toMatchObject({ environment: 'PRODUCTION', seriesId: production.id });
+    expect(real).toMatchObject({ environment: 'PRODUCTION', status: 'AUTHORIZED' });
+    expect(calls.at(-1)).toMatchObject({ environment: 'PRODUCTION', url: `${PRODUCTION_BASE_URL}/nfse` });
+    expect(calls.at(-1)!.xml).toContain('<tpAmb>1</tpAmb>');
+    // Decisão 6 da E2: a nova tentativa encadeia na emissão anterior, mesmo em outro ambiente.
+    const [request] = await db.select().from(s.nfseEmissionRequests).where(eq(s.nfseEmissionRequests.id, emission.id));
+    expect(request.previousEmissionId).toBe(homologation.id);
+  }, 30_000); // duas emissões e um cancelamento reais; sob a suíte inteira em paralelo passa dos 5 s padrão
+  it('substituição de nota de homologação com a empresa em produção: emite e processa em homologação', async () => {
+    enableProduction();
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const calls: SefinRequest[] = [];
+    const services = fiscalServices(db, world, sefinStub(calls));
+    const { document } = await emitAndAuthorize(services, world, sale.id);
+    const production = await addSeries(db, world, 'PRODUCTION');
+    await setCompanyEnvironment(db, world, 'PRODUCTION');
+    await services.actions.openSubstitution(world.company, world.owner, document!.id, { reasonCode: '01', reasonText: 'Correção de dados do tomador' });
+
+    const { emission, dps, document: substitute, outcome } = await emitAndAuthorize(services, world, sale.id);
+    expect(outcome).toBe('DONE');
+    expect(emission.environment).toBe('HOMOLOGATION');
+    expect(dps).toMatchObject({ environment: 'HOMOLOGATION', seriesId: world.series.id });
+    expect(calls.at(-1)).toMatchObject({ environment: 'HOMOLOGATION', url: `${HOMOLOGATION_BASE_URL}/nfse` });
+    expect(calls.at(-1)!.xml).toContain('<tpAmb>2</tpAmb>');
+    expect(calls.at(-1)!.xml).toContain(`<chSubstda>${document!.accessKey}</chSubstda>`);
+    expect(substitute).toMatchObject({ environment: 'HOMOLOGATION', status: 'AUTHORIZED' });
+    const [original] = await db.select().from(s.nfseDocuments).where(eq(s.nfseDocuments.id, document!.id));
+    expect(original.status).toBe('SUBSTITUTED');
+    const [series] = await db.select().from(s.nfseSeries).where(eq(s.nfseSeries.id, production.id));
+    expect(series.nextNumber).toBe(1n); // a série de produção não é tocada
+  });
+});
+
+describe('worker por ambiente (testes 1 e 3)', () => {
+  it('envia ao endpoint de produção com tpAmb 1 e grava o documento em PRODUCTION', async () => {
+    enableProduction();
+    const world = await createWorld(db, 'PRODUCTION');
+    const sale = await createConfirmedSale(db, world);
+    const calls: SefinRequest[] = [];
+    const { document, outcome } = await emitAndAuthorize(fiscalServices(db, world, sefinStub(calls)), world, sale.id);
+    expect(outcome).toBe('DONE');
+    expect(calls).toEqual([expect.objectContaining({ environment: 'PRODUCTION', method: 'POST', url: `${PRODUCTION_BASE_URL}/nfse` })]);
+    expect(calls[0].xml).toContain('<tpAmb>1</tpAmb>');
+    expect(document).toMatchObject({ environment: 'PRODUCTION', status: 'AUTHORIZED' });
+  });
+  it('retorno com tpAmb divergente não grava documento', async () => {
+    enableProduction();
+    const world = await createWorld(db, 'PRODUCTION');
+    const sale = await createConfirmedSale(db, world);
+    const calls: SefinRequest[] = [];
+    const { dps, document } = await emitAndAuthorize(fiscalServices(db, world, sefinStub(calls, xml => officialNfseResponse(xml, { tpAmb: '2' }))), world, sale.id);
+    expect(document).toBeUndefined();
+    const [current] = await db.select().from(s.nfseDps).where(eq(s.nfseDps.id, dps.id));
+    expect(current.status).toBe('UNKNOWN');
+    expect(current.lastError).toContain('ambiente');
+  });
+});
+
+describe('eventos por ambiente (testes 2 e 3)', () => {
+  it('nota de homologação: cancelamento segue em homologação com a empresa em produção', async () => {
+    enableProduction();
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const calls: SefinRequest[] = [];
+    const services = fiscalServices(db, world, sefinStub(calls));
+    const { document } = await emitAndAuthorize(services, world, sale.id);
+    await addSeries(db, world, 'PRODUCTION');
+    await setCompanyEnvironment(db, world, 'PRODUCTION');
+    const event = await services.actions.requestCancellation(world.company, world.owner, document.id, randomUUID(), { reasonCode: '1', reasonText: 'Erro de digitação no valor' });
+    expect(await services.events.process(world.company, event.id)).toBe('DONE');
+    const sent = calls.at(-1)!;
+    expect(sent).toMatchObject({ environment: 'HOMOLOGATION', method: 'POST', url: `${HOMOLOGATION_BASE_URL}/nfse/${document.accessKey}/eventos` });
+    expect(sent.xml).toContain('<tpAmb>2</tpAmb>');
+    const [cancelled] = await db.select().from(s.nfseDocuments).where(eq(s.nfseDocuments.id, document.id));
+    expect(cancelled.status).toBe('CANCELLED');
+  });
+  it('nota real: substituição liberada e cancelamento com tpAmb 1 no endpoint de produção (RF-10)', async () => {
+    enableProduction();
+    const world = await createWorld(db, 'PRODUCTION');
+    const sale = await createConfirmedSale(db, world);
+    const calls: SefinRequest[] = [];
+    const services = fiscalServices(db, world, sefinStub(calls));
+    const { document } = await emitAndAuthorize(services, world, sale.id);
+    expect((await services.actions.openSubstitution(world.company, world.owner, document.id, { reasonCode: '01', reasonText: 'Correção de dados do tomador' })).documentId).toBe(document.id);
+    await services.actions.discardSubstitution(world.company, world.owner, document.id);
+    const event = await services.actions.requestCancellation(world.company, world.owner, document.id, randomUUID(), { reasonCode: '1', reasonText: 'Erro de digitação no valor' });
+    expect(await services.events.process(world.company, event.id)).toBe('DONE');
+    expect(calls.at(-1)).toMatchObject({ environment: 'PRODUCTION', url: `${PRODUCTION_BASE_URL}/nfse/${document.accessKey}/eventos` });
+    expect(calls.at(-1)!.xml).toContain('<tpAmb>1</tpAmb>');
+  });
+});
+
+describe('prontidão por ambiente (teste 4 e RF-12)', () => {
+  it('produção sem série: "Série não encontrada" na prontidão e no teste de conexão', async () => {
+    enableProduction();
+    const world = await createWorld(db);
+    await setCompanyEnvironment(db, world, 'PRODUCTION');
+    const services = fiscalServices(db, world);
+    const result = await services.readiness.check(world.company, world.owner);
+    expect(result.environment).toBe('PRODUCTION');
+    expect(result.checks).toContainEqual(expect.objectContaining({ code: 'SERIES', status: 'ERROR', message: NFSE_MESSAGES.SERIES_NOT_FOUND }));
+    expect(result.checks).toContainEqual(expect.objectContaining({ code: 'ENVIRONMENT', label: 'Nota real habilitada', status: 'OK' }));
+    const error = await services.readiness.connection(world.company, world.owner).catch((e: UnprocessableEntityException) => e);
+    expect(error).toBeInstanceOf(UnprocessableEntityException);
+    expect((error as UnprocessableEntityException).getResponse()).toMatchObject({ code: 'SERIES_NOT_FOUND', message: NFSE_MESSAGES.SERIES_NOT_FOUND });
+  });
+  it('nota real indisponível aparece na prontidão', async () => {
+    withoutProductionPackage();
+    const world = await createWorld(db, 'PRODUCTION');
+    const result = await fiscalServices(db, world).readiness.check(world.company, world.owner);
+    expect(result.checks).toContainEqual(expect.objectContaining({ code: 'ENVIRONMENT', label: 'Nota real habilitada', status: 'ERROR', message: NFSE_MESSAGES.PRODUCTION_UNAVAILABLE }));
+    expect(result.ready).toBe(false);
+  });
+  it('teste de conexão com HTTP 403 mostra a recusa de certificado', async () => {
+    enableProduction();
+    const world = await createWorld(db, 'PRODUCTION');
+    const result = await fiscalServices(db, world, async () => ({ status: 403, body: {} })).readiness.connection(world.company, world.owner);
+    expect(result).toMatchObject({ outcome: 'REFUSED', message: NFSE_MESSAGES.SEFIN_CERTIFICATE });
+  });
+  it('teste de conexão consulta o endpoint do ambiente da empresa', async () => {
+    enableProduction();
+    const world = await createWorld(db, 'PRODUCTION');
+    const calls: SefinRequest[] = [];
+    const services = fiscalServices(db, world, async request => { calls.push(request); return { status: 200, body: {} }; });
+    expect((await services.readiness.connection(world.company, world.owner)).outcome).toBe('ACCEPTED');
+    expect(calls[0]).toMatchObject({ environment: 'PRODUCTION', method: 'GET' });
+    expect(calls[0].url.startsWith(`${PRODUCTION_BASE_URL}/dps/`)).toBe(true);
+  });
+});
+
+describe('pendência fiscal da empresa (D8)', () => {
+  it('conta DPS e evento sem destino em qualquer ambiente; destino decidido não conta', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    expect(await companyHasPendingFiscalWork(db, world.company)).toBe(false);
+    const { document } = await seedEmission(db, world, sale, { dpsStatus: 'AUTHORIZED', number: 1 });
+    expect(await companyHasPendingFiscalWork(db, world.company)).toBe(false);
+    const event = await seedCancellationEvent(db, world, document!.id, 'PENDING');
+    expect(await companyHasPendingFiscalWork(db, world.company)).toBe(true);
+    await db.update(s.nfseDocumentEvents).set({ status: 'REJECTED' }).where(eq(s.nfseDocumentEvents.id, event.id));
+    expect(await companyHasPendingFiscalWork(db, world.company)).toBe(false);
+    const production = await addSeries(db, world, 'PRODUCTION');
+    const other = await createConfirmedSale(db, world);
+    const pending = await seedEmission(db, world, other, { dpsStatus: 'UNKNOWN', number: 1, series: production });
+    expect(await companyHasPendingFiscalWork(db, world.company)).toBe(true);
+    expect(await companyHasPendingFiscalWork(db, world.otherCompany)).toBe(false);
+    await db.update(s.nfseDps).set({ status: 'REJECTED' }).where(eq(s.nfseDps.id, pending.dps.id));
+    expect(await companyHasPendingFiscalWork(db, world.company)).toBe(false);
+  });
+});
+
+const lockedResponse = (error: unknown) => (error as ConflictException).getResponse();
+describe('trava da empresa na emissão (teste 8)', () => {
+  it('DPS pendente na venda A bloqueia a emissão da venda B, também entre ambientes', async () => {
+    enableProduction();
+    const world = await createWorld(db, 'PRODUCTION');
+    const homologation = await addSeries(db, world, 'HOMOLOGATION');
+    const saleA = await createConfirmedSale(db, world);
+    const saleB = await createConfirmedSale(db, world);
+    await seedEmission(db, world, saleA, { dpsStatus: 'UNKNOWN', number: 1, series: homologation });
+    const error = await previewAndEmit(fiscalServices(db, world), world, saleB.id).catch(e => e);
+    expect(error).toBeInstanceOf(ConflictException);
+    expect(lockedResponse(error)).toMatchObject({ code: 'NFSE_COMPANY_LOCKED', message: NFSE_MESSAGES.NFSE_COMPANY_LOCKED });
+    expect(await db.select().from(s.nfseDps).where(eq(s.nfseDps.sourceSaleId, saleB.id))).toHaveLength(0);
+  });
+  it('cancelamento pendente em outra venda também bloqueia', async () => {
+    const world = await createWorld(db);
+    const saleA = await createConfirmedSale(db, world);
+    const saleB = await createConfirmedSale(db, world);
+    const { document } = await seedEmission(db, world, saleA, { dpsStatus: 'AUTHORIZED', number: 1 });
+    await seedCancellationEvent(db, world, document!.id, 'READY');
+    const error = await previewAndEmit(fiscalServices(db, world), world, saleB.id).catch(e => e);
+    expect(lockedResponse(error)).toMatchObject({ code: 'NFSE_COMPANY_LOCKED' });
+  });
+  it('duas emissões simultâneas em vendas diferentes: exatamente uma reserva', async () => {
+    const world = await createWorld(db);
+    const sales = [await createConfirmedSale(db, world), await createConfirmedSale(db, world)];
+    const services = fiscalServices(db, world);
+    const previews = await Promise.all(sales.map(sale => services.previews.create(world.company, world.owner, sale.id, randomUUID(), {})));
+    expect(previews.every(preview => preview.canEmit)).toBe(true);
+    const results = await Promise.allSettled(previews.map((preview, i) => services.issuance.emit(world.company, world.owner, sales[i].id, preview.id, randomUUID())));
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+    const rejected = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')!;
+    expect(lockedResponse(rejected.reason)).toMatchObject({ code: 'NFSE_COMPANY_LOCKED' });
+    expect(await db.select().from(s.nfseDps).where(eq(s.nfseDps.companyId, world.company))).toHaveLength(1);
+  });
+  it('séries diferentes (substituta em homologação × nova emissão em produção) em paralelo: só a trava da empresa garante uma reserva', async () => {
+    enableProduction();
+    // Repetido: a disputa depende da intercalação; com o lock da empresa enfraquecido, cada rodada tende a reservar duas.
+    for (let round = 0; round < 3; round++) {
+      const world = await createWorld(db);
+      const [saleA, saleB] = [await createConfirmedSale(db, world), await createConfirmedSale(db, world)];
+      const services = fiscalServices(db, world, sefinStub([]));
+      const { document } = await emitAndAuthorize(services, world, saleA.id);
+      await services.actions.openSubstitution(world.company, world.owner, document!.id, { reasonCode: '01', reasonText: 'Correção de dados do tomador' });
+      await addSeries(db, world, 'PRODUCTION');
+      await setCompanyEnvironment(db, world, 'PRODUCTION');
+      const previewA = await services.previews.create(world.company, world.owner, saleA.id, randomUUID(), {});
+      const previewB = await services.previews.create(world.company, world.owner, saleB.id, randomUUID(), {});
+      // Pré-condição: as duas emissões são possíveis e usam séries (e ambientes) diferentes.
+      expect([previewA.environment, previewB.environment, previewA.canEmit, previewB.canEmit]).toEqual(['HOMOLOGATION', 'PRODUCTION', true, true]);
+      expect(previewA.series?.id).not.toBe(previewB.series?.id);
+      const results = await Promise.allSettled([
+        services.issuance.emit(world.company, world.owner, saleA.id, previewA.id, randomUUID()),
+        services.issuance.emit(world.company, world.owner, saleB.id, previewB.id, randomUUID()),
+      ]);
+      expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+      const rejected = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')!;
+      expect(lockedResponse(rejected.reason)).toMatchObject({ code: 'NFSE_COMPANY_LOCKED', message: NFSE_MESSAGES.NFSE_COMPANY_LOCKED });
+      const reserved = await db.select().from(s.nfseDps).where(and(eq(s.nfseDps.companyId, world.company), eq(s.nfseDps.status, 'RESERVED')));
+      expect(reserved).toHaveLength(1);
+    }
+  }, 60_000); // três rodadas com emissão real; sob a suíte inteira em paralelo passa dos 5 s padrão
+  it('solicitação com 2 grupos processa as 2 DPS (o worker não passa pela trava)', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world, [{ serviceId: world.service.id, amount: '100.00' }, { serviceId: world.secondService.id, amount: '50.00' }]);
+    const calls: SefinRequest[] = [];
+    const services = fiscalServices(db, world, sefinStub(calls));
+    const emission = await previewAndEmit(services, world, sale.id);
+    const rows = await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id)).orderBy(s.nfseDps.dpsNumber);
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(await services.processor.process(world.company, row.id)).toBe('DONE');
+    expect(await db.select().from(s.nfseDocuments).where(eq(s.nfseDocuments.companyId, world.company))).toHaveLength(2);
+  });
+});
+
+describe('trava da empresa nas ações de documento (teste 8)', () => {
+  it('pendência em outra venda bloqueia a emissão da substituta e a abertura de substituição', async () => {
+    const world = await createWorld(db);
+    const saleA = await createConfirmedSale(db, world);
+    const saleB = await createConfirmedSale(db, world);
+    const { document } = await seedEmission(db, world, saleB, { dpsStatus: 'AUTHORIZED', number: 1 });
+    const services = fiscalServices(db, world);
+    await services.actions.openSubstitution(world.company, world.owner, document!.id, { reasonCode: '01', reasonText: 'Correção de dados do tomador' });
+    await seedEmission(db, world, saleA, { dpsStatus: 'RESERVED', number: 2 });
+    expect(lockedResponse(await previewAndEmit(services, world, saleB.id).catch(e => e))).toMatchObject({ code: 'NFSE_COMPANY_LOCKED' });
+    await services.actions.discardSubstitution(world.company, world.owner, document!.id); // desistir não é bloqueado
+    const error = await services.actions.openSubstitution(world.company, world.owner, document!.id, { reasonCode: '01', reasonText: 'Correção de dados do tomador' }).catch(e => e);
+    expect(error).toBeInstanceOf(ConflictException);
+    expect(lockedResponse(error)).toMatchObject({ code: 'NFSE_COMPANY_LOCKED', message: NFSE_MESSAGES.NFSE_COMPANY_LOCKED });
+  });
+  it('pedido de cancelamento é aceito com pendência em outra venda (D8)', async () => {
+    const world = await createWorld(db);
+    const saleA = await createConfirmedSale(db, world);
+    const saleB = await createConfirmedSale(db, world);
+    const { document } = await seedEmission(db, world, saleB, { dpsStatus: 'AUTHORIZED', number: 1 });
+    await seedEmission(db, world, saleA, { dpsStatus: 'RESERVED', number: 2 });
+    const event = await fiscalServices(db, world).actions.requestCancellation(world.company, world.owner, document!.id, randomUUID(), { reasonCode: '1', reasonText: 'Erro de digitação no valor' });
+    expect(event.status).toBe('PENDING');
+  });
+});
+
+describe('indicação da trava (teste 8)', () => {
+  it('mostra "Nota travada, aguarde." enquanto houver pendência e libera quando ela se resolve', async () => {
+    const world = await createWorld(db);
+    const saleA = await createConfirmedSale(db, world);
+    const saleB = await createConfirmedSale(db, world);
+    const services = fiscalServices(db, world);
+    const { dps } = await seedEmission(db, world, saleA, { dpsStatus: 'READY', number: 1 });
+    const locked = await services.previews.create(world.company, world.owner, saleB.id, randomUUID(), {});
+    expect(locked.emissionIssues).toContainEqual(expect.objectContaining({ code: 'NFSE_COMPANY_LOCKED', message: NFSE_MESSAGES.NFSE_COMPANY_LOCKED }));
+    expect(locked.canEmit).toBe(false);
+    expect((await services.issuance.state(world.company, saleB.id)).companyLocked).toBe(true);
+    for (const status of ['AUTHORIZED', 'REJECTED'] as const) {
+      await db.update(s.nfseDps).set({ status }).where(eq(s.nfseDps.id, dps.id));
+      expect((await services.issuance.state(world.company, saleB.id)).companyLocked).toBe(false);
+    }
+    const emission = await previewAndEmit(services, world, saleB.id);
+    expect(emission.status).toBe('PROCESSING');
+  });
+});
+
+describe('classificação de transporte (Spec §7.2)', () => {
+  it('antes do secureConnect nada foi enviado; depois, só o alerta de certificado sem resposta', () => {
+    const before = { secureConnected: false, responseStarted: false };
+    const after = { secureConnected: true, responseStarted: false };
+    expect(classifyTransportFailure('ECONNREFUSED', before)).toEqual({ kind: 'CONNECTION', notSent: true });
+    expect(classifyTransportFailure('ERR_SSL_SSLV3_ALERT_BAD_CERTIFICATE', before)).toEqual({ kind: 'CERTIFICATE', notSent: true });
+    expect(classifyTransportFailure('ERR_SSL_TLSV13_ALERT_CERTIFICATE_REQUIRED', after)).toEqual({ kind: 'CERTIFICATE', notSent: true });
+    expect(classifyTransportFailure('ERR_SSL_SSLV3_ALERT_CERTIFICATE_UNKNOWN', { secureConnected: true, responseStarted: true })).toEqual({ kind: 'UNCERTAIN', notSent: false });
+    expect(classifyTransportFailure('ECONNRESET', after)).toEqual({ kind: 'UNCERTAIN', notSent: false });
+    expect(classifyTransportFailure(undefined, before)).toEqual({ kind: 'CONNECTION', notSent: true });
+  });
+  it('porta fechada: CONNECTION sem envio, com o texto fixo', async () => {
+    const probe = createTcpServer();
+    await new Promise<void>(resolve => probe.listen(0, '127.0.0.1', resolve));
+    const { port } = probe.address() as { port: number };
+    await new Promise<void>(resolve => probe.close(() => resolve()));
+    const error = await transmit(new URL(`https://127.0.0.1:${port}/nfse`), 'GET', testPfx()).catch(e => e);
+    expect(error).toBeInstanceOf(NationalTransportError);
+    expect(error).toMatchObject({ kind: 'CONNECTION', notSent: true, message: NFSE_MESSAGES.SEFIN_CONNECTION });
+  });
+  it('certificado do servidor não confiável: CONNECTION sem envio', async () => {
+    const { key, cert } = testCredential();
+    const server = createServer({ key, cert }, (_req, res) => res.end('{}'));
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const { port } = server.address() as { port: number };
+      const error = await transmit(new URL(`https://127.0.0.1:${port}/nfse`), 'GET', testPfx()).catch(e => e);
+      expect(error).toMatchObject({ kind: 'CONNECTION', notSent: true });
+    } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+  });
+  it('extrai os códigos de rejeição da SEFIN', () => {
+    expect(nationalErrorCodes({ erros: [{ codigo: 'E0014', descricao: 'DPS já existe' }] })).toEqual(['E0014']);
+    expect(nationalErrorCodes({ Erro: { Codigo: 'e0822' } })).toEqual(['E0822']);
+    expect(nationalErrorCodes({ erros: ['E0050 - prazo de substituição'] })).toEqual(['E0050']);
+    expect(nationalErrorCodes({})).toEqual([]);
+  });
+});
+
+describe('descarte de DPS nunca enviada (D14, teste 11)', () => {
+  it('descarta: REJECTED, evento DISCARDED, outbox encerrada, trava liberada e nova emissão com o número seguinte', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const services = fiscalServices(db, world);
+    const emission = await previewAndEmit(services, world, sale.id);
+    const [dps] = await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id));
+    expect(await services.processor.discardUnsentDps(world.company, dps.id, 'Certificado ilegível.')).toBe(true);
+    const [current] = await db.select().from(s.nfseDps).where(eq(s.nfseDps.id, dps.id));
+    expect(current).toMatchObject({ status: 'REJECTED', lastError: 'Certificado ilegível.' });
+    expect(await db.select().from(s.nfseEvents).where(and(eq(s.nfseEvents.dpsId, dps.id), eq(s.nfseEvents.action, 'DISCARDED')))).toHaveLength(1);
+    const [job] = await db.select().from(s.integrationOutbox).where(eq(s.integrationOutbox.aggregateId, dps.id));
+    expect(job.state).toBe('COMPLETED');
+    expect(await companyHasPendingFiscalWork(db, world.company)).toBe(false);
+    const next = await previewAndEmit(services, world, sale.id);
+    const [again] = await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, next.id));
+    expect(again.dpsNumber).toBe(dps.dpsNumber + 1n);
+  });
+  it('não descarta DPS com indício de envio; tentativa sem envio não impede', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const { processor } = fiscalServices(db, world);
+    const seed = async (dpsStatus: 'READY' | 'SENDING' | 'UNKNOWN', number: number) => (await seedEmission(db, world, sale, { dpsStatus, number })).dps;
+    const attempt = (dpsId: string, outcome: string) => db.insert(s.nfseTransmissionAttempts).values({ companyId: world.company, dpsId, operation: 'SEND', outcome });
+    const sending = await seed('SENDING', 1);
+    const unknown = await seed('UNKNOWN', 2);
+    const sent = await seed('READY', 3);
+    await db.update(s.nfseDps).set({ sentAt: new Date() }).where(eq(s.nfseDps.id, sent.id));
+    const uncertain = await seed('READY', 4);
+    await attempt(uncertain.id, 'UNCERTAIN');
+    const started = await seed('READY', 5);
+    await attempt(started.id, 'STARTED');
+    for (const dps of [sending, unknown, sent, uncertain, started]) expect(await processor.discardUnsentDps(world.company, dps.id, 'x')).toBe(false);
+    const notSent = await seed('READY', 6);
+    await attempt(notSent.id, 'NOT_SENT');
+    expect(await processor.discardUnsentDps(world.company, notSent.id, 'x')).toBe(true);
+  });
+});
+
+const sendAttempts = (dpsId: string) => db.select().from(s.nfseTransmissionAttempts).where(and(eq(s.nfseTransmissionAttempts.dpsId, dpsId), eq(s.nfseTransmissionAttempts.operation, 'SEND')));
+const dpsRow = async (database: TestDb, id: string) => (await database.select().from(s.nfseDps).where(eq(s.nfseDps.id, id)))[0];
+describe('transporte no worker de emissão (RF-11, teste 11)', () => {
+  it('certificado recusado sem envio: descartada com o texto fixo', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const services = fiscalServices(db, world, async () => { throw new NationalTransportError(NFSE_MESSAGES.SEFIN_CERTIFICATE, 'CERTIFICATE', true); });
+    const { dps, outcome } = await emitAndAuthorize(services, world, sale.id);
+    expect(outcome).toBe('DONE');
+    expect(await dpsRow(db, dps.id)).toMatchObject({ status: 'REJECTED', lastError: NFSE_MESSAGES.SEFIN_CERTIFICATE, sentAt: null });
+    expect((await sendAttempts(dps.id)).map(a => a.outcome)).toEqual(['NOT_SENT']);
+  });
+  it('HTTP 403 é recusa de certificado (descarta); HTTP 404 é falha de conexão (RETRY)', async () => {
+    for (const [status, expected] of [[403, 'REJECTED'], [404, 'READY']] as const) {
+      const world = await createWorld(db);
+      const sale = await createConfirmedSale(db, world);
+      const services = fiscalServices(db, world, async () => ({ status, body: { title: 'gateway' } }));
+      const { dps, outcome } = await emitAndAuthorize(services, world, sale.id);
+      expect(outcome).toBe(status === 404 ? 'RETRY' : 'DONE');
+      const current = await dpsRow(db, dps.id);
+      expect(current).toMatchObject({ status: expected, sentAt: null });
+      expect(current.lastError!.split('\n')[0]).toBe(status === 404 ? NFSE_MESSAGES.SEFIN_CONNECTION : NFSE_MESSAGES.SEFIN_CERTIFICATE);
+      expect(current.lastError).toContain('gateway');
+    }
+  });
+  it('falha incerta depois do envio vai para UNKNOWN e não é descartada', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const services = fiscalServices(db, world, async () => { throw new NationalTransportError('Falha na conexão com o ambiente nacional.', 'UNCERTAIN', false); });
+    const { dps, outcome } = await emitAndAuthorize(services, world, sale.id);
+    expect(outcome).toBe('UNKNOWN');
+    expect((await dpsRow(db, dps.id)).status).toBe('UNKNOWN');
+    expect((await sendAttempts(dps.id)).map(a => a.outcome)).toEqual(['UNCERTAIN']);
+    expect(await services.processor.discardUnsentDps(world.company, dps.id, 'x')).toBe(false);
+  });
+  it('falha de preparação descarta: nota real desligada depois do clique', async () => {
+    enableProduction();
+    const world = await createWorld(db, 'PRODUCTION');
+    const sale = await createConfirmedSale(db, world);
+    const services = fiscalServices(db, world, sefinStub([]));
+    const emission = await previewAndEmit(services, world, sale.id);
+    process.env.NFSE_PRODUCTION_ENABLED = 'false';
+    const [dps] = await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id));
+    expect(await services.processor.process(world.company, dps.id)).toBe('DONE');
+    expect(await dpsRow(db, dps.id)).toMatchObject({ status: 'REJECTED', lastError: NFSE_MESSAGES.PRODUCTION_UNAVAILABLE });
+    expect(await companyHasPendingFiscalWork(db, world.company)).toBe(false);
+  });
+});
+
+describe('worker: RETRY e esgotamento (teste 11)', () => {
+  let isolated: Awaited<ReturnType<typeof createIsolatedDatabase>>;
+  beforeAll(async () => { isolated = await createIsolatedDatabase('nfse_worker'); });
+  afterAll(async () => { await isolated?.drop(); });
+  it('conexão sem envio é reagendada e, esgotadas as tentativas, a DPS é descartada', async () => {
+    const wdb = isolated.db;
+    const world = await createWorld(wdb);
+    const sale = await createConfirmedSale(wdb, world);
+    const services = fiscalServices(wdb, world, async () => { throw new NationalTransportError(NFSE_MESSAGES.SEFIN_CONNECTION, 'CONNECTION', true); });
+    await previewAndEmit(services, world, sale.id);
+    const worker = new NfseWorkerService(services.database, services.processor, services.events);
+    await worker.dispatchOne();
+    const [job] = await wdb.select().from(s.integrationOutbox).where(eq(s.integrationOutbox.topic, 'nfse.process'));
+    expect(job).toMatchObject({ state: 'PENDING', attempts: 1 });
+    expect(job.availableAt.getTime()).toBeGreaterThan(Date.now());
+    expect(await dpsRow(wdb, job.aggregateId!)).toMatchObject({ status: 'READY', sentAt: null });
+    await wdb.update(s.integrationOutbox).set({ attempts: 7, availableAt: new Date(0) }).where(eq(s.integrationOutbox.id, job.id));
+    await worker.dispatchOne();
+    expect(await dpsRow(wdb, job.aggregateId!)).toMatchObject({ status: 'REJECTED', lastError: NFSE_MESSAGES.SEFIN_CONNECTION });
+    expect((await wdb.select().from(s.integrationOutbox).where(eq(s.integrationOutbox.id, job.id)))[0].state).toBe('COMPLETED');
+  });
+});
+
+describe('numeração preenchida e titularidade (teste 5)', () => {
+  const run = async (opts: { send: 'E0014' | 'TIMEOUT'; foreign: boolean }) => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const calls: SefinRequest[] = [];
+    const services = fiscalServices(db, world, lookupStub(calls, opts));
+    const emission = await previewAndEmit(services, world, sale.id);
+    const [dps] = await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id));
+    let outcome = await services.processor.process(world.company, dps.id);
+    if (outcome === 'UNKNOWN') outcome = await services.processor.process(world.company, dps.id); // timeout: a próxima rodada consulta
+    const documents = await db.select().from(s.nfseDocuments).where(eq(s.nfseDocuments.dpsId, dps.id));
+    return { outcome, current: await dpsRow(db, dps.id), documents };
+  };
+  it('E0014 com nota alheia: REJECTED com o texto fixo, sem documento', async () => {
+    const { current, documents } = await run({ send: 'E0014', foreign: true });
+    expect(current.status).toBe('REJECTED');
+    expect(current.lastError!.split('\n')[0]).toBe(NFSE_MESSAGES.DPS_NUMBER_TAKEN);
+    expect(documents).toHaveLength(0);
+  });
+  it('timeout e consulta com nota alheia: REJECTED com o texto fixo, sem documento', async () => {
+    const { current, documents } = await run({ send: 'TIMEOUT', foreign: true });
+    expect(current.status).toBe('REJECTED');
+    expect(current.lastError!.split('\n')[0]).toBe(NFSE_MESSAGES.DPS_NUMBER_TAKEN);
+    expect(documents).toHaveLength(0);
+  });
+  it('E0014 com a nossa assinatura: AUTHORIZED', async () => {
+    const { outcome, current, documents } = await run({ send: 'E0014', foreign: false });
+    expect(outcome).toBe('DONE');
+    expect(current.status).toBe('AUTHORIZED');
+    expect(documents).toHaveLength(1);
+  });
+});
+
+describe('prazos municipais e transporte de eventos (RF-10, RF-11)', () => {
+  const rejecting = (code: string): NationalCall => async () => ({ status: 400, body: { erros: [{ codigo: code, descricao: 'Prazo encerrado' }] } });
+  it('E0050 na substituta: REJECTED com o texto fixo e a substituição continua aberta', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const { document } = await emitAndAuthorize(fiscalServices(db, world, sefinStub([])), world, sale.id);
+    const services = fiscalServices(db, world, rejecting('E0050'));
+    await services.actions.openSubstitution(world.company, world.owner, document.id, { reasonCode: '01', reasonText: 'Correção de dados do tomador' });
+    const emission = await previewAndEmit(services, world, sale.id);
+    const [dps] = await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id));
+    expect(await services.processor.process(world.company, dps.id)).toBe('DONE');
+    const current = await dpsRow(db, dps.id);
+    expect(current.status).toBe('REJECTED');
+    expect(current.lastError!.split('\n')[0]).toBe(NFSE_MESSAGES.SUBSTITUTION_DEADLINE);
+    expect(current.lastError).toContain('E0050');
+    const [original] = await db.select().from(s.nfseDocuments).where(eq(s.nfseDocuments.id, document.id));
+    expect(original).toMatchObject({ status: 'AUTHORIZED', substitutionReasonCode: '01' });
+  });
+  it('E0822 no cancelamento: REJECTED com o texto fixo', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const { document } = await emitAndAuthorize(fiscalServices(db, world, sefinStub([])), world, sale.id);
+    const services = fiscalServices(db, world, rejecting('E0822'));
+    const event = await services.actions.requestCancellation(world.company, world.owner, document.id, randomUUID(), { reasonCode: '1', reasonText: 'Erro de digitação no valor' });
+    expect(await services.events.process(world.company, event.id)).toBe('DONE');
+    const [current] = await db.select().from(s.nfseDocumentEvents).where(eq(s.nfseDocumentEvents.id, event.id));
+    expect(current.status).toBe('REJECTED');
+    expect(current.lastError!.split('\n')[0]).toBe(NFSE_MESSAGES.CANCEL_DEADLINE);
+  });
+  it('evento sem envio por falha de conexão volta a READY e é retentado', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const { document } = await emitAndAuthorize(fiscalServices(db, world, sefinStub([])), world, sale.id);
+    const services = fiscalServices(db, world, async () => { throw new NationalTransportError(NFSE_MESSAGES.SEFIN_CONNECTION, 'CONNECTION', true); });
+    const event = await services.actions.requestCancellation(world.company, world.owner, document.id, randomUUID(), { reasonCode: '1', reasonText: 'Erro de digitação no valor' });
+    expect(await services.events.process(world.company, event.id)).toBe('RETRY');
+    const [current] = await db.select().from(s.nfseDocumentEvents).where(eq(s.nfseDocumentEvents.id, event.id));
+    expect(current).toMatchObject({ status: 'READY', sentAt: null, lastError: NFSE_MESSAGES.SEFIN_CONNECTION });
+  });
+});
+
+describe('descarte: concorrência e prévia (teste 11)', () => {
+  it('DPS descartada durante o processamento não é enviada', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const calls: SefinRequest[] = [];
+    let dpsId = '';
+    const services = fiscalServices(db, world, sefinStub(calls), {
+      // A prévia também passa por withSigningCredential (confiança do certificado); só o processamento da DPS descarta.
+      beforeSigning: async () => { if (!dpsId) return; expect(await services.processor.discardUnsentDps(world.company, dpsId, 'Descartada pela varredura.')).toBe(true); },
+    });
+    const emission = await previewAndEmit(services, world, sale.id);
+    dpsId = (await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id)))[0].id;
+    expect(await services.processor.process(world.company, dpsId)).toBe('DONE');
+    expect(calls).toHaveLength(0);
+    expect(await dpsRow(db, dpsId)).toMatchObject({ status: 'REJECTED', lastError: 'Descartada pela varredura.', sentAt: null });
+  });
+  it('descarte que faz commit enquanto o claim espera o lock da DPS: não reabre nem envia', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const calls: SefinRequest[] = [];
+    const services = fiscalServices(db, world, sefinStub(calls));
+    const emission = await previewAndEmit(services, world, sale.id);
+    const [dps] = await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id));
+    const waiting = async () => (await db.execute<{ n: number }>(sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`))[0].n;
+    let processing!: ReturnType<typeof services.processor.process>;
+    // Mesmas instruções de discardUnsentDps, mantendo a transação aberta até o claim ficar bloqueado na linha da DPS.
+    await db.transaction(async tx => {
+      await tx.select().from(s.nfseDps).where(eq(s.nfseDps.id, dps.id)).for('update');
+      await tx.update(s.nfseDps).set({ status: 'REJECTED', lastError: 'Descartada pela varredura.', leaseToken: null, leaseExpiresAt: null, nextActionAt: null }).where(eq(s.nfseDps.id, dps.id));
+      await tx.insert(s.nfseEvents).values({ companyId: world.company, emissionId: emission.id, dpsId: dps.id, action: 'DISCARDED', message: 'Descartada pela varredura.' });
+      processing = services.processor.process(world.company, dps.id);
+      for (let i = 0; i < 100 && await waiting() === 0; i++) await new Promise(resolve => setTimeout(resolve, 50)); // espera o claim bloquear, sem prazo fixo
+      expect(await waiting()).toBeGreaterThan(0);
+    });
+    expect(await processing).toBe('DONE');
+    expect(calls.filter(call => call.method === 'POST')).toHaveLength(0);
+    expect(await dpsRow(db, dps.id)).toMatchObject({ status: 'REJECTED', lastError: 'Descartada pela varredura.', sentAt: null });
+    expect(await db.select().from(s.nfseDocuments).where(eq(s.nfseDocuments.dpsId, dps.id))).toHaveLength(0);
+  });
+  it('erro de dados na prévia: nenhuma DPS criada e todas as pendências na mesma mensagem', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    await db.update(s.customers).set({ taxId: '12345678900', street: 'Rua A' }).where(eq(s.customers.id, world.customer.id));
+    const error = await previewAndEmit(fiscalServices(db, world), world, sale.id).catch(e => e);
+    expect(error).toBeInstanceOf(UnprocessableEntityException);
+    const response = (error as UnprocessableEntityException).getResponse() as { code: string; message: string; issues: Array<{ code: string; message: string }> };
+    expect(response.code).toBe('NFSE_NOT_READY');
+    const errors = response.issues.filter(i => ['CUSTOMER_TAX_ID', 'CUSTOMER_ADDRESS'].includes(i.code));
+    expect(errors).toHaveLength(2);
+    for (const issue of errors) expect(response.message.split(String.fromCharCode(10))).toContain(issue.message);
+    expect(await db.select().from(s.nfseDps).where(eq(s.nfseDps.companyId, world.company))).toHaveLength(0);
+  });
+});
+
+describe('venda sem série fiscal (D11, RF-15)', () => {
+  it('aceita fiscalSeriesId e grava null, mesmo para id inexistente', async () => {
+    const world = await createWorld(db, 'PRODUCTION');
+    const sales = salesService(db);
+    const base = { customerId: world.customer.id, soldOn: COMPETENCE, items: [{ serviceId: world.service.id, quantity: '1.0000', unitPrice: '100.00', discountAmount: '0.00' }], installments: [{ paymentMethod: 'PIX' as const, amount: '100.00', dueOn: '2027-12-05' }] };
+    for (const fiscalSeriesId of [world.series.id, randomUUID()]) {
+      const draft = await sales.create(world.actor, randomUUID(), { ...base, fiscalSeriesId }, 'test:nfse-series');
+      const [row] = await db.select({ fiscalSeriesId: s.sales.fiscalSeriesId }).from(s.sales).where(eq(s.sales.id, draft.id));
+      expect(row.fiscalSeriesId).toBeNull();
+    }
+  });
+  it('série referenciada só por venda legada continua editável', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    await db.update(s.sales).set({ fiscalSeriesId: world.series.id }).where(eq(s.sales.id, sale.id));
+    const series = await new FiscalService({ db } as unknown as DatabaseService).getSeries(world.company, world.series.id);
+    expect(series.locked).toBe(false);
+  });
+});
+
+describe('migração 0069 (Spec §10)', () => {
+  it('limpa sales.fiscal_series_id e cria os índices parciais da trava', async () => {
+    const t = await createTestDatabase('nfse_migration');
+    try {
+      await t.migrate(t.pending() - 2); // para na 0068
+      const world = await createWorld(t.db);
+      const sale = await createConfirmedSale(t.db, world);
+      await t.db.update(s.sales).set({ fiscalSeriesId: world.series.id }).where(eq(s.sales.id, sale.id));
+      await t.migrate();
+      const [row] = await t.db.select({ fiscalSeriesId: s.sales.fiscalSeriesId }).from(s.sales).where(eq(s.sales.id, sale.id));
+      expect(row.fiscalSeriesId).toBeNull();
+      const indexes = await t.db.execute<{ indexname: string; indexdef: string }>(sql`SELECT indexname, indexdef FROM pg_indexes WHERE indexname IN ('nfse_dps_company_pending_idx', 'nfse_document_events_company_pending_idx') ORDER BY indexname`);
+      expect(indexes.map(i => i.indexname)).toEqual(['nfse_document_events_company_pending_idx', 'nfse_dps_company_pending_idx']);
+      expect(indexes.every(i => /WHERE/.test(i.indexdef))).toBe(true);
+    } finally { await t.drop(); }
+  }, 60_000);
+});
+
+describe('migração 0070 (D15)', () => {
+  it('encerra os avisos de tudo que já tem desfecho final', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const { emission: rejected } = await seedEmission(db, world, sale, { dpsStatus: 'REJECTED', number: 1 });
+    const { emission: pending } = await seedEmission(db, world, sale, { dpsStatus: 'RESERVED', number: 2 });
+    const other = await createConfirmedSale(db, world);
+    const { emission: authorized, document } = await seedEmission(db, world, other, { dpsStatus: 'AUTHORIZED', number: 3 });
+    const refused = await seedCancellationEvent(db, world, document!.id, 'REJECTED');
+    const file = new URL('../database/drizzle/0070_nfse_rejection_notices.sql', import.meta.url);
+    for (const statement of readFileSync(file, 'utf8').split('--> statement-breakpoint').filter(part => part.includes('notice_closed_at" = now()')))
+      await db.execute(sql.raw(statement));
+    const closed = async (table: typeof s.nfseEmissionRequests | typeof s.nfseDocumentEvents, id: string) =>
+      (await db.select({ at: table.noticeClosedAt }).from(table).where(eq(table.id, id)))[0].at;
+    expect(await closed(s.nfseEmissionRequests, rejected.id)).not.toBeNull();
+    expect(await closed(s.nfseEmissionRequests, pending.id)).toBeNull();
+    expect(await closed(s.nfseEmissionRequests, authorized.id)).not.toBeNull(); // desfecho final: encerrado
+    expect(await closed(s.nfseDocumentEvents, refused.id)).not.toBeNull();
+  });
+});
+
+describe('índices parciais da trava (Task 22)', () => {
+  it('a consulta real usa os índices parciais mesmo com plano genérico (parâmetros não escondem o predicado)', async () => {
+    const world = await createWorld(db);
+    await db.transaction(async tx => {
+      await tx.execute(sql`set local enable_seqscan = off`); // tabela pequena de teste: sem isso o planejador prefere varrer
+      await tx.execute(sql`set local plan_cache_mode = force_generic_plan`);
+      for (const [name, query, index] of [['dps', pendingDpsQuery(tx, world.company), 'nfse_dps_company_pending_idx'], ['events', pendingEventQuery(tx, world.company), 'nfse_document_events_company_pending_idx']] as const) {
+        const { sql: text, params } = query.toSQL();
+        await tx.execute(sql.raw(`prepare plan_${name} as ${text}`));
+        // Os parâmetros do EXPLAIN EXECUTE entram como literais; o plano genérico é o do PREPARE.
+        const literals = params.map(value => `'${String(value).replace(/'/g, "''")}'`).join(', ');
+        const plan = (await tx.execute(sql.raw(`explain execute plan_${name}${params.length ? `(${literals})` : ''}`))).map(row => String(row['QUERY PLAN'])).join(' | ');
+        expect(plan, name).toContain(index);
+      }
+    });
+  });
+});
+
+describe('tabela da NT 008 (2.4.5)', () => {
+  it('todas as caixas cabem no corpo A4 e as chaves são únicas', () => {
+    const boxes = [...Object.values(DANFSE_HEADER), ...DANFSE_BLOCKS.flatMap(b => [b.box, ...b.fields.map(f => f.box)])];
+    for (const [h, w, x, y] of boxes) {
+      expect(x).toBeGreaterThanOrEqual(0.30);
+      // A tabela da NT soma 15,62 + 5,09 = 20,71 na coluna da direita: 0,01 cm além do corpo (arredondamento da própria NT).
+      expect(x + w).toBeLessThanOrEqual(20.70 + 0.011);
+      expect(y + h).toBeLessThanOrEqual(29.40 + 1e-9);
+    }
+    const keys = DANFSE_BLOCKS.flatMap(b => b.fields.map(f => f.key));
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(DANFSE.qrUrl).toBe('https://www.nfse.gov.br/ConsultaPublica/?tpc=1&chave=');
+  });
+});
+
+describe('DANFSe NT 008 (teste 10)', () => {
+  it('uma página por nota, QR com a chave, tarja só em tpAmb 2, marcas de status e sem número do pedido', async () => {
+    enableProduction();
+    const documents: Array<{ officialXml: string; status: 'AUTHORIZED' }> = [];
+    for (const environment of ['HOMOLOGATION', 'PRODUCTION'] as const) {
+      const world = await createWorld(db, environment);
+      const sale = await createConfirmedSale(db, world);
+      const { document } = await emitAndAuthorize(fiscalServices(db, world, sefinStub([])), world, sale.id);
+      const content = danfseContent({ officialXml: document.officialXml, status: 'AUTHORIZED' });
+      expect(content.qrUrl).toBe(`https://www.nfse.gov.br/ConsultaPublica/?tpc=1&chave=${document.accessKey}`);
+      expect(content.banner).toBe(environment === 'HOMOLOGATION' ? 'NFS-e SEM VALIDADE JURÍDICA' : null);
+      expect(content.watermark).toBeNull();
+      expect(content.complementary).toContain('Totais Aproximados dos Tributos cfe. Lei nº 12.741/2012:');
+      expect(JSON.stringify(content)).not.toMatch(/Pedido|orderCode/i);
+      documents.push({ officialXml: document.officialXml, status: 'AUTHORIZED' });
+    }
+    expect(danfseContent({ ...documents[0], status: 'CANCELLED' }).watermark).toBe('CANCELADA');
+    expect(danfseContent({ ...documents[0], status: 'SUBSTITUTED' }).watermark).toBe('SUBSTITUÍDA');
+    const pdf = await PdfLib.load(await nfseDocumentPdf(documents));
+    expect(pdf.getPageCount()).toBe(2);
+  });
+});
+
+describe('DANFSe NT 008: conteúdo e layout', () => {
+  async function authorizedXml() {
+    const world = await createWorld(db, 'HOMOLOGATION');
+    const sale = await createConfirmedSale(db, world);
+    return (await emitAndAuthorize(fiscalServices(db, world, sefinStub([])), world, sale.id)).document.officialXml;
+  }
+  const withTotTrib = (xml: string, inner: string) => xml.replace(/<totTrib>[\s\S]*?<\/totTrib>/, `<totTrib>${inner}</totTrib>`);
+
+  it('a linha de Totais Aproximados sempre existe: percentual do Simples para ME/EPP e traços para MEI ou sem informação', async () => {
+    const xml = await authorizedXml();
+    const line = (inner: string) => danfseContent({ officialXml: withTotTrib(xml, inner), status: 'AUTHORIZED' }).complementary;
+    expect(line('<pTotTribSN>6.00</pTotTribSN>')).toBe('Totais Aproximados dos Tributos cfe. Lei nº 12.741/2012: Simples Nacional: 6,00%');
+    expect(line('<indTotTrib>0</indTotTrib>')).toBe('Totais Aproximados dos Tributos cfe. Lei nº 12.741/2012: Federais: - ; Estaduais: - ; Municipais: -');
+    expect(line('')).toContain('Federais: - ; Estaduais: - ; Municipais: -');
+  });
+
+  it('a tarja de homologação vale só para tpAmb 2: valor ausente ou desconhecido não gera tarja', async () => {
+    const xml = await authorizedXml();
+    const banner = (tpAmb: string) => danfseContent({ officialXml: xml.replace(/<tpAmb>\d<\/tpAmb>/g, `<tpAmb>${tpAmb}</tpAmb>`), status: 'AUTHORIZED' }).banner;
+    expect(banner('2')).toBe('NFS-e SEM VALIDADE JURÍDICA');
+    expect(banner('1')).toBeNull();
+    expect(banner('9')).toBeNull();
+  });
+
+  it('descrição de 1.300 caracteres e tomador ausente continuam em uma única página, sem cortar a descrição', async () => {
+    const xml = await authorizedXml();
+    const description = Array.from({ length: 60 }, (_, i) => `Item ${i + 1} do serviço prestado`).join('. ').slice(0, 1300);
+    const long = xml.replace(/<xDescServ>[^<]*<\/xDescServ>/, `<xDescServ>${description}</xDescServ>`).replace(/<toma>[\s\S]*?<\/toma>/, '');
+    const content = danfseContent({ officialXml: long, status: 'AUTHORIZED' });
+    expect(content.values['service.description']).toBe(description);
+    expect(content.suppressed.customer).toBe('TOMADOR/ADQUIRENTE DA OPERAÇÃO NÃO IDENTIFICADO NA NFS-e');
+    const pdf = await PdfLib.load(await nfseDocumentPdf([{ officialXml: long, status: 'CANCELLED' }]));
+    expect(pdf.getPageCount()).toBe(1);
+  });
+
+  it('layout vertical: a caixa da Descrição do Serviço mede ao menos o texto (1.300 caracteres) e Informações Complementares termina em 29,40 cm', async () => {
+    const xml = await authorizedXml();
+    const description = Array.from({ length: 60 }, (_, i) => `Item ${i + 1} do serviço prestado`).join('. ').slice(0, 1300);
+    const content = danfseContent({ officialXml: xml.replace(/<xDescServ>[^<]*<\/xDescServ>/, `<xDescServ>${description}</xDescServ>`), status: 'AUTHORIZED' });
+    const measure = danfseMeasure();
+    const short = danfseFlow(danfseContent({ officialXml: xml, status: 'AUTHORIZED' }), measure);
+    expect(short.descriptionHeight).toBeGreaterThanOrEqual(0.63); // texto curto: não passa de uma linha além do mínimo da tabela (0,63)
+    expect(short.descriptionHeight).toBeLessThan(0.7);
+    // Pior caso: descrição de 1.300 e complementares de 2.000 caracteres, sem bloco suprimido.
+    for (const complementary of [content.complementary, 'x'.repeat(10).repeat(200)]) {
+      const flow = danfseFlow({ ...content, complementary }, measure);
+      expect(flow.descriptionNeeded).toBeGreaterThan(1);
+      expect(flow.descriptionExtra).toBeGreaterThan(0);
+      expect(flow.descriptionHeight).toBeGreaterThanOrEqual(flow.descriptionNeeded - 1e-9);
+      expect(flow.complementaryHeight).toBeGreaterThanOrEqual(flow.complementaryNeeded - 1e-9);
+      expect(flow.complementaryTop + flow.complementaryHeight).toBeCloseTo(29.40, 9);
+    }
+  });
+
+  it('descrições de status só com fonte (XSD e Anexo I): código sem descrição conhecida é exibido como veio', async () => {
+    const xml = await authorizedXml();
+    const status = (code: string) => danfseContent({ officialXml: xml.replace(/<cStat>\d+<\/cStat>/, `<cStat>${code}</cStat>`), status: 'AUTHORIZED' }).values.status;
+    expect(status('100')).toBe('NFS-e Gerada');
+    expect(status('107')).toBe('NFS-e MEI');
+    expect(status('101')).toBe('101');
+  });
+});
+
+describe('alerta ao operador (RF-14, Spec §9)', () => {
+  const mine = (alerts: OperatorAlert[], companyId: string) => alerts.filter(alert => alert.companyId === companyId);
+  it('registra cada ocorrência uma vez, só com IDs, e volta a registrar quando reaparece', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const old = new Date(Date.now() - 31 * 60_000);
+    const { dps: stale } = await seedEmission(db, world, sale, { dpsStatus: 'READY', number: 1 });
+    await db.update(s.nfseDps).set({ updatedAt: old }).where(eq(s.nfseDps.id, stale.id));
+    const { dps: exhausted } = await seedEmission(db, world, sale, { dpsStatus: 'UNKNOWN', number: 2 });
+    const { document } = await seedEmission(db, world, sale, { dpsStatus: 'AUTHORIZED', number: 3 });
+    const event = await seedCancellationEvent(db, world, document!.id, 'PENDING');
+    await db.update(s.nfseDocumentEvents).set({ updatedAt: old }).where(eq(s.nfseDocumentEvents.id, event.id));
+    const services = fiscalServices(db, world);
+    const worker = new NfseWorkerService(services.database, services.processor, services.events);
+    const spy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      const base = { event: 'nfse_operator_alert', companyId: world.company } as const;
+      const first = mine(await worker.scanAlerts(), world.company);
+      expect(first).toEqual(expect.arrayContaining([
+        { ...base, condition: 'DPS_STALE', resourceType: 'nfse_dps', resourceId: stale.id },
+        { ...base, condition: 'DPS_UNKNOWN_EXHAUSTED', resourceType: 'nfse_dps', resourceId: exhausted.id },
+        { ...base, condition: 'EVENT_STALE', resourceType: 'nfse_document_event', resourceId: event.id },
+      ]));
+      expect(spy).toHaveBeenCalledWith({ ...base, condition: 'DPS_STALE', resourceType: 'nfse_dps', resourceId: stale.id });
+      expect(mine(await worker.scanAlerts(), world.company)).toEqual([]);
+      await db.update(s.nfseDps).set({ status: 'REJECTED' }).where(eq(s.nfseDps.id, exhausted.id));
+      await worker.scanAlerts();
+      await db.update(s.nfseDps).set({ status: 'UNKNOWN', nextActionAt: null }).where(eq(s.nfseDps.id, exhausted.id));
+      expect(mine(await worker.scanAlerts(), world.company)).toContainEqual(expect.objectContaining({ condition: 'DPS_UNKNOWN_EXHAUSTED', resourceId: exhausted.id }));
+    } finally { spy.mockRestore(); }
+  });
+  it('outbox nfse.process em FAILED: alerta e descarta a DPS nunca enviada (D14)', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const services = fiscalServices(db, world);
+    const emission = await previewAndEmit(services, world, sale.id);
+    const [dps] = await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id));
+    await db.update(s.integrationOutbox).set({ state: 'FAILED' }).where(and(eq(s.integrationOutbox.topic, 'nfse.process'), eq(s.integrationOutbox.aggregateId, dps.id)));
+    const worker = new NfseWorkerService(services.database, services.processor, services.events);
+    const spy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      expect(mine(await worker.scanAlerts(), world.company)).toContainEqual(expect.objectContaining({ condition: 'OUTBOX_FAILED', resourceType: 'integration_outbox' }));
+    } finally { spy.mockRestore(); }
+    expect((await dpsRow(db, dps.id)).status).toBe('REJECTED');
+    const [job] = await db.select().from(s.integrationOutbox).where(eq(s.integrationOutbox.aggregateId, dps.id));
+    expect(job.state).toBe('COMPLETED');
+  });
+  it('outbox FAILED de outro tópico ou com payload malformado alerta sem derrubar a varredura nem descartar nada', async () => {
+    const world = await createWorld(db);
+    const services = fiscalServices(db, world);
+    const worker = new NfseWorkerService(services.database, services.processor, services.events);
+    const [event] = await db.insert(s.integrationOutbox).values({ topic: 'nfse.event', state: 'FAILED', payload: { companyId: world.company, eventId: randomUUID() } }).returning();
+    const [malformed] = await db.insert(s.integrationOutbox).values({ topic: 'nfse.process', state: 'FAILED', payload: { companyId: 'x', dpsId: 'y' } }).returning();
+    const spy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      const alerts = await worker.scanAlerts();
+      expect(alerts).toContainEqual({ event: 'nfse_operator_alert', condition: 'OUTBOX_FAILED', resourceType: 'integration_outbox', resourceId: event.id, companyId: world.company });
+      expect(alerts).toContainEqual(expect.objectContaining({ condition: 'OUTBOX_FAILED', resourceId: malformed.id }));
+    } finally { spy.mockRestore(); }
+    expect((await db.select().from(s.integrationOutbox).where(eq(s.integrationOutbox.id, event.id)))[0].state).toBe('FAILED');
+  });
+  it('outbox nfse.process em FAILED com indício de envio não descarta a DPS: ela segue pendente e no alerta', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const { dps } = await seedEmission(db, world, sale, { dpsStatus: 'READY', number: 1 });
+    await db.update(s.nfseDps).set({ sentAt: new Date() }).where(eq(s.nfseDps.id, dps.id));
+    await db.insert(s.integrationOutbox).values({ topic: 'nfse.process', aggregateId: dps.id, state: 'FAILED', payload: { companyId: world.company, dpsId: dps.id } });
+    const services = fiscalServices(db, world);
+    const worker = new NfseWorkerService(services.database, services.processor, services.events);
+    const spy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try { await worker.scanAlerts(); } finally { spy.mockRestore(); }
+    expect((await dpsRow(db, dps.id)).status).toBe('READY');
+  });
+  it('linhas FAILED antigas não escondem o gatilho de descarte, e as já resolvidas são encerradas', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const services = fiscalServices(db, world);
+    // Mais linhas FAILED do que o teto da varredura, todas MAIS NOVAS que o gatilho e sem recurso resolvido:
+    // na ordem DESC do alerta elas ocupam o teto inteiro, e só a consulta própria de candidatos alcança o gatilho.
+    const noise = await db.insert(s.integrationOutbox).values(Array.from({ length: 201 }, (_, i) => {
+      const documentId = randomUUID();
+      return { topic: 'nfse.archive', aggregateId: documentId, payload: { companyId: world.company, documentId }, state: 'FAILED', attempts: 8, createdAt: new Date(Date.now() - i * 1000) };
+    })).returning({ id: s.integrationOutbox.id });
+    try {
+      // Gatilho do descarte: DPS RESERVED nunca enviada com nfse.process em FAILED.
+      const emission = await previewAndEmit(services, world, sale.id);
+      const [dps] = await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id));
+      // Gatilho antigo (1 dia), atrás das 201 FAILED mais novas: fora do teto do alerta.
+      await db.update(s.integrationOutbox).set({ state: 'FAILED', createdAt: new Date(Date.now() - 86_400_000) }).where(and(eq(s.integrationOutbox.topic, 'nfse.process'), eq(s.integrationOutbox.aggregateId, dps.id)));
+      // Linha FAILED já resolvida: DPS autorizada por outra tarefa (reconciliação).
+      const { dps: resolved } = await seedEmission(db, world, await createConfirmedSale(db, world), { dpsStatus: 'AUTHORIZED', number: 50 });
+      const [stale] = await db.insert(s.integrationOutbox).values({ topic: 'nfse.process', aggregateId: resolved.id, payload: { companyId: world.company, dpsId: resolved.id }, state: 'FAILED', attempts: 8, lastError: 'falhou antes' }).returning();
+      const worker = new NfseWorkerService(services.database, services.processor, services.events);
+      const spy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      try {
+        const alerts = (await worker.scanAlerts()).filter(alert => alert.companyId === world.company);
+        expect(alerts.map(alert => alert.resourceId)).not.toContain(stale.id);
+      } finally { spy.mockRestore(); }
+      expect((await dpsRow(db, dps.id)).status).toBe('REJECTED');
+      const [closed] = await db.select().from(s.integrationOutbox).where(eq(s.integrationOutbox.id, stale.id));
+      expect(closed).toMatchObject({ state: 'COMPLETED', lastError: 'falhou antes' });
+      expect(closed.completedAt).not.toBeNull();
+      const [archive] = await db.select().from(s.integrationOutbox).where(eq(s.integrationOutbox.id, noise[0].id));
+      expect(archive.state).toBe('FAILED'); // recurso não resolvido: continua pendente e alertável
+    } finally {
+      await db.delete(s.integrationOutbox).where(inArray(s.integrationOutbox.id, noise.map(row => row.id)));
+    }
+  });
+});
+
+describe('aviso fiscal da venda (RF-19)', () => {
+  it('a recusa mais recente aparece até outra recusa, aprovação ou cancelamento registrado; andamento não apaga', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const { issuance } = fiscalServices(db, world);
+    const notice = async () => (await issuance.state(world.company, sale.id)).fiscalNotice;
+    const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000);
+    const dated = (id: string, minutesAgo: number) => db.update(s.nfseEmissionRequests).set({ createdAt: at(minutesAgo) }).where(eq(s.nfseEmissionRequests.id, id));
+    expect(await notice()).toBeNull();
+    const first = await seedEmission(db, world, sale, { dpsStatus: 'REJECTED', number: 1 });
+    await db.update(s.nfseDps).set({ lastError: 'Motivo A\nE0001 detalhe' }).where(eq(s.nfseDps.id, first.dps.id));
+    await dated(first.emission.id, 50);
+    expect(await notice()).toEqual({ kind: 'EMISSION', message: 'Motivo A\nE0001 detalhe' });
+    const second = await seedEmission(db, world, sale, { dpsStatus: 'RESERVED', number: 2 });
+    await dated(second.emission.id, 40);
+    expect(await notice()).toEqual({ kind: 'EMISSION', message: 'Motivo A\nE0001 detalhe' }); // em andamento: mantém
+    await db.update(s.nfseDps).set({ status: 'REJECTED', lastError: 'Motivo B' }).where(eq(s.nfseDps.id, second.dps.id));
+    expect(await notice()).toEqual({ kind: 'EMISSION', message: 'Motivo B' }); // nova recusa substitui
+    const third = await seedEmission(db, world, sale, { dpsStatus: 'AUTHORIZED', number: 3 });
+    await dated(third.emission.id, 30);
+    expect(await notice()).toBeNull(); // aprovada
+    const refused = await seedCancellationEvent(db, world, third.document!.id, 'REJECTED');
+    await db.update(s.nfseDocumentEvents).set({ createdAt: at(20), lastError: NFSE_MESSAGES.CANCEL_DEADLINE }).where(eq(s.nfseDocumentEvents.id, refused.id));
+    expect(await notice()).toEqual({ kind: 'CANCELLATION', message: NFSE_MESSAGES.CANCEL_DEADLINE });
+    const registered = await seedCancellationEvent(db, world, third.document!.id, 'REGISTERED');
+    await db.update(s.nfseDocumentEvents).set({ createdAt: at(10) }).where(eq(s.nfseDocumentEvents.id, registered.id));
+    expect(await notice()).toBeNull(); // cancelamento registrado
+  });
+});
+
+describe('avisos de recusa para quem pediu (RF-18)', () => {
+  const rejectedEmission = async (world: World, sale: Sale, number: number, error = 'Motivo') => {
+    const seeded = await seedEmission(db, world, sale, { dpsStatus: 'REJECTED', number });
+    await db.update(s.nfseDps).set({ lastError: error }).where(eq(s.nfseDps.id, seeded.dps.id));
+    return seeded.emission;
+  };
+  it('só o autor, só empresas com acesso a vendas, só não vistas; watch com pedido em andamento', async () => {
+    const world = await createWorld(db);
+    const service = new NfseRejectionsService(fiscalServices(db, world).database);
+    const mine = await rejectedEmission(world, await createConfirmedSale(db, world), 1);
+    const foreign = await rejectedEmission(world, await createConfirmedSale(db, world), 2);
+    await db.update(s.nfseEmissionRequests).set({ createdByUserId: world.other }).where(eq(s.nfseEmissionRequests.id, foreign.id));
+    const { document } = await seedEmission(db, world, await createConfirmedSale(db, world), { dpsStatus: 'AUTHORIZED', number: 3 });
+    const refused = await seedCancellationEvent(db, world, document!.id, 'REJECTED');
+    const feed = await service.pending(world.owner);
+    expect(feed.rejections.map(r => [r.kind, r.id])).toEqual([['EMISSION', mine.id], ['CANCELLATION', refused.id]]);
+    expect(feed.rejections[0]).toMatchObject({ companyId: world.company, message: 'Motivo', documentNumber: null });
+    expect(feed.rejections[1].documentNumber).toBe(document!.number);
+    expect(feed.watch).toBe(false);
+    expect((await service.pending(world.other)).rejections).toEqual([]); // autor do `foreign`, mas sem vínculo com a empresa
+    await seedEmission(db, world, await createConfirmedSale(db, world), { dpsStatus: 'RESERVED', number: 4 });
+    expect((await service.pending(world.owner)).watch).toBe(true);
+    await db.update(s.companyUsers).set({ status: 'INACTIVE' }).where(and(eq(s.companyUsers.companyId, world.company), eq(s.companyUsers.userId, world.owner)));
+    expect(await service.pending(world.owner)).toEqual({ rejections: [], watch: false });
+  });
+  it('confirmação idempotente, só do autor', async () => {
+    const world = await createWorld(db);
+    const service = new NfseRejectionsService(fiscalServices(db, world).database);
+    const seen = await rejectedEmission(world, await createConfirmedSale(db, world), 1);
+    expect((await service.pending(world.owner)).rejections.map(r => r.id)).toEqual([seen.id]);
+    await expect(service.acknowledge(world.other, 'EMISSION', seen.id)).rejects.toBeInstanceOf(NotFoundException);
+    await service.acknowledge(world.owner, 'EMISSION', seen.id);
+    await service.acknowledge(world.owner, 'EMISSION', seen.id); // segunda aba
+    expect((await service.pending(world.owner)).rejections).toEqual([]);
+    await expect(service.acknowledge(world.owner, 'CANCELLATION', randomUUID())).rejects.toBeInstanceOf(NotFoundException);
+  });
+  it('vínculo ativo sem sales.access: não vê a recusa nem a encerra', async () => {
+    const world = await createWorld(db);
+    const elsewhere = await createWorld(db);
+    const service = new NfseRejectionsService(fiscalServices(db, world).database);
+    // O titular de `world` entra em `elsewhere` como colaborador ativo só com emissão (sem sales.access).
+    const [company] = await db.select({ accountId: s.companies.accountId }).from(s.companies).where(eq(s.companies.id, elsewhere.company));
+    await db.insert(s.companyUsers).values({ companyId: elsewhere.company, userId: world.owner, role: 'COLLABORATOR' });
+    await db.insert(s.accountMembers).values({ accountId: company.accountId, userId: world.owner, roleLabel: 'COLLABORATOR', permissions: ['sales.nfse_issue'] });
+    const hidden = await rejectedEmission(elsewhere, await createConfirmedSale(db, elsewhere), 1, 'X');
+    await db.update(s.nfseEmissionRequests).set({ createdByUserId: world.owner }).where(eq(s.nfseEmissionRequests.id, hidden.id));
+    expect((await service.pending(world.owner)).rejections).toEqual([]);
+    const [row] = await db.select({ at: s.nfseEmissionRequests.noticeClosedAt }).from(s.nfseEmissionRequests).where(eq(s.nfseEmissionRequests.id, hidden.id));
+    expect(row.at).toBeNull(); // fora do escopo: nem aviso nem encerramento
+  });
+  it('confirmação de pedido em andamento é recusada (404) e não encerra; a recusa posterior aparece', async () => {
+    const world = await createWorld(db);
+    const service = new NfseRejectionsService(fiscalServices(db, world).database);
+    const running = await seedEmission(db, world, await createConfirmedSale(db, world), { dpsStatus: 'RESERVED', number: 1 });
+    await expect(service.acknowledge(world.owner, 'EMISSION', running.emission.id)).rejects.toBeInstanceOf(NotFoundException);
+    const [open] = await db.select({ at: s.nfseEmissionRequests.noticeClosedAt }).from(s.nfseEmissionRequests).where(eq(s.nfseEmissionRequests.id, running.emission.id));
+    expect(open.at).toBeNull();
+    await db.update(s.nfseDps).set({ status: 'REJECTED', lastError: 'Motivo tardio' }).where(eq(s.nfseDps.id, running.dps.id));
+    expect((await service.pending(world.owner)).rejections.map(r => r.message)).toEqual(['Motivo tardio']);
+    const { document } = await seedEmission(db, world, await createConfirmedSale(db, world), { dpsStatus: 'AUTHORIZED', number: 2 });
+    const pendingCancel = await seedCancellationEvent(db, world, document!.id, 'PENDING');
+    await expect(service.acknowledge(world.owner, 'CANCELLATION', pendingCancel.id)).rejects.toBeInstanceOf(NotFoundException);
+  });
+  it('só a recusa ainda atual da venda aparece: superada por aprovação some (e é encerrada); com emissão em andamento continua', async () => {
+    const world = await createWorld(db);
+    const service = new NfseRejectionsService(fiscalServices(db, world).database);
+    const dated = (id: string, minutesAgo: number) => db.update(s.nfseEmissionRequests).set({ createdAt: new Date(Date.now() - minutesAgo * 60_000) }).where(eq(s.nfseEmissionRequests.id, id));
+    const saleA = await createConfirmedSale(db, world);
+    const superseded = await rejectedEmission(world, saleA, 1); await dated(superseded.id, 30);
+    const approved = await seedEmission(db, world, saleA, { dpsStatus: 'AUTHORIZED', number: 2 }); await dated(approved.emission.id, 20);
+    const saleB = await createConfirmedSale(db, world);
+    const current = await rejectedEmission(world, saleB, 3); await dated(current.id, 30);
+    const running = await seedEmission(db, world, saleB, { dpsStatus: 'RESERVED', number: 4 }); await dated(running.emission.id, 20);
+    const feed = await service.pending(world.owner);
+    expect(feed.rejections.map(r => r.id)).toEqual([current.id]);
+    expect(feed.watch).toBe(true);
+    const closed = async (id: string) => (await db.select({ at: s.nfseEmissionRequests.noticeClosedAt }).from(s.nfseEmissionRequests).where(eq(s.nfseEmissionRequests.id, id)))[0].at;
+    expect(await closed(superseded.id)).not.toBeNull(); // superada: encerrada de vez
+    expect(await closed(approved.emission.id)).not.toBeNull(); // desfecho não recusado: encerrado
+    expect(await closed(current.id)).toBeNull();
+    expect(await closed(running.emission.id)).toBeNull();
+  });
+});
+

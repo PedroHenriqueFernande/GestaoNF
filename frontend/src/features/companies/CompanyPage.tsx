@@ -236,7 +236,7 @@ export function CompanyPage({ user }: { user: User }) {
             {/* Sem "Não informado": toda empresa tem um tipo de emissão (padrão Homologação). */}
             <label className="field"><span>Tipo de emissão</span><select value={form.nfseEnvironment} onChange={(event) => { set('nfseEnvironment', event.target.value); save.reset(); }} disabled={!editable || save.isPending}>
               <option value="HOMOLOGATION">Homologação</option><option value="PRODUCTION">Produção</option>
-            </select><small className="field-hint">{form.nfseEnvironment === 'PRODUCTION' ? 'Emissão em produção ainda não disponível.' : 'Notas de teste, sem validade jurídica.'}</small></label>
+            </select><small className="field-hint">{form.nfseEnvironment === 'PRODUCTION' ? 'Notas reais, com validade jurídica.' : 'Notas de teste, sem validade jurídica.'}</small></label>
             {field('postalCode', 'CEP', { placeholder: '00000-000' })}
             {field('street', 'Logradouro', { placeholder: 'Rua, avenida...', wide: true })}
             {field('number', 'Número')}{field('complement', 'Complemento')}{field('district', 'Bairro')}

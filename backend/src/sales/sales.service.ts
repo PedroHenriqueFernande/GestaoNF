@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { companies, customers, nfseDps, nfseEmissionRequests, nfsePreviews, nfseSeries, receivableMovements, receivables, saleInstallments, saleItems, saleOrderCodes, saleReferenceHistory, sales, saleStatusHistory, services, storedFiles, users } from '@gestaonf/database/schema';
+import { companies, customers, nfseDps, nfseEmissionRequests, nfsePreviews, receivableMovements, receivables, saleInstallments, saleItems, saleOrderCodes, saleReferenceHistory, sales, saleStatusHistory, services, storedFiles, users } from '@gestaonf/database/schema';
 import { and, count, desc, eq, gte, ilike, inArray, isNotNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import { isUniqueViolation } from '../common/validate.js';
 import { lockProposalInTx, markProposalSaleConfirmedInTx, recordSaleDraftDiscardedInTx, revertProposalConversionInTx, type SaleCanceledCrmEffect, type SaleConfirmedCrmEffect } from '../crm/proposal-sale-link.js';
@@ -102,21 +102,13 @@ export class SalesService {
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(FilesService) private readonly files: FilesService,
     @Inject(FiscalService) private readonly fiscal: FiscalService) {}
 
-  private async prepare(input: CreateSaleInput | UpdateConfirmedSaleInput, policy: SaleWritePolicy, existing?: { customerId: string; serviceIds: Set<string>; fiscalSeriesId?: string | null; itemSnapshots?: Map<string, typeof saleItems.$inferSelect> }, db: DatabaseService['db'] | SalesTx = this.database.db) {
+  private async prepare(input: CreateSaleInput | UpdateConfirmedSaleInput, policy: SaleWritePolicy, existing?: { customerId: string; serviceIds: Set<string>; itemSnapshots?: Map<string, typeof saleItems.$inferSelect> }, db: DatabaseService['db'] | SalesTx = this.database.db) {
     const companyId = policy.actor.companyId;
     const keptPool = [...(policy.keptItems ?? [])];
     const [customer] = await db.select().from(customers)
       .where(and(eq(customers.companyId, companyId), eq(customers.id, input.customerId))).limit(1);
     if (!customer || (customer.status !== 'ACTIVE' && customer.id !== existing?.customerId)) throw new BadRequestException('Selecione um cliente ativo desta empresa');
-    const [company] = await db.select({ taxId: companies.taxId, city: companies.cityIbgeCode }).from(companies).where(eq(companies.id, companyId)).limit(1);
-    const seriesRows = input.fiscalSeriesId === null || !company?.taxId || !company.city ? [] : await db.select().from(nfseSeries).where(and(
-      eq(nfseSeries.companyId, companyId), eq(nfseSeries.environment, 'PRODUCTION'),
-      input.fiscalSeriesId && input.fiscalSeriesId === existing?.fiscalSeriesId ? undefined : eq(nfseSeries.status, 'ACTIVE'),
-      input.fiscalSeriesId ? eq(nfseSeries.id, input.fiscalSeriesId) : undefined,
-      eq(nfseSeries.issuerTaxIdSnapshot, company.taxId), eq(nfseSeries.municipalityIbgeCode, company.city),
-    ));
-    const series = input.fiscalSeriesId ? seriesRows[0] : seriesRows.find(row => row.isDefault) ?? (seriesRows.length === 1 ? seriesRows[0] : undefined);
-    if (input.fiscalSeriesId && !series) throw new BadRequestException('Série fiscal inválida, inativa ou incompatível com a empresa');
+    const [company] = await db.select({ city: companies.cityIbgeCode }).from(companies).where(eq(companies.id, companyId)).limit(1);
     const itemRows = [];
     for (const [index, item] of input.items.entries()) {
       const [service] = await db.select().from(services)
@@ -146,7 +138,8 @@ export class SalesService {
     const discount = itemRows.reduce((sum, row) => sum + cents(row.discountAmount), 0n);
     return {
       customer,
-      fiscalSeriesId: series?.id ?? null,
+      // D11: a venda não se vincula a série; a emissão escolhe a série do ambiente. Coluna removida em migração futura.
+      fiscalSeriesId: null,
       itemRows,
       totals: { subtotalAmount: amount(subtotal), discountAmount: amount(discount), totalAmount: amount(subtotal - discount) },
       installmentRows: input.installments.map((part, index) => ({
@@ -363,7 +356,7 @@ export class SalesService {
       serviceId: saleItems.serviceId, quantity: saleItems.quantity, unitPrice: saleItems.unitPrice, discountAmount: saleItems.discountAmount,
     }).from(saleItems).where(and(eq(saleItems.companyId, companyId), eq(saleItems.saleId, id)));
     const prepared = await this.prepare(input, { actor, entry, keptItems }, {
-      customerId: sale.customerId, fiscalSeriesId: sale.fiscalSeriesId, serviceIds: new Set(keptItems.map(item => item.serviceId)),
+      customerId: sale.customerId, serviceIds: new Set(keptItems.map(item => item.serviceId)),
     }, tx);
     await tx.delete(saleItems).where(and(eq(saleItems.companyId, companyId), eq(saleItems.saleId, id)));
     await tx.delete(saleInstallments).where(and(eq(saleInstallments.companyId, companyId), eq(saleInstallments.saleId, id)));
@@ -405,7 +398,6 @@ export class SalesService {
     }
     const prepared = await this.prepare(input, { actor, entry }, {
       customerId: current.customerId,
-      fiscalSeriesId: current.fiscalSeriesId,
       serviceIds: new Set(current.items.map((item) => item.serviceId)),
       itemSnapshots: new Map(current.items.map((item) => [item.id, item])),
     }, tx);

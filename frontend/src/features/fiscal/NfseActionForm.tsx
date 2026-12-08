@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Ban, LoaderCircle, Replace, X } from 'lucide-react';
 import { api } from '../../api/client';
 import type { NfseCancelInput, NfseSubstitutionInput } from '../../api/nfse.types';
+import { NFSE_REJECTIONS_KEY } from './nfse-helpers';
 import './nfse.css';
 
 const CANCEL_REASONS: Array<[NfseCancelInput['reasonCode'], string]> = [['1', 'Erro na emissão'], ['2', 'Serviço não prestado'], ['9', 'Outros']];
@@ -24,7 +25,7 @@ export function NfseActionForm({ companyId, saleId, documentId, kind, onDone, on
   const [substituteCode, setSubstituteCode] = useState<NfseSubstitutionInput['reasonCode']>('99');
   const [text, setText] = useState('');
   const key = useRef<string | null>(null);
-  const refresh = () => { for (const name of ['nfse-emissions', 'nfse-state', 'sale']) void queryClient.invalidateQueries({ queryKey: [name, companyId, saleId] }); };
+  const refresh = () => { for (const name of ['nfse-emissions', 'nfse-state', 'sale']) void queryClient.invalidateQueries({ queryKey: [name, companyId, saleId] }); void queryClient.invalidateQueries({ queryKey: NFSE_REJECTIONS_KEY }); };
   const fail = (cause: unknown, fallback: string) => onError(cause instanceof Error ? cause.message : fallback);
   const succeed = () => { key.current = null; onError(''); refresh(); onDone(); };
 

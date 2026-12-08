@@ -5,7 +5,9 @@ import { isValidCnpj } from '../customers/tax-id.js';
 import { DatabaseService } from '../database/database.module.js';
 import { CertificateService } from './certificate.service.js';
 import { dpsIdentifier } from './nfse-contract.js';
-import { NationalNfseClient, dpsLookupPath, nationalErrors } from './nfse-national.client.js';
+import { NFSE_ENVIRONMENTS, asNfseEnvironment, environmentConfig, type NfseEnvironment } from './nfse-environments.js';
+import { NFSE_MESSAGES, withSefinDetail } from './nfse-messages.js';
+import { NationalNfseClient, NationalTransportError, dpsLookupPath, nationalErrors } from './nfse-national.client.js';
 import { requireMembershipPermission, requireMembershipPolicy } from '../permissions/permission-resolver.js';
 
 export type ReadinessCheck = { code: string; label: string; status: 'OK' | 'WARNING' | 'ERROR'; message: string };
@@ -47,14 +49,19 @@ export class NfseReadinessService {
         : add('COMPANY_IM', 'Inscrição municipal', 'WARNING', 'Se a empresa possui inscrição municipal, informe o número no cadastro da empresa.');
     }
 
-    // O Tipo de emissão da empresa define o ambiente conferido. Produção ainda não emite.
-    const environment = company.nfseEnvironment === 'PRODUCTION' ? 'PRODUCTION' as const : 'HOMOLOGATION' as const;
-    const environmentName = environment === 'PRODUCTION' ? 'produção' : 'homologação';
-    if (environment === 'PRODUCTION') add('ENVIRONMENT', 'Tipo de emissão', 'ERROR', 'Emissão em produção ainda não disponível. Para testar, altere o Tipo de emissão da empresa para Homologação.');
+    // O Tipo de emissão da empresa define o ambiente conferido.
+    const environment = asNfseEnvironment(company.nfseEnvironment);
+    const environmentName = NFSE_ENVIRONMENTS[environment].label;
+    if (environment === 'PRODUCTION') {
+      environmentConfig('PRODUCTION').available
+        ? add('ENVIRONMENT', 'Nota real habilitada', 'OK', 'A emissão de nota real está habilitada no servidor.')
+        : add('ENVIRONMENT', 'Nota real habilitada', 'ERROR', NFSE_MESSAGES.PRODUCTION_UNAVAILABLE);
+    }
     const compatible = await this.compatibleSeries(companyId, company.taxId, company.cityIbgeCode, environment);
     const selected = this.selectSeries(compatible);
     selected ? add('SERIES', `Série de ${environmentName}`, 'OK', `Série ${selected.seriesNumber}, próximo número ${selected.nextNumber}.`)
-      : add('SERIES', `Série de ${environmentName}`, 'ERROR', compatible.length ? `Defina uma única série padrão de ${environmentName} em Fiscal → Séries e numeração.` : `Cadastre uma série de ${environmentName} compatível com o CNPJ e o município da empresa (número de 1 a 49999).`);
+      : add('SERIES', `Série de ${environmentName}`, 'ERROR', environment === 'PRODUCTION' && !compatible.length ? NFSE_MESSAGES.SERIES_NOT_FOUND
+        : compatible.length ? `Defina uma única série padrão de ${environmentName} em Fiscal → Séries e numeração.` : `Cadastre uma série de ${environmentName} compatível com o CNPJ e o município da empresa (número de 1 a 49999).`);
 
     company.simplesNationalOption === '2' ? add('CONVENIO', 'Convênio do município', 'OK', 'O MEI é dispensado da verificação de convênio do município.')
       : add('CONVENIO', 'Convênio do município', 'WARNING', 'Confirme no Portal Nacional da NFS-e se o município da empresa está habilitado para a emissão.');
@@ -64,25 +71,29 @@ export class NfseReadinessService {
   /** Read-only probe: asks for a DPS number that was never used. It proves URL, TLS, certificate and permission without consuming a number. */
   async connection(companyId: string, userId: string): Promise<ConnectionResult> {
     await requireMembershipPermission(this.database.db, userId, companyId, 'fiscal.series', 'POST /fiscal/nfse/readiness/connection');
-    const [company] = await this.database.db.select({ taxId: companies.taxId, city: companies.cityIbgeCode }).from(companies).where(eq(companies.id, companyId)).limit(1);
-    const series = this.selectSeries(await this.compatibleSeries(companyId, company.taxId, company.city, 'HOMOLOGATION'));
-    if (!series) throw new UnprocessableEntityException({ code: 'SERIES_REQUIRED', message: 'Configure uma série padrão de homologação para fazer o teste de conexão.' });
+    const [company] = await this.database.db.select({ taxId: companies.taxId, city: companies.cityIbgeCode, environment: companies.nfseEnvironment }).from(companies).where(eq(companies.id, companyId)).limit(1);
+    const environment = asNfseEnvironment(company.environment);
+    const compatible = await this.compatibleSeries(companyId, company.taxId, company.city, environment);
+    const series = this.selectSeries(compatible);
+    if (!series) throw new UnprocessableEntityException(environment === 'PRODUCTION' && !compatible.length
+      ? { code: 'SERIES_NOT_FOUND', message: NFSE_MESSAGES.SERIES_NOT_FOUND }
+      : { code: 'SERIES_REQUIRED', message: `Configure uma série padrão de ${NFSE_ENVIRONMENTS[environment].label} para fazer o teste de conexão.` });
     const probe = dpsLookupPath(dpsIdentifier(series.municipalityIbgeCode, series.issuerTaxIdSnapshot, series.seriesNumber, series.nextNumber.toString()));
     try {
-      const response = await this.certificates.withSigningCredential(companyId, credential => this.client.call('GET', probe, credential, undefined, undefined, true));
+      const response = await this.certificates.withSigningCredential(companyId, credential => this.client.call(environment, 'GET', probe, credential, undefined, undefined, true));
       const errors = nationalErrors(response.body);
       const result = (outcome: ConnectionResult['outcome'], message: string): ConnectionResult => ({ ok: outcome === 'ACCEPTED', outcome, httpStatus: response.status, probe: `GET ${probe}`, message });
       if (response.status >= 200 && response.status < 300) return result('ACCEPTED', 'Conexão, certificado e URL aceitos pelo ambiente nacional.');
-      if (response.status === 401 || response.status === 403) return result('REFUSED', `O ambiente nacional recusou o certificado ou a permissão (HTTP ${response.status}). Confira se o certificado é o e-CNPJ do emitente e se a URL é a do ambiente de produção restrita.`);
+      if (response.status === 401 || response.status === 403) return result('REFUSED', withSefinDetail('SEFIN_CERTIFICATE', errors));
       if (errors && response.status < 500) return result('ACCEPTED', `Conexão, certificado e URL aceitos. Resposta do ambiente nacional: ${errors}`);
-      if (response.status === 404) return result('REFUSED', 'O ambiente nacional respondeu 404 sem erro de negócio: o caminho base da URL provavelmente está errado (confira o /SefinNacional no Swagger).');
+      if (response.status === 404) return result('REFUSED', withSefinDetail('SEFIN_CONNECTION', errors));
       return result('UNEXPECTED', `Resposta inesperada do ambiente nacional (HTTP ${response.status}). Tente novamente; se persistir, o ambiente pode estar instável.`);
     } catch (error) {
-      return { ok: false, outcome: 'UNREACHABLE', httpStatus: null, probe: `GET ${probe}`, message: error instanceof Error ? error.message.slice(0, 600) : 'Não foi possível conectar ao ambiente nacional.' };
+      return { ok: false, outcome: 'UNREACHABLE', httpStatus: null, probe: `GET ${probe}`, message: error instanceof NationalTransportError || error instanceof Error ? error.message.slice(0, 600) : NFSE_MESSAGES.SEFIN_CONNECTION };
     }
   }
 
-  private async compatibleSeries(companyId: string, taxId: string | null, city: string | null, environment: 'HOMOLOGATION' | 'PRODUCTION') {
+  private async compatibleSeries(companyId: string, taxId: string | null, city: string | null, environment: NfseEnvironment) {
     const rows = await this.database.db.select().from(nfseSeries).where(and(eq(nfseSeries.companyId, companyId), eq(nfseSeries.environment, environment), eq(nfseSeries.status, 'ACTIVE')));
     return rows.filter(row => row.issuerTaxIdSnapshot === taxId && row.municipalityIbgeCode === city);
   }
