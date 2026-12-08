@@ -30,6 +30,8 @@ export type OutboundInput = {
   originAt?: Date | null;
   /** Proposta que esta saída apresenta (WAHA). A mesma referência interna vai no payload da outbox. */
   assistantActionId?: string | null;
+  /** A saída só é despachada depois de a de chave lógica `predecessorLogicalKey` terminar (ex.: propostas seguidas, em ordem). */
+  predecessorLogicalKey?: string;
 };
 
 @Injectable()
@@ -71,9 +73,7 @@ export class WhatsAppOutboundService {
           outboundMessageId: message.id, activationId,
           ...(stagingId ? { stagingId } : {}),
           ...(input.assistantActionId ? { assistantActionId: input.assistantActionId } : {}),
-          ...((input.messageType === 'DOCUMENT' || input.messageType === 'POLL') && input.predecessorLogicalKey !== undefined
-            ? { predecessorLogicalKey: input.predecessorLogicalKey }
-            : {}),
+          ...(input.predecessorLogicalKey !== undefined ? { predecessorLogicalKey: input.predecessorLogicalKey } : {}),
         },
       });
       return message.id;

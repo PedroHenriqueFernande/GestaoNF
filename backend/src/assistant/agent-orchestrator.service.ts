@@ -2,9 +2,11 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { assistantActions } from '@gestaonf/database/schema';
 import { DatabaseService } from '../database/database.module.js';
+import { NOT_ALLOWED_GUIDANCE, toolAllowed } from '../permissions/actor.js';
 import { ActionService, type ProposedOperation } from './actions/action.service.js';
 import { describeCause, translateError, type FailureCause } from './actions/error-translator.js';
 import type { HistoryItem } from './conversation.service.js';
+import { ALL_COMPANIES, MAX_COMPANIES_PER_TURN, type LabeledCompany, type TurnScope } from './company-scope.js';
 import type { ExecutionContext } from './execution-context.js';
 import { NERO_MODEL, type ModelItem, type NeroModel } from './model/nero-model.js';
 import { buildInstructions } from './prompt.js';
@@ -20,15 +22,56 @@ export function documentsPerTurn() {
   return Number.isInteger(value) && value > 0 ? value : 3;
 }
 
-export type TurnOutcome =
-  | { kind: 'REPLY'; text: string }
-  | { kind: 'PROPOSAL'; actionId: string; summary: string }
-  | { kind: 'SWITCH_COMPANY'; companyName: string | null };
-export type TurnResult = { outcome: TurnOutcome; memories: string[]; documents: OutgoingDocument[]; closeAfterTurn: boolean; toolCallCount: number; inputTokens: number; outputTokens: number };
-export type TurnInput = { history: HistoryItem[]; pendingSummary: string | null; developerNote?: string };
+export type ProposalOutcome = { actionId: string; summary: string; companyId: string; companyLinkId: string };
+export type TurnOutcome = { kind: 'REPLY'; text: string } | { kind: 'PROPOSALS'; items: ProposalOutcome[] };
+/** Documento gerado numa empresa: a saída o leva com ela (o PDF WAHA só abre com a empresa que o gerou). */
+export type ScopedDocument = OutgoingDocument & { companyId: string; companyLinkId: string };
+export type TurnResult = {
+  outcome: TurnOutcome; memories: string[]; documents: ScopedDocument[]; closeAfterTurn: boolean; toolCallCount: number; inputTokens: number; outputTokens: number;
+  /** Empresas das chamadas do turno, sem repetição, na ordem em que foram usadas. */
+  usedCompanies: LabeledCompany[];
+  /** Foco do próximo turno: a última empresa de uma chamada a uma empresa só (Spec D6). */
+  focus: LabeledCompany | null;
+};
+export type TurnInput = {
+  history: HistoryItem[];
+  pendingSummaries: { empresa: string; resumo: string }[];
+  developerNote?: string | null;
+};
 
-function functionTool(tool: ReadTool) {
-  return { type: 'function', name: tool.name, description: tool.description, strict: true, parameters: tool.parameters };
+const COMPANY = 'empresa';
+const INVALID_COMPANY = 'Empresa inválida. Use um dos nomes da lista.';
+const CLAIM_LIMIT = `Já consultei ${MAX_COMPANIES_PER_TURN} empresas nesta mensagem. Peça ao usuário para escolher até ${MAX_COMPANIES_PER_TURN}.`;
+const UNAVAILABLE = 'Empresa indisponível agora.';
+const NO_CONTEXT = 'Não consegui consultar agora. Tente novamente em instantes.';
+const companyLimit = (count: number) => `Você tem ${count} empresas. Peça ao usuário para escolher até ${MAX_COMPANIES_PER_TURN}.`;
+/** Com várias empresas o laço continua depois de uma proposta: o modelo emite uma chamada por resposta (Spec D7). */
+const PROPOSAL_FOLLOWUP = (label: string) =>
+  `Proposta da ${label} criada. Se o pedido também tem gravação para outra empresa da lista e você já tem os dados, chame propor_operacoes para ela agora. Se não, responda só "ok": os resumos já vão para o usuário.`;
+const duplicateProposal = (label: string) => `Já preparei uma proposta para ${label} agora. Junte as operações dessa empresa numa proposta só.`;
+
+type Parameters = Record<string, any>;
+
+/** Copia o esquema e acrescenta `empresa` obrigatório (Spec D3). O original do registro não muda. */
+function withCompany(parameters: Parameters, labels: readonly string[]): Parameters {
+  const copy = structuredClone(parameters);
+  copy.properties = { [COMPANY]: { type: 'string', enum: [...labels], description: 'Empresa da consulta ou gravação, exatamente como na lista.' }, ...(copy.properties ?? {}) };
+  copy.required = [COMPANY, ...(copy.required ?? []).filter((key: string) => key !== COMPANY)];
+  return copy;
+}
+
+/** Separa a empresa escolhida pelo modelo dos demais argumentos. */
+function splitCompany(raw: unknown) {
+  const { [COMPANY]: empresa, ...args } = (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+  return { empresa, args };
+}
+
+/** O rótulo do servidor sempre vence: uma ferramenta pode devolver `empresa` com o nome bruto (ex.: consultar_usuarios). */
+const tagged = (label: string, output: unknown) =>
+  output && typeof output === 'object' && !Array.isArray(output) ? { ...output, empresa: label } : { empresa: label, resultado: output };
+
+function functionTool(tool: ReadTool, parameters: Parameters = tool.parameters) {
+  return { type: 'function', name: tool.name, description: tool.description, strict: true, parameters };
 }
 
 function proposeTool(operations: WriteOperation[]) {
@@ -55,7 +98,7 @@ function proposeTool(operations: WriteOperation[]) {
         },
       },
       required: ['operacoes'], additionalProperties: false,
-    },
+    } as Parameters,
   };
 }
 
@@ -100,24 +143,96 @@ export class AgentOrchestrator {
   get modelName() { return this.model.name; }
   enabled() { return this.model.enabled(); }
 
-  async run(ctx: ExecutionContext, input: TurnInput): Promise<TurnResult> {
-    const reads = this.registry.readTools(ctx);
-    const writes = this.registry.writeOperations(ctx);
-    const tools = [...reads.map(functionTool), ...(writes.length ? [proposeTool(writes)] : [])];
-    const instructions = buildInstructions({ companyName: ctx.companyName, today: ctx.today, companyCount: ctx.companyCount, canWrite: writes.length > 0, pendingSummary: input.pendingSummary, confirmation: ctx.confirmation });
+  async run(scope: TurnScope, input: TurnInput): Promise<TurnResult> {
+    const contexts = new Map<string, ExecutionContext>();
+    for (const company of scope.companies) {
+      const ctx = await scope.context(company);
+      if (ctx) contexts.set(company.companyId, ctx);
+    }
+    const state: Omit<TurnResult, 'outcome' | 'usedCompanies' | 'focus'> = { memories: [], documents: [], closeAfterTurn: false, toolCallCount: 0, inputTokens: 0, outputTokens: 0 };
+    const finish = (outcome: TurnOutcome): TurnResult => ({ outcome, ...state, usedCompanies: scope.usedCompanies(), focus: scope.nextFocus() });
+    if (!contexts.size) return finish({ kind: 'REPLY', text: NO_CONTEXT });
+
+    // Catálogo: a união do que cada empresa permite. A permissão de verdade é conferida a cada chamada (Spec D4).
+    const reads = new Map<string, ReadTool>();
+    const writes = new Map<string, WriteOperation>();
+    for (const ctx of contexts.values()) {
+      for (const tool of this.registry.readTools(ctx)) if (!reads.has(tool.name)) reads.set(tool.name, tool);
+      for (const operation of this.registry.writeOperations(ctx)) if (!writes.has(operation.name)) writes.set(operation.name, operation);
+    }
+    const labels = scope.companies.map((company) => company.label);
+    const [anyContext] = contexts.values();
+    const modelTool = (tool: ReadTool) => !scope.multi || tool.scope === 'CONVERSATION'
+      ? functionTool(tool)
+      : functionTool(tool, withCompany(tool.parameters, tool.sendsDocument ? labels : [...labels, ALL_COMPANIES]));
+    const propose = writes.size ? proposeTool([...writes.values()]) : null;
+    const tools = [...[...reads.values()].map(modelTool), ...(propose ? [scope.multi ? { ...propose, parameters: withCompany(propose.parameters, labels) } : propose] : [])];
+    const instructions = buildInstructions({
+      companies: scope.companies.map((company) => ({ label: company.label, today: (contexts.get(company.companyId) ?? anyContext).today })),
+      focus: scope.focus?.label ?? null, canWrite: writes.size > 0, pendingSummaries: input.pendingSummaries,
+      confirmation: anyContext.confirmation, documentsPerTurn: documentsPerTurn(),
+    });
     const conversation: unknown[] = historyInput(input.history);
     if (input.developerNote) conversation.push({ role: 'developer', content: input.developerNote });
-    const state: Omit<TurnResult, 'outcome'> = { memories: [], documents: [], closeAfterTurn: false, toolCallCount: 0, inputTokens: 0, outputTokens: 0 };
     const maxDocuments = documentsPerTurn();
-    const finish = (outcome: TurnOutcome): TurnResult => ({ outcome, ...state });
+    const proposals: ProposalOutcome[] = [];
+    const memory = (company: LabeledCompany, text: string) => scope.multi ? `[${company.label}] ${text}` : text;
+    const invalidCompany = (tool: string) => {
+      // Sem o valor recebido: ele veio do modelo e pode ter texto de terceiros.
+      this.logger.warn({ event: 'nero_company_label_invalid', runId: anyContext.runId, tool });
+      return { erro: INVALID_COMPANY };
+    };
 
-    for (let step = 0; step < MAX_STEPS; step++) {
+    /** Roda uma ferramenta de leitura na empresa, com a permissão e o contexto dela. A saída já vai marcada com a empresa. */
+    const runOne = async (tool: ReadTool, company: LabeledCompany, args: unknown, kind: 'SINGLE' | 'ALL'): Promise<unknown> => {
+      const out = (output: unknown) => scope.multi ? tagged(company.label, output) : output;
+      if (!scope.claim(company)) return out({ erro: CLAIM_LIMIT });
+      const ctx = await scope.context(company);
+      if (!ctx) return out({ erro: UNAVAILABLE });
+      if (!toolAllowed(ctx.actor, tool.permission)) return out({ erro: NOT_ALLOWED_GUIDANCE });
+      if (tool.sendsDocument && state.documents.length >= maxDocuments) return out({ erro: `Posso enviar até ${maxDocuments} arquivos por mensagem. Peça os demais em seguida.` });
+      let result: ToolResult;
+      try {
+        result = await tool.run(ctx, args);
+      } catch (error) {
+        const cause = translateError(error, null, tool.name);
+        this.logger.warn(`Falha na ferramenta de leitura ${tool.name}: ${cause.kind}`);
+        return out({ erro: cause.kind === 'UNEXPECTED' ? 'Não consegui consultar agora' : cause.message });
+      }
+      try {
+        await this.database.db.insert(assistantActions).values({
+          assistantRunId: ctx.runId, companyId: ctx.companyId, userId: ctx.userId, conversationId: ctx.conversationId,
+          toolName: tool.name, riskLevel: 'READ', status: 'EXECUTED', arguments: (args ?? {}) as Record<string, unknown>, result: result.output, executedAt: new Date(),
+        });
+      } catch (error) {
+        this.logger.error(`Falha ao registrar a leitura ${tool.name}: ${error instanceof Error ? error.name : 'erro desconhecido'}`);
+      }
+      state.memories.push(memory(company, result.memory));
+      if (result.documents?.length) state.documents.push(...result.documents.map((document) => ({ ...document, companyId: ctx.companyId, companyLinkId: ctx.companyLinkId })));
+      if (result.control?.kind === 'NEW_TOPIC') state.closeAfterTurn = true;
+      scope.markUsed(company, kind);
+      return out(result.output);
+    };
+
+    // Fechar a conversa agora deixaria os botões das propostas sem efeito.
+    const proposalsResult = (): TurnResult => ({ outcome: { kind: 'PROPOSALS', items: proposals }, ...state, closeAfterTurn: false, usedCompanies: scope.usedCompanies(), focus: scope.nextFocus() });
+
+    // O orçamento cresce com cada proposta criada: uma proposta por empresa, no máximo 5 (claim e trava de duplicidade).
+    for (let step = 0; step < MAX_STEPS + proposals.length; step++) {
       const response = await this.model.respond({ instructions, input: conversation, tools });
       state.inputTokens += response.usage?.input_tokens ?? 0;
       state.outputTokens += response.usage?.output_tokens ?? 0;
       conversation.push(...response.output);
       const calls = response.output.filter((item: ModelItem) => item.type === 'function_call');
-      if (!calls.length) return finish({ kind: 'REPLY', text: response.outputText.trim() || 'Não consegui montar a resposta. Pode repetir?' });
+      if (!calls.length) {
+        if (proposals.length) {
+          // O texto final não é enviado: os resumos já são a resposta. Só o tamanho vai ao log.
+          const text = response.outputText.trim();
+          if (text) this.logger.log({ event: 'nero_proposal_followup_text', runId: anyContext.runId, length: text.length });
+          return proposalsResult();
+        }
+        return finish({ kind: 'REPLY', text: response.outputText.trim() || 'Não consegui montar a resposta. Pode repetir?' });
+      }
 
       for (const call of calls) {
         state.toolCallCount += 1;
@@ -126,49 +241,77 @@ export class AgentOrchestrator {
         try { args = JSON.parse(String(call.arguments ?? '{}')); } catch { args = null; }
         const reply = (output: unknown) => conversation.push({ type: 'function_call_output', call_id: callId, output: JSON.stringify(output) });
 
-        if (name === PROPOSE_TOOL_NAME && writes.length) {
-          const parsed = parseOperations(args);
+        if (name === PROPOSE_TOOL_NAME && writes.size) {
+          const split = scope.multi ? splitCompany(args) : { empresa: undefined, args };
+          const company = scope.multi ? scope.byLabel(split.empresa) : scope.companies[0];
+          if (!company) { reply({ ok: false, ...invalidCompany(name) }); continue; }
+          if (proposals.some((item) => item.companyId === company.companyId)) { reply({ ok: false, motivo: duplicateProposal(company.label) }); continue; }
+          if (!scope.claim(company)) { reply({ ok: false, motivo: CLAIM_LIMIT }); continue; }
+          const ctx = await scope.context(company);
+          if (!ctx) { reply({ ok: false, motivo: UNAVAILABLE }); continue; }
+          const parsed = parseOperations(split.args);
           const result = parsed.ok ? await this.actions.propose(ctx, parsed.value) : { ok: false as const, cause: parsed.cause };
           if (result.ok) {
-            state.memories.push(`Proposta enviada para confirmação:\n${result.summary}`);
-            // Fechar a conversa agora deixaria os botões da proposta sem efeito.
-            return { outcome: { kind: 'PROPOSAL', actionId: result.actionId, summary: result.summary }, ...state, closeAfterTurn: false };
+            state.memories.push(memory(company, `Proposta enviada para confirmação:\n${result.summary}`));
+            proposals.push({ actionId: result.actionId, summary: result.summary, companyId: ctx.companyId, companyLinkId: ctx.companyLinkId });
+            scope.markUsed(company, 'SINGLE');
+            reply(scope.multi ? { ok: true, proximo: PROPOSAL_FOLLOWUP(company.label) } : { ok: true });
+            continue;
           }
-          state.memories.push(`Proposta recusada pelo sistema: ${describeCause(result.cause)}`);
+          state.memories.push(memory(company, `Proposta recusada pelo sistema: ${describeCause(result.cause)}`));
           reply({ ok: false, motivo: result.cause });
           continue;
         }
 
-        const tool = reads.find((item) => item.name === name);
+        const tool = reads.get(name);
         if (!tool) { reply({ erro: 'Ferramenta indisponível' }); continue; }
-        if (tool.sendsDocument && state.documents.length >= maxDocuments) {
-          reply({ erro: `Posso enviar até ${maxDocuments} arquivos por mensagem. Peça os demais em seguida.` });
+        if (tool.scope === 'CONVERSATION') {
+          const ctx = await scope.conversationContext();
+          if (!ctx) { reply({ erro: UNAVAILABLE }); continue; }
+          // Sem empresa: roda no contexto do foco (ou da primeira empresa) e não conta como uso de empresa.
+          if (!toolAllowed(ctx.actor, tool.permission)) { reply({ erro: NOT_ALLOWED_GUIDANCE }); continue; }
+          let result: ToolResult;
+          try { result = await tool.run(ctx, args); } catch (error) {
+            this.logger.warn(`Falha na ferramenta ${name}: ${translateError(error, null, name).kind}`);
+            reply({ erro: 'Não consegui concluir agora' });
+            continue;
+          }
+          try {
+            await this.database.db.insert(assistantActions).values({
+              assistantRunId: ctx.runId, companyId: ctx.companyId, userId: ctx.userId, conversationId: ctx.conversationId,
+              toolName: name, riskLevel: 'READ', status: 'EXECUTED', arguments: (args ?? {}) as Record<string, unknown>, result: result.output, executedAt: new Date(),
+            });
+          } catch (error) {
+            this.logger.error(`Falha ao registrar a leitura ${name}: ${error instanceof Error ? error.name : 'erro desconhecido'}`);
+          }
+          state.memories.push(result.memory);
+          if (result.control?.kind === 'NEW_TOPIC') state.closeAfterTurn = true;
+          reply(result.output);
           continue;
         }
-        let result: ToolResult;
-        try {
-          result = await tool.run(ctx, args);
-        } catch (error) {
-          const cause = translateError(error, null, name);
-          this.logger.warn(`Falha na ferramenta de leitura ${name}: ${cause.kind}`);
-          reply({ erro: cause.kind === 'UNEXPECTED' ? 'Não consegui consultar agora' : cause.message });
+        if (!scope.multi) { reply(await runOne(tool, scope.companies[0], args, 'SINGLE')); continue; }
+
+        const split = splitCompany(args);
+        if (split.empresa === ALL_COMPANIES && !tool.sendsDocument) {
+          if (scope.companies.length > MAX_COMPANIES_PER_TURN) {
+            this.logger.warn({ event: 'nero_company_limit', runId: anyContext.runId, requested: scope.companies.length });
+            reply({ erro: companyLimit(scope.companies.length) });
+            continue;
+          }
+          // Em série: a ordem dos registros e o limite de documentos dependem dela.
+          const empresas: unknown[] = [];
+          for (const company of scope.companies) empresas.push(await runOne(tool, company, split.args, 'ALL'));
+          reply({ empresas });
           continue;
         }
-        try {
-          await this.database.db.insert(assistantActions).values({
-            assistantRunId: ctx.runId, companyId: ctx.companyId, userId: ctx.userId, conversationId: ctx.conversationId,
-            toolName: name, riskLevel: 'READ', status: 'EXECUTED', arguments: (args ?? {}) as Record<string, unknown>, result: result.output, executedAt: new Date(),
-          });
-        } catch (error) {
-          this.logger.error(`Falha ao registrar a leitura ${name}: ${error instanceof Error ? error.name : 'erro desconhecido'}`);
-        }
-        state.memories.push(result.memory);
-        if (result.documents?.length) state.documents.push(...result.documents);
-        if (result.control?.kind === 'SWITCH_COMPANY') return finish({ kind: 'SWITCH_COMPANY', companyName: result.control.companyName });
-        if (result.control?.kind === 'NEW_TOPIC') state.closeAfterTurn = true;
-        reply(result.output);
+        const company = scope.byLabel(split.empresa);
+        if (!company) { reply(invalidCompany(name)); continue; }
+        reply(await runOne(tool, company, split.args, 'SINGLE'));
       }
+      // Com uma empresa a proposta encerra o turno na hora; com várias, o modelo ainda pode propor para as outras.
+      if (proposals.length && !scope.multi) return proposalsResult();
     }
+    if (proposals.length) return proposalsResult();
     return finish({ kind: 'REPLY', text: 'Esse pedido ficou longo demais para mim. Pode dividir em partes menores?' });
   }
 }

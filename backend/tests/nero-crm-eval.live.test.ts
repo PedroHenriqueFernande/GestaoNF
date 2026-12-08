@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import * as s from '@gestaonf/database/schema';
+import { TurnScope } from '../src/assistant/company-scope.js';
 import { AgentOrchestrator, type TurnInput } from '../src/assistant/agent-orchestrator.service.js';
 import { OpenAINeroModel, type ModelRequest } from '../src/assistant/model/nero-model.js';
 import { DatabaseService } from '../src/database/database.module.js';
@@ -61,14 +62,14 @@ async function ask(scenario: string, text: string, today: string | null = TODAY)
   const model = new ObservedModel();
   if (!model.enabled()) throw new Error('A avaliação exige NILO_ENABLED=true e uma OPENAI_API_KEY configurada.');
   const orchestrator = new AgentOrchestrator(f.app.get(DatabaseService), model, nero.registry, nero.actions);
-  const input: TurnInput = { history: [{ role: 'USER', content: text, source: 'TEXT', createdAt: new Date() }], pendingSummary: null };
-  const { outcome } = await orchestrator.run(await f.neroContext(today ? { today } : {}), input);
+  const input: TurnInput = { history: [{ role: 'USER', content: text, source: 'TEXT', createdAt: new Date() }], pendingSummaries: [] };
+  const { outcome } = await orchestrator.run(TurnScope.fromContext(await f.neroContext(today ? { today } : {})), input);
   let ops: ProposedOperation[] = [];
-  if (outcome.kind === 'PROPOSAL') {
-    const [action] = await f.db.select().from(s.assistantActions).where(eq(s.assistantActions.id, outcome.actionId));
+  if (outcome.kind === 'PROPOSALS') {
+    const [action] = await f.db.select().from(s.assistantActions).where(eq(s.assistantActions.id, outcome.items[0].actionId));
     ops = action.operations ?? [];
   }
-  const userText = outcome.kind === 'PROPOSAL' ? outcome.summary : outcome.kind === 'REPLY' ? outcome.text : '';
+  const userText = outcome.kind === 'PROPOSALS' ? outcome.items[0].summary : outcome.kind === 'REPLY' ? outcome.text : '';
   if (outcome.kind === 'REPLY') expect(dashOutsideToolData(outcome.text, model.toolOutputs), `${scenario}: travessão na resposta do Nero`).toBe(false);
   const hasUuid = Boolean(userText.match(UUID));
   const hasJargon = INTERNAL_NAMES.test(userText);

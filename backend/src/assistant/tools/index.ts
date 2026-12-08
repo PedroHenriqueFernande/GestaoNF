@@ -46,7 +46,7 @@ import { createServiceOperation, updateServiceOperation } from './service-operat
 import { ToolRegistry } from './registry.js';
 import { createReportTool } from './report-tools.js';
 import { createSaleDetailTool, createSalesListTool } from './sales-tools.js';
-import { newTopicTool, switchCompanyTool } from './session-tools.js';
+import { newTopicTool } from './session-tools.js';
 import { removeMemberOperation, resendInvitationOperation, revokeInvitationOperation } from './user-operations.js';
 import { createUsersTool } from './user-tools.js';
 
@@ -79,7 +79,6 @@ export function createToolRegistry(database: DatabaseService, readers: ReadServi
     .registerRead(createProposalPdfTool(readers.proposals, readers.proposalDocuments, readers.delivery))
     .registerRead(createFormListTool(readers.forms))
     .registerRead(createFormEntriesTool(readers.leads))
-    .registerRead(switchCompanyTool)
     .registerRead(newTopicTool)
     .registerWrite(createCustomerOperation(readers.customers))
     .registerWrite(updateCustomerOperation(readers.customers))

@@ -318,7 +318,7 @@ describe('regressões de revisão (memória, data da empresa, busca, limite e pr
 });
 
 describe('prompt: empresa e fiscal', () => {
-  const text = buildInstructions({ companyName: 'Empresa Fiscal', today: '2026-12-07', companyCount: 1, canWrite: true, pendingSummary: null, confirmation: 'POLL' });
+  const text = buildInstructions({ companies: [{ label: 'Empresa Fiscal', today: '2026-12-07' }], focus: 'Empresa Fiscal', canWrite: true, pendingSummaries: [], confirmation: 'POLL' });
 
   it('a constante do texto fixo é a aprovada', () => {
     expect(ONLY_ON_WEB_GUIDANCE).toBe('Por segurança, isso só pode ser feito no GestãoNF');

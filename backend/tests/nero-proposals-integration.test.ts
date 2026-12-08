@@ -79,7 +79,7 @@ describe('duas empresas no mesmo número (INV-2, teste 15)', () => {
     const there = await f.lead('Dora Filial', { email: 'dora@filial.test', companyId: other, serviceId: otherService.id });
     const theirProposal = await f.acceptedProposal(there.opportunityId, { companyId: other, items: [{ serviceId: otherService.id, quantity: '1.0000', unitPrice: '1000.00' }] });
     const here = await f.lead('Dora Matriz', { email: 'dora@matriz.test', serviceId: f.service.id });
-    const ctx = await f.neroContext({ companyCount: 2 });
+    const ctx = await f.neroContext();
     const item = [{ servico_id: f.service.id }];
     expect(refused(await one(ctx, 'criar_proposta', { negociacao_id: there.opportunityId, itens: item })).message).toBe('Negociação não encontrada');
     expect(refused(await one(ctx, 'criar_proposta', { cliente_id: otherCustomer.id, itens: item })).message).toBe('Cliente inválido ou inativo');

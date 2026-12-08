@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import * as s from '@gestaonf/database/schema';
+import { TurnScope } from '../src/assistant/company-scope.js';
 import { AgentOrchestrator, type TurnInput, type TurnOutcome } from '../src/assistant/agent-orchestrator.service.js';
 import type { ModelRequest, ModelResponse, NeroModel } from '../src/assistant/model/nero-model.js';
 import { DatabaseService } from '../src/database/database.module.js';
@@ -25,14 +26,16 @@ const call = (name: string, args: unknown, id = 'c1'): ModelResponse => ({ outpu
 const proposeCall = (ops: Array<[string, Record<string, unknown>]>) => call('propor_operacoes', { operacoes: ops.map(([operacao, dados]) => ({ operacao, dados_json: JSON.stringify(dados) })) }, 'proposal');
 async function turn(model: ScriptedModel, text: string) {
   const orchestrator = new AgentOrchestrator(f.app.get(DatabaseService), model, nero.registry, nero.actions);
-  const input: TurnInput = { history: [{ role: 'USER', content: text, source: 'TEXT', createdAt: new Date() }], pendingSummary: null };
-  return orchestrator.run(await f.neroContext(), input);
+  const input: TurnInput = { history: [{ role: 'USER', content: text, source: 'TEXT', createdAt: new Date() }], pendingSummaries: [] };
+  return orchestrator.run(TurnScope.fromContext(await f.neroContext()), input);
 }
 
 async function operationsOf(outcome: TurnOutcome) {
-  if (outcome.kind !== 'PROPOSAL') throw new Error(`Esperava proposta, recebi ${outcome.kind}`);
-  expect(outcome.summary).not.toMatch(UUID);
-  const [action] = await f.db.select().from(s.assistantActions).where(eq(s.assistantActions.id, outcome.actionId));
+  if (outcome.kind !== 'PROPOSALS') throw new Error(`Esperava proposta, recebi ${outcome.kind}`);
+  expect(outcome.items).toHaveLength(1);
+  const [proposal] = outcome.items;
+  expect(proposal.summary).not.toMatch(UUID);
+  const [action] = await f.db.select().from(s.assistantActions).where(eq(s.assistantActions.id, proposal.actionId));
   return action.operations ?? [];
 }
 const namesOf = async (outcome: TurnOutcome) => (await operationsOf(outcome)).map((op) => op.tool);
@@ -50,7 +53,7 @@ describe('roteiros', () => {
   it('"deixa em rascunho" vira proposta de criar_rascunho, sem identificador interno no resumo', async () => {
     const model = new ScriptedModel([proposeCall([['criar_rascunho', { cliente_id: f.customer.id, itens: [{ servico_id: f.service.id, valor_unitario: '1000.00' }] }]])]);
     const result = await turn(model, 'deixa em rascunho a venda de consultoria pro Roberto');
-    expect(result.outcome.kind).toBe('PROPOSAL');
+    expect(result.outcome.kind).toBe('PROPOSALS');
     expect(await namesOf(result.outcome)).toEqual(['criar_rascunho']);
     expect(model.requests[0].instructions).toContain('Quer que eu deixe a venda em rascunho ou vai me informar a forma de pagamento?');
   });

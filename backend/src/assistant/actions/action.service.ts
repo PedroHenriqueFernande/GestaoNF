@@ -2,11 +2,12 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { assistantActions, neroConversations, whatsappOutboundMessages, type NeroProposedOperation } from '@gestaonf/database/schema';
-import { and, desc, eq, gt, isNull, like, not, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, like, not, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { DatabaseService } from '../../database/database.module.js';
 import type { DbExecutor } from '../db-types.js';
 import type { ExecutionContext } from '../execution-context.js';
+import { FileUnavailableError } from '../media/received-media.service.js';
 import { ToolRegistry } from '../tools/registry.js';
 import type { OperationLog, OperationResult } from '../tools/types.js';
 import { VERSION_CONFLICT_MESSAGE } from '../tools/write-support.js';
@@ -16,13 +17,14 @@ import { assertPolicy, toolPolicy } from '../../permissions/actor.js';
 import { messageKeyId } from '../../whatsapp/waha.client.js';
 
 export type ProposedOperation = NeroProposedOperation;
-/** Onde uma decisão WAHA vale: conexão, geração, destinatário, vínculo, conversa, empresa e usuário. */
-export type DecisionScope = { connectionId: string; activationId: string; linkId: string; recipientId: string; conversationId: string; companyId: string; userId: string };
+/** Onde uma decisão WAHA vale: conexão, geração, destinatário, vínculo, conversa, empresas elegíveis do turno e usuário. */
+export type DecisionScope = { connectionId: string; activationId: string; linkId: string; recipientId: string; conversationId: string; companyIds: string[]; userId: string };
 export type TypedDecisionCheck = 'OK' | 'NOT_PENDING' | 'NOT_SEEN' | 'NOT_LAST' | 'QUOTE_MISMATCH';
 export type ProposeResult = { ok: true; actionId: string; summary: string } | { ok: false; cause: FailureCause };
 export type ConfirmResult =
   | { status: 'EXECUTED' | 'ALREADY_EXECUTED'; labels: string[] }
-  | { status: 'FAILED' | 'RETRYABLE'; cause: FailureCause }
+  /** `fixedReply`: a causa é um aviso pronto para o usuário (arquivo indisponível), sem passar pelo modelo. */
+  | { status: 'FAILED' | 'RETRYABLE'; cause: FailureCause; fixedReply?: true }
   | { status: 'NOT_PENDING'; current: string };
 
 const MAX_OPERATIONS = 10;
@@ -123,8 +125,9 @@ export class ActionService {
     const actionId = await this.database.db.transaction(async (tx) => {
       // Serializa propostas concorrentes da mesma conversa (o índice único parcial é a garantia final).
       await tx.select({ id: neroConversations.id }).from(neroConversations).where(eq(neroConversations.id, ctx.conversationId)).for('update');
+      // Uma proposta nova substitui só a pendente da mesma empresa (Spec D7).
       await tx.update(assistantActions).set({ status: 'SUPERSEDED', updatedAt: now })
-        .where(and(eq(assistantActions.conversationId, ctx.conversationId), eq(assistantActions.status, 'AWAITING_CONFIRMATION')));
+        .where(and(eq(assistantActions.conversationId, ctx.conversationId), eq(assistantActions.companyId, ctx.companyId), eq(assistantActions.status, 'AWAITING_CONFIRMATION')));
       const [action] = await tx.insert(assistantActions).values({
         assistantRunId: ctx.runId, companyId: ctx.companyId, userId: ctx.userId, conversationId: ctx.conversationId,
         toolName: 'propor_operacoes', riskLevel: 'WRITE', status: 'AWAITING_CONFIRMATION',
@@ -142,18 +145,26 @@ export class ActionService {
     return { ok: true, actionId, summary };
   }
 
-  /** Proposta pendente da conversa; expira automaticamente. */
-  async pending(conversationId: string) {
-    const [action] = await this.database.db.select().from(assistantActions)
+  /** Propostas pendentes da conversa, da mais antiga à mais nova (uma por empresa); as vencidas expiram aqui. */
+  async pendingAll(conversationId: string) {
+    const rows = await this.database.db.select().from(assistantActions)
       .where(and(eq(assistantActions.conversationId, conversationId), eq(assistantActions.status, 'AWAITING_CONFIRMATION')))
-      .orderBy(desc(assistantActions.createdAt)).limit(1);
-    if (!action) return null;
-    if (action.confirmationExpiresAt && action.confirmationExpiresAt <= new Date()) {
-      await this.database.db.update(assistantActions).set({ status: 'EXPIRED', updatedAt: new Date() })
-        .where(and(eq(assistantActions.id, action.id), eq(assistantActions.status, 'AWAITING_CONFIRMATION')));
-      return null;
+      .orderBy(asc(assistantActions.createdAt), asc(assistantActions.id));
+    const now = new Date();
+    const expired = rows.filter((action) => action.confirmationExpiresAt && action.confirmationExpiresAt <= now);
+    if (expired.length) {
+      await this.database.db.update(assistantActions).set({ status: 'EXPIRED', updatedAt: now })
+        .where(and(inArray(assistantActions.id, expired.map((action) => action.id)), eq(assistantActions.status, 'AWAITING_CONFIRMATION')));
     }
-    return action;
+    return rows.filter((action) => !expired.includes(action));
+  }
+
+  /** Empresa da proposta, lida da própria ação (da conversa e do usuário). Outra conversa, outro usuário ou id inválido: nulo. */
+  async companyOf(actionId: string, conversationId: string, userId: string) {
+    if (!isUuid(actionId)) return null;
+    const [action] = await this.database.db.select({ companyId: assistantActions.companyId }).from(assistantActions)
+      .where(and(eq(assistantActions.id, actionId), eq(assistantActions.conversationId, conversationId), eq(assistantActions.userId, userId))).limit(1);
+    return action?.companyId ?? null;
   }
 
   /** Última proposta da conversa em qualquer estado (para explicar que ela expirou ou foi substituída). */
@@ -186,10 +197,11 @@ export class ActionService {
    * Proposta do usuário nesta conversa e empresa identificada pelo hash da referência WAHA. Qualquer divergência de
    * conversa, empresa ou usuário é "não encontrada": a referência de outro contexto não revela nem age.
    */
-  async byReference(hash: string, scope: { conversationId: string; companyId: string; userId: string }) {
+  async byReference(hash: string, scope: { conversationId: string; companyIds: string[]; userId: string }) {
+    if (!scope.companyIds.length) return null;
     const [action] = await this.database.db.select().from(assistantActions)
       .where(and(eq(assistantActions.confirmationTokenHash, hash), eq(assistantActions.conversationId, scope.conversationId),
-        eq(assistantActions.companyId, scope.companyId), eq(assistantActions.userId, scope.userId))).limit(1);
+        inArray(assistantActions.companyId, scope.companyIds), eq(assistantActions.userId, scope.userId))).limit(1);
     return action ?? null;
   }
 
@@ -214,13 +226,14 @@ export class ActionService {
 
   /** Proposta apresentada pela enquete `pollMessageId`, só no mesmo escopo (conexão, ativação, destinatário, vínculo, conversa, empresa, usuário). */
   async byPoll(pollMessageId: string, scope: DecisionScope) {
+    if (!scope.companyIds.length) return null;
     const [row] = await this.database.db.select({ action: assistantActions }).from(whatsappOutboundMessages)
       .innerJoin(assistantActions, eq(assistantActions.id, whatsappOutboundMessages.assistantActionId))
       .where(and(eq(whatsappOutboundMessages.connectionId, scope.connectionId), eq(whatsappOutboundMessages.providerMessageId, pollMessageId),
         eq(whatsappOutboundMessages.messageType, 'POLL'), eq(whatsappOutboundMessages.activationId, scope.activationId),
         eq(whatsappOutboundMessages.linkId, scope.linkId), eq(whatsappOutboundMessages.recipientId, scope.recipientId),
         eq(whatsappOutboundMessages.conversationId, scope.conversationId), eq(assistantActions.conversationId, scope.conversationId),
-        eq(assistantActions.companyId, scope.companyId), eq(assistantActions.userId, scope.userId))).limit(1);
+        inArray(assistantActions.companyId, scope.companyIds), eq(assistantActions.userId, scope.userId))).limit(1);
     return row?.action ?? null;
   }
 
@@ -231,8 +244,9 @@ export class ActionService {
    */
   async typedDecisionCheck(actionId: string, scope: DecisionScope, inbound: { occurredAt: Date; quote: string | null | undefined }): Promise<TypedDecisionCheck> {
     const db = this.database.db, m = whatsappOutboundMessages;
+    if (!scope.companyIds.length) return 'NOT_PENDING';
     const [action] = await db.select({ id: assistantActions.id }).from(assistantActions).where(and(eq(assistantActions.id, actionId),
-      eq(assistantActions.conversationId, scope.conversationId), eq(assistantActions.companyId, scope.companyId), eq(assistantActions.userId, scope.userId),
+      eq(assistantActions.conversationId, scope.conversationId), inArray(assistantActions.companyId, scope.companyIds), eq(assistantActions.userId, scope.userId),
       eq(assistantActions.status, 'AWAITING_CONFIRMATION'), gt(assistantActions.confirmationExpiresAt, new Date()))).limit(1);
     if (!action) return 'NOT_PENDING';
     const recipient = and(eq(m.connectionId, scope.connectionId), eq(m.recipientId, scope.recipientId));
@@ -243,7 +257,7 @@ export class ActionService {
     // O horário é comparado no banco (microssegundos): trazê-lo para o JS o truncaria para milissegundos e quebraria a igualdade.
     const anchorTime = sql`(select ${m.createdAt} from ${m} where ${m.id} = ${anchor.id})`;
     const presentation = await db.select({ messageType: m.messageType, status: m.status, sentAt: m.sentAt, providerMessageId: m.providerMessageId })
-      .from(m).where(and(recipient, eq(m.conversationId, scope.conversationId), sql`${m.createdAt} = ${anchorTime}`));
+      .from(m).where(and(recipient, eq(m.conversationId, scope.conversationId), eq(m.assistantActionId, actionId), sql`${m.createdAt} = ${anchorTime}`));
     const text = presentation.find((row) => row.messageType === 'TEXT');
     if (!text?.sentAt || !['SENT', 'DELIVERED', 'READ'].includes(text.status)) return 'NOT_SEEN';
     if (inbound.occurredAt.getTime() < Math.floor(text.sentAt.getTime() / 1000) * 1000) return 'NOT_SEEN';
@@ -258,8 +272,38 @@ export class ActionService {
   }
 
   /** Executa o lote em uma transação. Clique repetido encontra EXECUTED e não grava de novo. */
+  /**
+   * Confirma a proposta. Antes da transação, as operações com `beforeConfirm` (arquivo recebido que ainda precisa ser
+   * baixado e guardado) rodam fora dela, depois de uma pré-checagem sem trava. Se o resultado não for EXECUTED nem
+   * ALREADY_EXECUTED, o que elas guardaram é desfeito.
+   */
   async confirm(actionId: string, ctx: ExecutionContext): Promise<ConfirmResult> {
     if (!isUuid(actionId)) return { status: 'NOT_PENDING', current: 'NOT_FOUND' };
+    const undos: { undo(): Promise<void> }[] = [];
+    const [current] = await this.database.db.select({ status: assistantActions.status, operations: assistantActions.operations, expiresAt: assistantActions.confirmationExpiresAt })
+      .from(assistantActions).where(and(eq(assistantActions.id, actionId), eq(assistantActions.conversationId, ctx.conversationId),
+        eq(assistantActions.userId, ctx.userId), eq(assistantActions.companyId, ctx.companyId))).limit(1);
+    if (current?.status === 'AWAITING_CONFIRMATION' && current.expiresAt && current.expiresAt > new Date()) {
+      try {
+        for (const operation of current.operations ?? []) {
+          const handler = this.registry.write(operation.tool);
+          if (handler?.beforeConfirm) undos.push(await handler.beforeConfirm(ctx, operation.args));
+        }
+      } catch (error) {
+        await Promise.allSettled(undos.map((item) => item.undo()));
+        if (!(error instanceof FileUnavailableError)) throw error;
+        const cause: FailureCause = { kind: 'VALIDATION', operationIndex: null, operation: null, message: error.message, fields: [] };
+        await this.database.db.update(assistantActions).set({ status: 'FAILED', failure: cause, updatedAt: new Date() })
+          .where(and(eq(assistantActions.id, actionId), eq(assistantActions.status, 'AWAITING_CONFIRMATION')));
+        return { status: 'FAILED', cause, fixedReply: true };
+      }
+    }
+    const result = await this.confirmInTransaction(actionId, ctx);
+    if (result.status !== 'EXECUTED' && result.status !== 'ALREADY_EXECUTED') await Promise.allSettled(undos.map((item) => item.undo()));
+    return result;
+  }
+
+  private async confirmInTransaction(actionId: string, ctx: ExecutionContext): Promise<ConfirmResult> {
     try {
       const { result, logs } = await this.database.db.transaction(async (tx): Promise<{ result: ConfirmResult; logs: OperationLog[] }> => {
         const [action] = await tx.select().from(assistantActions)

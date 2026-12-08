@@ -122,7 +122,7 @@ export async function setupNeroSales(prefix: string) {
     const [run] = await db.insert(s.assistantRuns).values({ inboxEventId: event.id, linkId: link.id, companyId: seed.companyId, userId, model: 'test' }).returning();
     const [conversation] = await db.insert(s.neroConversations).values({ linkId: link.id, userId }).returning();
     const ctx = await loadExecutionContext(db, { channel: 'WHATSAPP', userId, companyId: seed.companyId, companyLinkId: randomUUID(), companyName: 'Empresa de teste',
-      companyCount: 1, linkId: link.id, conversationId: conversation.id, runId: run.id });
+      linkId: link.id, conversationId: conversation.id, runId: run.id });
     if (!ctx) throw new Error('Contexto do Nero indisponível');
     return ctx;
   }

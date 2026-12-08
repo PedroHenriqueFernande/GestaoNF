@@ -14,7 +14,6 @@ export type ExecutionContext = {
   companyId: string;
   companyLinkId: string;
   companyName: string;
-  companyCount: number;
   linkId: string;
   conversationId: string;
   runId: string;

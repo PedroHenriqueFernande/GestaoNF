@@ -1474,6 +1474,8 @@ export const neroConversations = pgTable(
     // Lista de empresas apresentada ao usuário no WAHA (posição -> vínculo), gravada com a saída da pergunta.
     // A escolha por número resolve contra este snapshot, nunca contra a lista recalculada.
     companyOptions: jsonb('company_options').$type<{ position: number; companyLinkId: string }[]>(),
+    // Vínculos (whatsapp_link_companies.id) elegíveis quando a conversa foi aberta ou ampliada. company_id e company_link_id são só o foco.
+    companyScope: jsonb('company_scope').$type<string[]>(),
     lastActivityAt: timestamp('last_activity_at', { withTimezone: true }).defaultNow().notNull(),
     closedAt: timestamp('closed_at', { withTimezone: true }),
     closedReason: varchar('closed_reason', { length: 20 }),
@@ -1486,7 +1488,7 @@ export const neroConversations = pgTable(
     foreignKey({ name: 'nero_conversations_company_context_fk', columns: [table.companyLinkId, table.linkId, table.companyId, table.userId], foreignColumns: [whatsappLinkCompanies.id, whatsappLinkCompanies.linkId, whatsappLinkCompanies.companyId, whatsappLinkCompanies.userId] }).onDelete('restrict'),
     check('nero_conversations_context_chk', sql`(${table.companyLinkId} IS NULL) = (${table.companyId} IS NULL)`),
     check('nero_conversations_status_chk', sql`${table.status} IN ('AWAITING_COMPANY', 'ACTIVE', 'CLOSED')`),
-    check('nero_conversations_company_chk', sql`${table.status} <> 'ACTIVE' OR (${table.companyId} IS NOT NULL AND ${table.companyLinkId} IS NOT NULL)`),
+    check('nero_conversations_company_scope_chk', sql`${table.companyScope} IS NULL OR jsonb_typeof(${table.companyScope}) = 'array'`),
     check('nero_conversations_closed_chk', sql`(${table.status} = 'CLOSED') = (${table.closedAt} IS NOT NULL)`),
     check('nero_conversations_company_options_chk', sql`${table.companyOptions} IS NULL OR jsonb_typeof(${table.companyOptions}) = 'array'`),
     check('nero_conversations_reason_chk', sql`${table.closedReason} IS NULL OR ${table.closedReason} IN ('IDLE', 'NEW_TOPIC', 'COMPANY_SWITCH', 'LINK_REVOKED', 'TRANSPORT_SWITCH')`),
@@ -1783,7 +1785,8 @@ export const assistantRuns = pgTable(
     id: uuid('id').defaultRandom().primaryKey(),
     inboxEventId: uuid('inbox_event_id').notNull().references(() => whatsappInboxEvents.id, { onDelete: 'restrict' }),
     linkId: uuid('link_id').notNull().references(() => whatsappLinks.id, { onDelete: 'restrict' }),
-    companyId: uuid('company_id').notNull().references(() => companies.id, { onDelete: 'restrict' }),
+    // Nulo com mais de uma empresa elegível: a trilha por empresa fica em assistant_actions.
+    companyId: uuid('company_id').references(() => companies.id, { onDelete: 'restrict' }),
     userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'restrict' }),
     companyLinkId: uuid('company_link_id').references(() => whatsappLinkCompanies.id, { onDelete: 'restrict' }),
     requestId: uuid('request_id').references(() => whatsappRequests.id, { onDelete: 'restrict' }),
@@ -1844,7 +1847,7 @@ export const assistantActions = pgTable(
   },
   (table) => [
     index('assistant_actions_conversation_status_idx').on(table.conversationId, table.status),
-    uniqueIndex('assistant_actions_conversation_pending_uq').on(table.conversationId).where(sql`${table.status} = 'AWAITING_CONFIRMATION' AND ${table.conversationId} IS NOT NULL`),
+    uniqueIndex('assistant_actions_conversation_company_pending_uq').on(table.conversationId, table.companyId).where(sql`${table.status} = 'AWAITING_CONFIRMATION' AND ${table.conversationId} IS NOT NULL`),
     index('assistant_actions_run_idx').on(table.assistantRunId, table.createdAt),
     index('assistant_actions_confirmation_idx').on(table.confirmationTokenHash, table.confirmationExpiresAt),
     // Hash da referência de confirmação WAHA: único enquanto a linha da ação existir (a retenção só limpa argumentos e resumo).

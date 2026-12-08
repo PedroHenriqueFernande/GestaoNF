@@ -19,7 +19,7 @@ export class ToolRegistry {
     return this;
   }
 
-  readTools(ctx: ExecutionContext) { return [...this.reads.values()].filter((tool) => toolAllowed(ctx.actor, tool.permission) && (tool.available?.(ctx) ?? true)); }
+  readTools(ctx: ExecutionContext) { return [...this.reads.values()].filter((tool) => toolAllowed(ctx.actor, tool.permission)); }
   writeOperations(ctx: ExecutionContext) { return [...this.writes.values()].filter((operation) => toolAllowed(ctx.actor, operation.permission)); }
   /** Todas as ferramentas registradas, sem filtro (fitness 3 e teste da tabela). */
   all(): (ReadTool | WriteOperation)[] { return [...this.reads.values(), ...this.writes.values()]; }

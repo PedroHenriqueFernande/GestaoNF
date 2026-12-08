@@ -1,7 +1,7 @@
 // backend/src/assistant/conversation.service.ts
-import { Inject, Injectable } from '@nestjs/common';
-import { neroConversations, neroMessages, whatsappConnections, whatsappInboxEvents, whatsappLinks } from '@gestaonf/database/schema';
-import { and, asc, desc, eq, gte, isNull, lt, ne, or } from 'drizzle-orm';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { assistantActions, neroConversations, neroMessages, whatsappConnections, whatsappInboxEvents, whatsappLinks } from '@gestaonf/database/schema';
+import { and, desc, eq, gte, isNull, lt, ne, or } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.module.js';
 import type { DbExecutor } from './db-types.js';
 
@@ -23,7 +23,7 @@ function positiveNumber(name: string, fallback: number) {
 
 const idleMs = () => positiveNumber('NERO_CONVERSATION_IDLE_MIN', 60) * 60_000;
 const historyLimit = () => positiveNumber('NERO_HISTORY_LIMIT', 30);
-const SELECTION_MEMORY = 'Empresa selecionada para esta conversa.';
+const scopeOf = (eligible: readonly CompanyRef[]) => [...new Set(eligible.map((item) => item.companyLinkId))].sort();
 // A origem pode ser redigida depois do append, antes da próxima varredura das mensagens.
 const currentOrigin = () => or(isNull(neroMessages.inboxEventId), and(
   isNull(whatsappInboxEvents.redactedAt), gte(whatsappInboxEvents.receivedAt, new Date(Date.now() - 30 * 86_400_000)),
@@ -31,6 +31,8 @@ const currentOrigin = () => or(isNull(neroMessages.inboxEventId), and(
 
 @Injectable()
 export class ConversationService {
+  private readonly logger = new Logger(ConversationService.name);
+
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService) {}
 
   private async openOf(linkId: string) {
@@ -51,10 +53,14 @@ export class ConversationService {
       .where(and(eq(neroConversations.id, conversationId), ne(neroConversations.status, 'CLOSED')));
   }
 
-  async open(link: LinkRef, company: CompanyRef | null, now = new Date()) {
+  /** A conversa nasce ativa e sem trava de empresa. O foco só existe de início quando há uma empresa elegível. */
+  async open(link: LinkRef, eligible: CompanyRef[], now = new Date()) {
+    // Escopo vazio nunca é gravado: sem empresa elegível não há conversa.
+    if (!eligible.length) throw new Error('Conversa sem empresa elegível');
+    const focus = eligible.length === 1 ? eligible[0] : null;
     const [created] = await this.database.db.insert(neroConversations).values({
-      linkId: link.id, userId: link.userId, activationId: await this.activationOf(link.id), status: company ? 'ACTIVE' : 'AWAITING_COMPANY',
-      companyId: company?.companyId ?? null, companyLinkId: company?.companyLinkId ?? null, lastActivityAt: now,
+      linkId: link.id, userId: link.userId, activationId: await this.activationOf(link.id), status: 'ACTIVE',
+      companyId: focus?.companyId ?? null, companyLinkId: focus?.companyLinkId ?? null, companyScope: scopeOf(eligible), lastActivityAt: now,
     }).onConflictDoNothing().returning();
     if (created) return created;
     const existing = await this.openOf(link.id);
@@ -62,59 +68,64 @@ export class ConversationService {
     return existing;
   }
 
-  /** Retoma a conversa aberta ou abre outra (expiração, empresa sem acesso). Uma empresa elegível dispensa a pergunta. */
-  async resumeOrOpen(link: LinkRef, eligible: CompanyRef[], now = new Date(), selection: { eventId?: string; defer?: boolean } = {}) {
+  /**
+   * Retoma a conversa aberta ou abre outra (expiração, troca de ativação, empresa que saiu do escopo).
+   * O escopo da conversa acompanha as empresas elegíveis: ampliar mantém a conversa; perder qualquer empresa a fecha.
+   */
+  async resumeOrOpen(link: LinkRef, eligible: CompanyRef[], now = new Date()) {
+    if (!eligible.length) throw new Error('Conversa sem empresa elegível');
     let existing: Conversation | null = await this.openOf(link.id);
     // Conversa de outra geração não continua: a ativação mudou desde que ela foi aberta.
     if (existing && existing.activationId !== await this.activationOf(link.id)) {
       await this.close(existing.id, 'TRANSPORT_SWITCH', now);
       existing = null;
     }
-    if (existing) {
-      if (existing.lastActivityAt.getTime() < now.getTime() - idleMs()) await this.close(existing.id, 'IDLE', now);
-      else if (existing.status === 'ACTIVE' && !eligible.some((item) => item.companyLinkId === existing.companyLinkId)) await this.close(existing.id, 'LINK_REVOKED', now);
-      else if (existing.status === 'AWAITING_COMPANY' && eligible.length === 1) {
-        // O áudio ainda precisa ser transcrito para saber se esta entrada é escolha ou pedido.
-        if (selection.defer) return existing;
-        const selected = await this.selectCompany(existing.id, eligible[0], selection.eventId);
-        return selected ?? existing;
-      } else return existing;
+    if (existing && existing.lastActivityAt.getTime() < now.getTime() - idleMs()) {
+      await this.close(existing.id, 'IDLE', now);
+      existing = null;
     }
-    return this.open(link, eligible.length === 1 ? eligible[0] : null, now);
+    if (existing) {
+      const synced = await this.syncScope(existing.id, eligible, now);
+      if (synced) return synced;
+    }
+    return this.open(link, eligible, now);
   }
 
-  /** A conversa foi aberta porque a anterior (a mais recente encerrada do vínculo) trocou de empresa. */
-  async openedByCompanySwitch(conversation: Pick<Conversation, 'id' | 'linkId'>) {
-    const [previous] = await this.database.db.select({ reason: neroConversations.closedReason }).from(neroConversations)
-      .where(and(eq(neroConversations.linkId, conversation.linkId), eq(neroConversations.status, 'CLOSED'), ne(neroConversations.id, conversation.id)))
-      .orderBy(desc(neroConversations.closedAt)).limit(1);
-    return previous?.reason === 'COMPANY_SWITCH';
-  }
-
-  async selectCompany(conversationId: string, company: CompanyRef, selectionEventId?: string) {
+  /**
+   * Alinha o escopo da conversa às empresas elegíveis, sob a trava da linha. Devolve a conversa atualizada, ou nulo se
+   * ela foi fechada (perdeu empresa do escopo ou do foco legado). As propostas pendentes são invalidadas no mesmo commit.
+   */
+  private async syncScope(conversationId: string, eligible: CompanyRef[], now: Date): Promise<Conversation | null> {
+    const wanted = scopeOf(eligible);
     return this.database.db.transaction(async (tx) => {
-      const [selected] = await tx.update(neroConversations)
-        .set({ status: 'ACTIVE', companyId: company.companyId, companyLinkId: company.companyLinkId, lastActivityAt: new Date(), updatedAt: new Date() })
-        .where(and(eq(neroConversations.id, conversationId), eq(neroConversations.status, 'AWAITING_COMPANY'))).returning();
-      if (selected && selectionEventId) await this.append(conversationId, [{ role: 'TOOL', source: 'SYSTEM',
-        content: SELECTION_MEMORY, inboxEventId: selectionEventId }], tx);
-      return selected ?? null;
+      const [current] = await tx.select().from(neroConversations).where(eq(neroConversations.id, conversationId)).for('update');
+      if (!current || current.status === 'CLOSED') return null;
+      // Conversa legada, sem escopo: o foco era a única empresa dela.
+      const previous = current.companyScope ?? (current.companyLinkId ? [current.companyLinkId] : []);
+      const lost = previous.filter((id) => !wanted.includes(id));
+      if (lost.length) {
+        await this.close(current.id, 'LINK_REVOKED', now, tx);
+        await tx.update(assistantActions).set({ status: 'SUPERSEDED', updatedAt: now })
+          .where(and(eq(assistantActions.conversationId, current.id), eq(assistantActions.status, 'AWAITING_CONFIRMATION')));
+        this.logger.warn({ event: 'nero_company_scope_closed', conversationId: current.id, removedCount: lost.length });
+        return null;
+      }
+      const focus = !current.companyLinkId && eligible.length === 1 ? eligible[0] : null;
+      const unchanged = current.status === 'ACTIVE' && !current.companyOptions && !focus
+        && current.companyScope?.length === wanted.length && current.companyScope.every((id, index) => id === wanted[index]);
+      if (unchanged) return current;
+      const [updated] = await tx.update(neroConversations).set({
+        status: 'ACTIVE', companyOptions: null, companyScope: wanted, updatedAt: now,
+        ...(focus ? { companyId: focus.companyId, companyLinkId: focus.companyLinkId } : {}),
+      }).where(eq(neroConversations.id, current.id)).returning();
+      return updated;
     });
   }
 
-  /** Identifica a entrada que realizou a seleção durável; outros cliques antigos não retomam o pedido. */
-  async selectedByEvent(conversationId: string, eventId: string) {
-    const [found] = await this.database.db.select({ id: neroMessages.id }).from(neroMessages).where(and(
-      eq(neroMessages.conversationId, conversationId), eq(neroMessages.inboxEventId, eventId),
-      eq(neroMessages.role, 'TOOL'), eq(neroMessages.source, 'SYSTEM'), eq(neroMessages.content, SELECTION_MEMORY),
-    )).limit(1);
-    return Boolean(found);
-  }
-
-  /** Grava a lista de empresas apresentada (WAHA), no mesmo commit da saída que a mostrou. A escolha por número resolve contra ela. */
-  async setCompanyOptions(conversationId: string, options: { position: number; companyLinkId: string }[], executor: DbExecutor = this.database.db) {
-    await executor.update(neroConversations).set({ companyOptions: options, updatedAt: new Date() })
-      .where(and(eq(neroConversations.id, conversationId), eq(neroConversations.status, 'AWAITING_COMPANY')));
+  /** Foco da conversa: a empresa da última chamada que rodou numa empresa só. É dica e nunca autoriza nada. */
+  async setFocus(conversationId: string, company: CompanyRef, executor: DbExecutor = this.database.db) {
+    await executor.update(neroConversations).set({ companyId: company.companyId, companyLinkId: company.companyLinkId, updatedAt: new Date() })
+      .where(and(eq(neroConversations.id, conversationId), eq(neroConversations.status, 'ACTIVE')));
   }
 
   async touch(conversationId: string, now = new Date(), executor: DbExecutor = this.database.db) {
@@ -136,17 +147,6 @@ export class ConversationService {
       .where(and(eq(neroMessages.conversationId, conversationId), currentOrigin()))
       .orderBy(desc(neroMessages.seq)).limit(historyLimit());
     return rows.reverse().map((row) => ({ ...row, role: row.role as ConversationRole }));
-  }
-
-  /** Mensagens do usuário após a última resposta do Nero (o pedido em aberto). */
-  async trailingUserMessages(conversationId: string) {
-    const messages = await this.database.db.select({ message: neroMessages }).from(neroMessages)
-      .leftJoin(whatsappInboxEvents, eq(whatsappInboxEvents.id, neroMessages.inboxEventId))
-      .where(and(eq(neroMessages.conversationId, conversationId), currentOrigin())).orderBy(asc(neroMessages.seq));
-    const rows = messages.map(({ message }) => message);
-    const lastAssistant = rows.map((row) => row.role).lastIndexOf('ASSISTANT');
-    // O arquivo pertence à empresa em que foi recebido.
-    return rows.slice(lastAssistant + 1).filter((row) => row.role === 'USER' && row.source !== 'MEDIA');
   }
 
   /** Retenção: apaga o conteúdo das conversas mais antigo que o prazo. */

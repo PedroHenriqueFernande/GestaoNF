@@ -546,7 +546,7 @@ describe('confirmações concorrentes não escondem conflito (Spec 10, 14.7)', (
 });
 
 describe('prompt (Spec seção 12)', () => {
-  const base = { companyName: 'Empresa de teste', today: '2041-01-15', companyCount: 1, pendingSummary: null };
+  const base = { companies: [{ label: 'Empresa de teste', today: '2041-01-15' }], focus: 'Empresa de teste', pendingSummaries: [] };
   it('traz o dia da semana, os temas novos e a seção "Leads e agenda" só para quem grava', () => {
     const text = buildInstructions({ ...base, canWrite: true });
     expect(text).toContain('Data de hoje no fuso da empresa: 2041-01-15 (terça-feira).');

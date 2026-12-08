@@ -4,7 +4,6 @@ import { eq } from 'drizzle-orm';
 import * as s from '@gestaonf/database/schema';
 import type { ProposeResult } from '../src/assistant/actions/action.service.js';
 import type { ExecutionContext } from '../src/assistant/execution-context.js';
-import { companyQuestion, resolveWahaCompany } from '../src/assistant/company-selection.js';
 import { brDate, money } from '../src/assistant/nero-format.js';
 import { describeFields } from '../src/assistant/tools/write-support.js';
 import { setupNeroSales, type Fixture } from './nero-sales-fixture.js';
@@ -96,28 +95,6 @@ describe('retrocompatibilidade (Spec seção 8)', () => {
 });
 
 describe('textos fixos sem banco', () => {
-  const options = [
-    { companyId: 'c1', companyLinkId: 'l1', tradeName: 'Alfa' },
-    { companyId: 'c2', companyLinkId: 'l2', tradeName: 'Beta' },
-  ];
-
-  it('WAHA: lista "1. Empresa"; a resposta "1." ou "2" continua escolhendo', () => {
-    const question = companyQuestion(options, 'TEXT');
-    expect(question.body).toBe('Para qual empresa?\n\n1. Alfa\n2. Beta\n\nResponda com o número.');
-    expect(resolveWahaCompany(question.snapshot ?? null, options, '1.')).toEqual(options[0]);
-    expect(resolveWahaCompany(question.snapshot ?? null, options, '2')).toEqual(options[1]);
-  });
-
-  it('Meta: quando os títulos colidem, a lista numerada também usa "1. Empresa"', () => {
-    const clash = [
-      { companyId: 'c1', companyLinkId: 'l1', tradeName: 'Empresa de Serviços Gerais A' },
-      { companyId: 'c2', companyLinkId: 'l2', tradeName: 'Empresa de Serviços Gerais B' },
-    ];
-    const question = companyQuestion(clash);
-    expect(question.buttons).toBeUndefined();
-    expect(question.body).toBe('Para qual empresa?\n\n1. Empresa de Serviços Gerais A\n2. Empresa de Serviços Gerais B\n\nResponda com o número.');
-  });
-
   it('rótulos de anexo do Simples entre parênteses', () => {
     expect(describeFields({ simplesActivityCode: '12' })).toBe('Categoria da atividade no Simples Nacional: Construção civil (Anexo III)');
     expect(describeFields({ simplesActivityCode: '09' })).toBe('Categoria da atividade no Simples Nacional: Serviços sujeitos ao Fator R (Anexo III ou V)');

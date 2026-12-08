@@ -98,14 +98,14 @@ export async function setupNeroCrm(prefix: string) {
     return String(created.meetingId);
   }
   /** Contexto de execução do Nero com vínculo, evento, execução e conversa reais (FKs de assistant_actions). */
-  async function neroContext(options: { userId?: string; companyId?: string; companyCount?: number; today?: string } = {}): Promise<ExecutionContext> {
+  async function neroContext(options: { userId?: string; companyId?: string; today?: string } = {}): Promise<ExecutionContext> {
     const userId = options.userId ?? seed.ownerId, companyId = options.companyId ?? seed.companyId;
     const [link] = await db.insert(s.whatsappLinks).values({ connectionId: connection.id, userId, senderId: randomUUID() }).returning();
     const [event] = await db.insert(s.whatsappInboxEvents).values({ connectionId: connection.id, providerMessageId: randomUUID(), senderId: link.senderId, eventType: 'MESSAGE', messageType: 'text', messageText: 'teste', payload: {} }).returning();
     const [run] = await db.insert(s.assistantRuns).values({ inboxEventId: event.id, linkId: link.id, companyId, userId, model: 'test' }).returning();
     const [conversation] = await db.insert(s.neroConversations).values({ linkId: link.id, userId }).returning();
     const ctx = await loadExecutionContext(db, { channel: 'WHATSAPP', userId, companyId, companyLinkId: randomUUID(), companyName: 'Empresa de teste',
-      companyCount: options.companyCount ?? 1, linkId: link.id, conversationId: conversation.id, runId: run.id });
+      linkId: link.id, conversationId: conversation.id, runId: run.id });
     if (!ctx) throw new Error('Contexto do Nero indisponível');
     return options.today ? { ...ctx, today: options.today } : ctx;
   }

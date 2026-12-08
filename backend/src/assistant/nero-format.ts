@@ -21,11 +21,6 @@ export function fileSize(bytes: number) {
     : `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
 }
 
-/** Nome da empresa no topo apenas para quem tem várias empresas vinculadas. */
-export function withCompanyHeader(text: string, companyName: string, companyCount: number) {
-  return companyCount > 1 ? `${bold(companyName)}\n${text}` : text;
-}
-
 /** ID do botão clicado, a partir do payload da mensagem recebida da Meta. */
 export function buttonReplyId(payload: unknown): string | null {
   const interactive = (payload as { interactive?: { button_reply?: { id?: unknown } } } | null)?.interactive;

@@ -5,7 +5,7 @@ import type { ToolPermission } from '../../permissions/actor.js';
 import type { ExecutionContext } from '../execution-context.js';
 import type { OutboundDocument } from '../../whatsapp/whatsapp-outbound.service.js';
 
-export type ToolControl = { kind: 'SWITCH_COMPANY'; companyName: string | null } | { kind: 'NEW_TOPIC' };
+export type ToolControl = { kind: 'NEW_TOPIC' };
 
 /** Documento enviado com a resposta do turno. O título é uma legenda curta, sem IDs. */
 export type OutgoingDocument = OutboundDocument & { title: string };
@@ -21,8 +21,8 @@ export type ReadTool = {
   parameters: Record<string, unknown>;
   /** Permissão exigida (Spec 9). Filtra o catálogo enviado ao modelo. */
   permission: ToolPermission;
-  /** Condição de contexto que não é permissão (só `trocar_empresa`: mais de uma empresa). */
-  available?(ctx: ExecutionContext): boolean;
+  /** Ferramenta da conversa, não de uma empresa: dispensa o parâmetro `empresa` (Spec D14). */
+  scope?: 'CONVERSATION';
   /** O orquestrador aplica o limite de documentos do turno antes de executar a ferramenta. */
   sendsDocument?: true;
   run(ctx: ExecutionContext, args: unknown): Promise<ToolResult>;
@@ -66,4 +66,9 @@ export type WriteOperation<A = any> = {
    * operações com efeito externo (ex.: emissão fiscal) só validam quando dryRun = true.
    */
   execute(tx: DbExecutor, ctx: ExecutionContext, args: A, options: OperationOptions): Promise<OperationResult>;
+  /**
+   * Preparo com I/O externo, fora da transação, só na confirmação. Recebe os argumentos como foram propostos (podem ter
+   * `{"$ref": n}`, resolvidos só dentro da transação). Devolve como desfazer se a confirmação não executar.
+   */
+  beforeConfirm?(ctx: ExecutionContext, rawArgs: Record<string, unknown>): Promise<{ undo(): Promise<void> }>;
 };

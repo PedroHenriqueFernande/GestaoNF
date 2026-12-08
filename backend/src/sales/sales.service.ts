@@ -657,9 +657,9 @@ export class SalesService {
     return { log: { event: 'sale_draft_discarded', companyId, saleId: id, orderCode: sale.orderCode, userId, sourceProposalId: sale.sourceProposalId } };
   }
 
-  /** Acrescenta anexos sob a trava da venda e incrementa a versão usada pelo editor. */
-  async attachFilesInTx(tx: SalesTx, actor: Actor, saleId: string, fileIds: string[], entry: string) {
-    const { companyId, userId } = actor;
+  /** Regras para a venda receber anexos (permissão, situação e trava fiscal), sob a trava da venda. Devolve a venda. */
+  async assertCanAttachInTx(tx: SalesTx, actor: Actor, saleId: string, entry: string) {
+    const { companyId } = actor;
     const { sale } = await this.lockSaleAndProposalInTx(tx, companyId, saleId);
     requirePermission(actor, 'sales.attachments_view', entry);
     if (sale.status === 'CANCELED') throw new ConflictException('Pedido cancelado não recebe anexos');
@@ -670,6 +670,13 @@ export class SalesService {
       const fiscalState = await saleFiscalState(tx, companyId, saleId);
       if (!fiscalState.canEditSale) throw new ConflictException(fiscalState.lockReason);
     }
+    return sale;
+  }
+
+  /** Acrescenta anexos sob a trava da venda e incrementa a versão usada pelo pedido. */
+  async attachFilesInTx(tx: SalesTx, actor: Actor, saleId: string, fileIds: string[], entry: string) {
+    const { companyId, userId } = actor;
+    const sale = await this.assertCanAttachInTx(tx, actor, saleId, entry);
     const files = await this.files.attachToSaleInTx(tx, { companyId, userId }, saleId, fileIds);
     const [updated] = await tx.update(sales).set({ version: sale.version + 1, updatedAt: new Date() })
       .where(and(eq(sales.companyId, companyId), eq(sales.id, saleId))).returning();

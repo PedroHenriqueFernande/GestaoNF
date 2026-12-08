@@ -75,11 +75,9 @@ export class OutboxDispatcherService {
     }
   }
 
-  private async dispatchBatch() {
-    await this.reconcile();
-    // Todos os tópicos deste despachante são do WhatsApp: sem provedor selecionado nada é publicado.
-    if (readWhatsAppConfig().provider === 'OFF') return;
-    const stalePublication = new Date(Date.now() - 5 * 60_000);
+  /** Candidatos a despacho: entradas, saídas sem predecessor e saídas cujo predecessor terminou. */
+  async dispatchCandidates(now = new Date(), limit = 50) {
+    const stalePublication = new Date(now.getTime() - 5 * 60_000);
     const predecessorKey = sql<string>`${integrationOutbox.payload}->>'predecessorLogicalKey'`;
     const previousOutbox = alias(integrationOutbox, 'previous_outbox');
     const previousOutboxClosed = this.database.db.select({ id: previousOutbox.id }).from(previousOutbox)
@@ -87,16 +85,24 @@ export class OutboxDispatcherService {
         inArray(previousOutbox.state, ['COMPLETED', 'FAILED'])));
     const predecessorFinished = this.database.db.select({ id: whatsappOutboundMessages.id }).from(whatsappOutboundMessages)
       .where(and(eq(whatsappOutboundMessages.logicalKey, predecessorKey), or(
-        inArray(whatsappOutboundMessages.status, ['SENT', 'DELIVERED', 'READ', 'FAILED']),
+        // UNKNOWN libera só texto e botões: arquivo e enquete dependentes já foram cancelados no mesmo commit do UNKNOWN (markUnknown).
+        inArray(whatsappOutboundMessages.status, ['SENT', 'DELIVERED', 'READ', 'FAILED', 'UNKNOWN']),
         // Revogar o vínculo pode cancelar a mensagem antes de o job em voo fechar.
         and(eq(whatsappOutboundMessages.status, 'CANCELED'), exists(previousOutboxClosed)),
       )));
-    const candidates = await this.database.db.select().from(integrationOutbox)
+    return this.database.db.select().from(integrationOutbox)
       .where(and(inArray(integrationOutbox.topic, ['whatsapp.inbound', 'whatsapp.outbound']), or(
-        and(eq(integrationOutbox.state, 'PENDING'), lte(integrationOutbox.availableAt, new Date())),
+        and(eq(integrationOutbox.state, 'PENDING'), lte(integrationOutbox.availableAt, now)),
         and(eq(integrationOutbox.state, 'PUBLISHED'), isNull(integrationOutbox.completedAt), lt(integrationOutbox.publishedAt, stalePublication)),
       ), or(eq(integrationOutbox.topic, 'whatsapp.inbound'), isNull(predecessorKey), exists(predecessorFinished))))
-      .orderBy(asc(integrationOutbox.createdAt)).limit(50);
+      .orderBy(asc(integrationOutbox.createdAt)).limit(limit);
+  }
+
+  private async dispatchBatch() {
+    await this.reconcile();
+    // Todos os tópicos deste despachante são do WhatsApp: sem provedor selecionado nada é publicado.
+    if (readWhatsAppConfig().provider === 'OFF') return;
+    const candidates = await this.dispatchCandidates();
     for (const candidate of candidates) {
       if (candidate.state === 'PUBLISHED' && !(await this.settleStale(candidate))) continue;
       const [claimed] = await this.database.db.update(integrationOutbox)

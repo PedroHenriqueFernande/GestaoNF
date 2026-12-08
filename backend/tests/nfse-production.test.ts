@@ -832,7 +832,7 @@ describe('migração 0069 (Spec §10)', () => {
   it('limpa sales.fiscal_series_id e cria os índices parciais da trava', async () => {
     const t = await createTestDatabase('nfse_migration');
     try {
-      await t.migrate(t.pending() - 2); // para na 0068
+      await t.migrate(t.pending() - 3); // para na 0068 (0069, 0070 e 0071 pendentes)
       const world = await createWorld(t.db);
       const sale = await createConfirmedSale(t.db, world);
       await t.db.update(s.sales).set({ fiscalSeriesId: world.series.id }).where(eq(s.sales.id, sale.id));

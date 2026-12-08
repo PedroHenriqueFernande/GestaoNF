@@ -28,6 +28,12 @@ type ReceivedPutClaim = { file: StoredFile; lease: { token: string; deadline: nu
 const PUT_RESULT_POLL_MS = 200;
 const PUT_LEASE_MS = R2_PUT_TIMEOUT_MS + CLEANUP_GRACE_MS;
 const databaseNow = sql`clock_timestamp()`;
+/**
+ * Chave do pedido de um arquivo descartado sem venda: liberada para o mesmo pedido poder guardar o arquivo de novo. Sem isso o
+ * pedido seguinte encontraria a linha em DELETING (`previousUpload`) e o evento do arquivo ficaria envenenado. Só vale para arquivo
+ * recebido pelo Nero (`staging_key` com o prefixo `nero/`): o envio da web mantém a chave e o replay da mesma Idempotency-Key segue Gone.
+ */
+const releasedRequestKey = sql`CASE WHEN ${storedFiles.stagingKey} LIKE 'nero/%' THEN left(${storedFiles.requestKey}, 80) || ':released:' || ${storedFiles.id} ELSE ${storedFiles.requestKey} END`;
 const putLeaseAvailable = or(isNull(storedFiles.putLeaseUntil), lte(storedFiles.putLeaseUntil, databaseNow));
 
 export function publicFile(row: StoredFile) {
@@ -271,9 +277,19 @@ export class FilesService {
       const row = await this.file(ctx, id, tx, true);
       if (row.saleId) throw new ConflictException('Remova este anexo pelo editor da venda e salve as alterações');
       if (['DELETING', 'DELETED'].includes(row.status)) return;
-      await tx.update(storedFiles).set({ status: 'DELETING', deletedAt: new Date(), updatedAt: new Date() }).where(eq(storedFiles.id, id));
+      await tx.update(storedFiles).set({ status: 'DELETING', deletedAt: new Date(), updatedAt: new Date(), requestKey: releasedRequestKey }).where(eq(storedFiles.id, id));
     });
     // Deletion is durable: worker retries transient R2 failures. No new download links after this point.
+  }
+  /**
+   * Descarta, na transação do chamador, um arquivo recebido ainda sem venda (o worker apaga o objeto). False se já foi
+   * anexado ou não está pronto. A chave do pedido é liberada (`releasedRequestKey`), como em `remove`.
+   */
+  async discardUnattachedInTx(tx: Tx, ctx: FileContext, id: string): Promise<boolean> {
+    const now = new Date();
+    const [row] = await tx.update(storedFiles).set({ status: 'DELETING', deletedAt: now, updatedAt: now, requestKey: releasedRequestKey }).where(and(eq(storedFiles.id, id), eq(storedFiles.companyId, ctx.companyId), eq(storedFiles.createdByUserId, ctx.userId),
+      isNull(storedFiles.saleId), eq(storedFiles.status, 'READY'))).returning({ id: storedFiles.id });
+    return !!row;
   }
   async syncSaleInTx(tx: Tx, ctx: FileContext, saleId: string, attachmentIds: string[] | undefined) {
     if (attachmentIds === undefined) return;

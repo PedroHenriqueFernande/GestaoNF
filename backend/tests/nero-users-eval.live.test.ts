@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as s from '@gestaonf/database/schema';
 import { ActionService } from '../src/assistant/actions/action.service.js';
+import { TurnScope } from '../src/assistant/company-scope.js';
 import { AgentOrchestrator, type TurnInput } from '../src/assistant/agent-orchestrator.service.js';
 import { OpenAINeroModel, type ModelRequest } from '../src/assistant/model/nero-model.js';
 import { ONLY_ON_WEB_GUIDANCE } from '../src/assistant/prompt.js';
@@ -81,14 +82,14 @@ async function ask(scenario: string, text: string, userId = seed.ownerId) {
   const registry = createTestNeroRegistry(app);
   const database = app.get(DatabaseService);
   const orchestrator = new AgentOrchestrator(database, model, registry, new ActionService(database, registry));
-  const input: TurnInput = { history: [{ role: 'USER', content: text, source: 'TEXT', createdAt: new Date() }], pendingSummary: null };
-  const { outcome } = await orchestrator.run(await createNeroContext(db, { userId, companyId: seed.companyId, companyName: 'Empresa Alfa', companyCount: 2 }), input);
+  const input: TurnInput = { history: [{ role: 'USER', content: text, source: 'TEXT', createdAt: new Date() }], pendingSummaries: [] };
+  const { outcome } = await orchestrator.run(TurnScope.fromContext(await createNeroContext(db, { userId, companyId: seed.companyId, companyName: 'Empresa Alfa' })), input);
   let ops: { tool: string; args: Record<string, unknown> }[] = [];
-  if (outcome.kind === 'PROPOSAL') {
-    const [action] = await db.select().from(s.assistantActions).where(eq(s.assistantActions.id, outcome.actionId));
+  if (outcome.kind === 'PROPOSALS') {
+    const [action] = await db.select().from(s.assistantActions).where(eq(s.assistantActions.id, outcome.items[0].actionId));
     ops = (action.operations ?? []) as typeof ops;
   }
-  const reply = outcome.kind === 'PROPOSAL' ? outcome.summary : outcome.kind === 'REPLY' ? outcome.text : '';
+  const reply = outcome.kind === 'PROPOSALS' ? outcome.items[0].summary : outcome.kind === 'REPLY' ? outcome.text : '';
   if (outcome.kind === 'REPLY') expect(dashOutsideToolData(outcome.text, model.toolOutputs), `${scenario}: travessão na resposta do Nero`).toBe(false);
   console.info(JSON.stringify({ scenario, outcome: outcome.kind, calls: model.calls, ops: ops.map((op) => op.tool) }));
   expect(reply.match(UUID), scenario).toBeNull();

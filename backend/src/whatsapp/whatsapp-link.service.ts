@@ -27,7 +27,7 @@ export class WhatsAppLinkService {
 
   /** Empresas vinculadas a este número com vínculo e acesso ativos, antes da permissão do Nero. */
   private linkedCompanies(linkId: string, userId: string) {
-    return this.database.db.select({ companyLinkId: whatsappLinkCompanies.id, companyId: companies.id, tradeName: companies.tradeName })
+    return this.database.db.select({ companyLinkId: whatsappLinkCompanies.id, companyId: companies.id, tradeName: companies.tradeName, taxId: companies.taxId })
       .from(whatsappLinkCompanies).innerJoin(whatsappLinks, eq(whatsappLinks.id, whatsappLinkCompanies.linkId))
       .innerJoin(companies, eq(companies.id, whatsappLinkCompanies.companyId))
       .innerJoin(companyUsers, and(eq(companyUsers.companyId, companies.id), eq(companyUsers.userId, whatsappLinkCompanies.userId)))
@@ -288,9 +288,15 @@ export class WhatsAppLinkService {
     if (message.companyId && !eligible.some((item) => item.companyId === message.companyId && item.companyLinkId === message.companyLinkId)) return false;
     if (message.companyLinkId && !message.companyId) return false;
     if (message.conversationId) {
-      const [conversation] = await this.database.db.select({ companyId: neroConversations.companyId, companyLinkId: neroConversations.companyLinkId })
+      const [conversation] = await this.database.db.select({ companyId: neroConversations.companyId, companyLinkId: neroConversations.companyLinkId, companyScope: neroConversations.companyScope })
         .from(neroConversations).where(and(eq(neroConversations.id, message.conversationId), eq(neroConversations.linkId, message.linkId), eq(neroConversations.userId, identity.userId))).limit(1);
       if (!conversation) return false;
+      // Escopo da conversa: perder qualquer empresa dele bloqueia toda saída, inclusive as já enfileiradas (revogação pela web, pelo admin ou por perda do nero.use).
+      if (conversation.companyScope) {
+        if (!conversation.companyScope.every((id) => eligible.some((item) => item.companyLinkId === id))) return false;
+        return !message.companyLinkId || conversation.companyScope.includes(message.companyLinkId);
+      }
+      // Conversa legada, sem escopo: a empresa da saída precisa ser a do foco.
       if (message.companyId) return conversation.companyId === message.companyId && conversation.companyLinkId === message.companyLinkId;
       return true;
     }

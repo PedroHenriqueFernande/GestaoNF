@@ -78,3 +78,10 @@
 .agenda-filter-box__title{flex:none}
 .agenda-filters__side{display:flex;align-items:center;gap:16px}
 .agenda-filters__side>span{color:#8b999f;font-size:9.5px}
+
+/* Filtros da agenda em uma única fileira, com as ações alinhadas aos campos. */
+.agenda-filter-box .filter-panel form{grid-template-columns:minmax(170px,1.2fr) minmax(190px,1.4fr) repeat(2,minmax(130px,1fr)) auto;align-items:end}
+.agenda-filter-box .filter-panel .crm-filters__actions{grid-column:auto;padding-top:0}
+.agenda-filter-box .filter-panel .crm-filters__actions .button{height:38px;min-height:38px}
+@media(max-width:1200px){.agenda-filter-box .filter-panel form{grid-template-columns:repeat(2,minmax(0,1fr))}.agenda-filter-box .filter-panel .crm-filters__actions{grid-column:1/-1}}
+@media(max-width:560px){.agenda-filter-box .filter-panel form{grid-template-columns:1fr}.agenda-filter-search{grid-column:auto}}

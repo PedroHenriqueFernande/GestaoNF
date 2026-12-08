@@ -35,7 +35,7 @@ import { ProposalsService } from '../../src/crm/proposals.service.js';
 import type { TestDb } from './crm-test-env.js';
 
 /** Contexto do Nero com conexão, vínculo, evento, execução e conversa reais (FKs de assistant_actions). */
-export async function createNeroContext(db: TestDb, input: { userId: string; companyId: string; companyName: string; companyCount?: number }): Promise<ExecutionContext> {
+export async function createNeroContext(db: TestDb, input: { userId: string; companyId: string; companyName: string }): Promise<ExecutionContext> {
   const [connection] = await db.insert(s.whatsappConnections).values({ metaAppId: 'app', messagingAccountId: 'waba', phoneNumberId: `pn-${randomUUID()}`, displayPhoneNumber: '+5500000000000' }).returning();
   const [link] = await db.insert(s.whatsappLinks).values({ connectionId: connection.id, userId: input.userId, senderId: randomUUID() }).returning();
   const [event] = await db.insert(s.whatsappInboxEvents).values({ connectionId: connection.id, providerMessageId: randomUUID(), senderId: link.senderId, eventType: 'MESSAGE', messageType: 'text', messageText: 'teste', payload: {} }).returning();
@@ -43,7 +43,7 @@ export async function createNeroContext(db: TestDb, input: { userId: string; com
   const [conversation] = await db.insert(s.neroConversations).values({ linkId: link.id, userId: input.userId }).returning();
   const ctx = await loadExecutionContext(db, {
     channel: 'WHATSAPP', confirmation: 'POLL', userId: input.userId, companyId: input.companyId, companyLinkId: randomUUID(),
-    companyName: input.companyName, companyCount: input.companyCount ?? 1, linkId: link.id, conversationId: conversation.id, runId: run.id,
+    companyName: input.companyName, linkId: link.id, conversationId: conversation.id, runId: run.id,
   });
   if (!ctx) throw new Error('Usuário sem acesso à empresa do contexto');
   return ctx;

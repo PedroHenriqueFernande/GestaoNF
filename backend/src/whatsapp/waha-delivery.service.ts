@@ -261,7 +261,8 @@ export class WahaDeliveryService {
 
   /**
    * Conciliação durável: tentativa WAHA sem desfecho há mais de cinco minutos vira `UNKNOWN`, sem prova de aceitação nem
-   * de rejeição e sem nova chamada. No mesmo commit fecha a outbox e encerra as dependências sem enviar arquivos separados.
+   * de rejeição e sem nova chamada. No mesmo commit fecha a outbox e encerra as dependências de arquivo e enquete, sem envio
+   * separado; texto encadeado segue na ordem.
    */
   async reconcile(): Promise<number> {
     const stale = await this.database.db.select({ attemptId: whatsappSendAttempts.id, messageId: whatsappSendAttempts.outboundMessageId }).from(whatsappSendAttempts)
@@ -298,11 +299,15 @@ export class WahaDeliveryService {
       await clearWahaStagingForOutbound(tx, messageId, 'UNKNOWN');
       await tx.update(integrationOutbox).set({ state: 'COMPLETED', completedAt: new Date(), lastError: WAHA_DELIVERY_UNCONFIRMED })
         .where(and(eq(integrationOutbox.topic, 'whatsapp.outbound'), eq(integrationOutbox.aggregateId, messageId), inArray(integrationOutbox.state, ['PENDING', 'PUBLISHED'])));
-      // Dependências (ex.: arquivo encadeado à resposta) terminam sem envio separado.
+      // Só arquivo e enquete pertencem à mensagem incerta e terminam sem envio. Texto e botões encadeados usam o
+      // predecessor só para ordenar (propostas seguintes do mesmo turno) e seguem: o despachante trata UNKNOWN como terminado.
       const dependents = await tx.execute<{ aggregate_id: string }>(sql`
-        UPDATE integration_outbox SET state = 'COMPLETED', completed_at = now(), last_error = 'PREDECESSOR_UNKNOWN'
-        WHERE topic = 'whatsapp.outbound' AND state IN ('PENDING', 'PUBLISHED') AND payload->>'predecessorLogicalKey' = ${message.logicalKey}
-        RETURNING aggregate_id`);
+        UPDATE integration_outbox o SET state = 'COMPLETED', completed_at = now(), last_error = 'PREDECESSOR_UNKNOWN'
+        FROM whatsapp_outbound_messages m
+        WHERE o.topic = 'whatsapp.outbound' AND o.state IN ('PENDING', 'PUBLISHED')
+          AND o.payload->>'predecessorLogicalKey' = ${message.logicalKey}
+          AND m.id = o.aggregate_id AND m.message_type IN ('DOCUMENT', 'POLL')
+        RETURNING o.aggregate_id`);
       const ids = dependents.map((row) => row.aggregate_id);
       if (ids.length) await tx.update(whatsappOutboundMessages).set({ status: 'CANCELED', failureReason: 'PREDECESSOR_UNKNOWN', updatedAt: new Date() })
         .where(and(inArray(whatsappOutboundMessages.id, ids), eq(whatsappOutboundMessages.status, 'QUEUED')));

@@ -83,7 +83,7 @@ describe('leituras de proposta', () => {
     const [otherService] = await f.db.insert(s.services).values({ companyId: other, name: 'Consultoria', suggestedUnitPrice: '1000.00' }).returning();
     const elsewhere = await f.lead('Diego Ramos', { email: 'diego@filial.test', companyId: other, serviceId: otherService.id });
     await f.proposal(elsewhere.opportunityId, { companyId: other, items: [{ serviceId: otherService.id, quantity: '1.0000', unitPrice: '1000.00' }] });
-    const ctx = await f.neroContext({ companyCount: 2 });
+    const ctx = await f.neroContext();
 
     const all = await nero.read(ctx, 'buscar_propostas')({ busca: 'Diego', situacao: 'TODAS' });
     expect((all.output.propostas as { id: string }[]).map((item) => item.id).sort()).toEqual([sentId, acceptedId].sort());
@@ -156,7 +156,7 @@ describe('formulários', () => {
     await f.submitForm(active.slug, 11);
     const other = await f.secondCompany('Filial Formulários');
     await f.form('Captação da Filial', { companyId: other });
-    const ctx = await f.neroContext({ companyCount: 2 });
+    const ctx = await f.neroContext();
     const all = await nero.read(ctx, 'listar_formularios')({ busca: 'Captação', situacao: 'TODOS' });
     expect(all.output).toEqual({ total: 2, formularios: expect.arrayContaining([
       { id: active.id, nome: 'Captação Ativo', situacao: 'ativo', link: `https://app.example.test/f/${active.slug}`, entradas: 1, ultima_entrada: expect.stringMatching(DAY) },
@@ -546,7 +546,7 @@ describe('converter_proposta (RN-09, RN-10, D10)', () => {
 
 describe('prompt (Spec seção 12)', () => {
   const PREVIOUS_VERSION = '2026-12-08.1'; // valor antes desta entrega
-  const base = { companyName: 'Empresa de teste', today: '2030-01-15', companyCount: 1, pendingSummary: null };
+  const base = { companies: [{ label: 'Empresa de teste', today: '2030-01-15' }], focus: 'Empresa de teste', pendingSummaries: [] };
   it('temas novos nas linhas de consulta e de permissão; leitura para todos; seção de gravação só para quem grava', () => {
     const text = buildInstructions({ ...base, canWrite: true });
     expect(text).toContain('relatórios, leads, a agenda de reuniões, propostas e formulários, dados da empresa e do certificado');

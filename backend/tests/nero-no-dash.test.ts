@@ -57,15 +57,15 @@ describe('prompt (Spec seção 6)', () => {
 
   it('só a regra de pontuação cita os caracteres, com enquete e com botões', () => {
     for (const confirmation of ['POLL', 'BUTTONS'] as const) {
-      const text = buildInstructions({ companyName: 'Empresa A', today: '2026-12-08', companyCount: 2, canWrite: true, pendingSummary: null, confirmation });
+      const text = buildInstructions({ companies: [{ label: 'Empresa A', today: '2026-12-08' }, { label: 'Empresa B', today: '2026-12-08' }], focus: 'Empresa A', canWrite: true, pendingSummaries: [], confirmation });
       expect(text.split('\n').filter((line) => DASH.test(line))).toEqual([RULE]);
     }
-    const readOnly = buildInstructions({ companyName: 'Empresa A', today: '2026-12-08', companyCount: 1, canWrite: false, pendingSummary: null });
+    const readOnly = buildInstructions({ companies: [{ label: 'Empresa A', today: '2026-12-08' }], focus: 'Empresa A', canWrite: false, pendingSummaries: [] });
     expect(readOnly.split('\n').filter((line) => DASH.test(line))).toEqual([RULE]);
   });
 
   it('as três regras foram reescritas sem travessão', () => {
-    const text = buildInstructions({ companyName: 'Empresa A', today: '2026-12-08', companyCount: 1, canWrite: true, pendingSummary: null, confirmation: 'POLL' });
+    const text = buildInstructions({ companies: [{ label: 'Empresa A', today: '2026-12-08' }], focus: 'Empresa A', canWrite: true, pendingSummaries: [], confirmation: 'POLL' });
     expect(text).toContain('logo depois do resumo. O sistema trata essas respostas, nunca você.');
     expect(text).toContain('CPF/CNPJ, telefone e e-mail são opcionais: peça só se o usuário quiser informar.');
     expect(text).toContain('use a data de hoje (o resumo mostra a data para ele conferir).');
