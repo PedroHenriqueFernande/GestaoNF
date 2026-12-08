@@ -6,6 +6,7 @@ import { FiscalService } from '../src/fiscal/fiscal.service.js';
 import { NfseReadinessService } from '../src/fiscal/nfse-readiness.service.js';
 import 'reflect-metadata';
 import { Module } from '@nestjs/common';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import * as s from '@gestaonf/database/schema';
 import type { PermissionKey } from '@gestaonf/permissions';
@@ -17,11 +18,18 @@ import { FinanceModule } from '../src/finance/finance.module.js';
 import { FinanceDatesService } from '../src/finance/finance-dates.service.js';
 import { FinanceReadService } from '../src/finance/finance-read.service.js';
 import { CrmModule } from '../src/crm/crm.module.js';
+import { FormsService } from '../src/crm/forms.service.js';
+import { FormSubmissionService } from '../src/crm/form-submission.service.js';
 import { LeadCaptureService } from '../src/crm/lead-capture.service.js';
 import { LeadsService } from '../src/crm/leads.service.js';
 import { MeetingReminderService } from '../src/crm/meeting-reminder.service.js';
 import { MeetingsService } from '../src/crm/meetings.service.js';
 import { OpportunitiesService } from '../src/crm/opportunities.service.js';
+import { ProposalDocumentService } from '../src/crm/proposal-document.service.js';
+import { ProposalReadService } from '../src/crm/proposal-read.service.js';
+import { ProposalsService } from '../src/crm/proposals.service.js';
+import { createFormSchema } from '../src/crm/form.schemas.js';
+import { createProposalSchema } from '../src/crm/proposal.schemas.js';
 import { createLeadSchema } from '../src/crm/crm.schemas.js';
 import { createMeetingSchema } from '../src/crm/meeting.schemas.js';
 import { CustomersModule } from '../src/customers/customers.module.js';
@@ -40,6 +48,7 @@ import { NeroDocumentDelivery } from '../src/assistant/documents/document-delive
 import { WahaPdfStagingService } from '../src/assistant/documents/waha-pdf-staging.service.js';
 import { ReceivedMediaService } from '../src/assistant/media/received-media.service.js';
 import { createToolRegistry } from '../src/assistant/tools/index.js';
+import { resolveActor } from '../src/permissions/permission-resolver.js';
 import { loadExecutionContext, type ExecutionContext } from '../src/assistant/execution-context.js';
 import { MetaCloudClient } from '../src/whatsapp/meta-cloud.client.js';
 import { WhatsAppMediaService } from '../src/whatsapp/whatsapp-media.service.js';
@@ -66,6 +75,8 @@ export async function setupNeroCrm(prefix: string) {
   const [service] = await db.insert(s.services).values({ companyId: seed.companyId, name: 'Consultoria', suggestedUnitPrice: '1000.00' }).returning();
   const [connection] = await db.insert(s.whatsappConnections).values({ metaAppId: 'app', messagingAccountId: 'waba', phoneNumberId: `pn-${randomUUID()}`, displayPhoneNumber: '+5500000000000' }).returning();
   const leadCapture = app.get(LeadCaptureService), meetings = app.get(MeetingsService);
+  const proposals = app.get(ProposalsService), forms = app.get(FormsService), submissions = app.get(FormSubmissionService);
+  const FORM_FIELDS = [{ id: 'name', system: true, label: 'Nome' }, { id: 'phone', system: true, label: 'Telefone' }, { id: 'email', system: true, label: 'E-mail' }];
 
   const member = (permissions: PermissionKey[]) => seedMember(db, seed, 'COLLABORATOR', permissions);
   /** Outra empresa da mesma conta, com o titular como membro. */
@@ -98,15 +109,68 @@ export async function setupNeroCrm(prefix: string) {
     if (!ctx) throw new Error('Contexto do Nero indisponível');
     return options.today ? { ...ctx, today: options.today } : ctx;
   }
-  function nero() {
+
+  const owner = (companyId = seed.companyId) => ({ userId: seed.ownerId, companyId });
+  async function proposalVersion(id: string) {
+    const [row] = await db.select({ version: s.crmProposals.version }).from(s.crmProposals).where(eq(s.crmProposals.id, id));
+    return row.version;
+  }
+  /** Proposta emitida (SENT) pelo domínio, para a negociação. Itens padrão: 1 × serviço da fixture pelo preço do catálogo. */
+  async function proposal(opportunityId: string, options: { companyId?: string; items?: Record<string, unknown>[] } = {}) {
+    const created = await proposals.create(owner(options.companyId), createProposalSchema.parse({ opportunityId,
+      items: options.items ?? [{ serviceId: service.id, quantity: '1.0000', unitPrice: '1000.00' }] }), randomUUID());
+    return String(created.proposalId);
+  }
+  async function acceptedProposal(opportunityId: string, options: { companyId?: string; items?: Record<string, unknown>[] } = {}) {
+    const id = await proposal(opportunityId, options);
+    await proposals.transition(owner(options.companyId), id, 'accept', { expectedVersion: await proposalVersion(id) }, randomUUID());
+    return id;
+  }
+  /** Rascunho de pedido convertido pelo domínio (caminho do site). */
+  async function convertedProposal(opportunityId: string) {
+    const id = await acceptedProposal(opportunityId);
+    const actor = await resolveActor(db, seed.ownerId, seed.companyId);
+    if (!actor) throw new Error('Titular sem acesso à empresa de teste');
+    const converted = await proposals.convert(owner(), id, { expectedVersion: await proposalVersion(id) }, randomUUID(), actor);
+    return { proposalId: id, saleId: String(converted.saleId), orderCode: String(converted.orderCode) };
+  }
+  /** Configura outra etapa do mesmo funil como etapa de proposta enviada (cria uma se o funil só tiver a de entrada); devolve a etapa. */
+  async function configureSentStage(opportunityId: string) {
+    const [deal] = await db.select().from(s.crmOpportunities).where(eq(s.crmOpportunities.id, opportunityId));
+    const stages = await db.select().from(s.crmPipelineStages)
+      .where(and(eq(s.crmPipelineStages.pipelineId, deal.pipelineId), isNull(s.crmPipelineStages.archivedAt))).orderBy(asc(s.crmPipelineStages.position));
+    const other = stages.find((row) => row.id !== deal.stageId);
+    const stage = other ?? (await db.insert(s.crmPipelineStages)
+      .values({ companyId: deal.companyId, pipelineId: deal.pipelineId, name: 'Proposta enviada', position: Math.max(...stages.map((row) => row.position)) + 1 }).returning())[0];
+    await db.insert(s.crmSettings).values({ companyId: deal.companyId, proposalSentStageId: stage.id })
+      .onConflictDoUpdate({ target: s.crmSettings.companyId, set: { proposalSentStageId: stage.id } });
+    return stage;
+  }
+  async function clearSentStage(companyId = seed.companyId) {
+    await db.update(s.crmSettings).set({ proposalSentStageId: null }).where(eq(s.crmSettings.companyId, companyId));
+  }
+  /** Formulário real (campos fixos, mais `extraFields`). `status: 'INACTIVE'` desativa direto no banco. */
+  async function form(name: string, options: { companyId?: string; status?: 'ACTIVE' | 'INACTIVE'; extraFields?: Record<string, unknown>[] } = {}) {
+    const created = await forms.create(owner(options.companyId), createFormSchema.parse({ name, fields: [...FORM_FIELDS, ...(options.extraFields ?? [])] }), randomUUID());
+    if (options.status === 'INACTIVE') await db.update(s.crmForms).set({ status: 'INACTIVE' }).where(eq(s.crmForms.id, String(created.id)));
+    return { id: String(created.id), slug: String(created.slug) };
+  }
+  /** Envio público do formulário (cria lead e entrada FORM). `n` diferencia nome, telefone e e-mail. */
+  async function submitForm(slug: string, n: number, extra: Record<string, unknown> = {}) {
+    const definition = await submissions.view(slug);
+    return submissions.submit(slug, { formVersion: definition.version, consent: true, consentVersion: definition.consentVersion,
+      answers: { name: `Pessoa ${n}`, phone: `119${String(70000000 + n)}`, email: `pessoa${n}@example.test`, ...extra } }, randomUUID(), `192.0.2.${n % 250}`);
+  }
+  function nero(options: { delivery?: NeroDocumentDelivery } = {}) {
     const databaseService = app.get(DatabaseService);
     const registry = createToolRegistry(databaseService, {
       customers: app.get(CustomersService), services: app.get(ServicesService), sales: app.get(SalesService), payments: app.get(SalesPaymentsService),
       finance: app.get(FinanceReadService), reports: app.get(ReportsReadService), financeDates: app.get(FinanceDatesService),
-      pdfs: app.get(ReportsPdfService), delivery: new NeroDocumentDelivery(databaseService, new OfflineMeta(), new WahaPdfStagingService(databaseService)),
+      pdfs: app.get(ReportsPdfService), delivery: options.delivery ?? new NeroDocumentDelivery(databaseService, new OfflineMeta(), new WahaPdfStagingService(databaseService)),
       media: new ReceivedMediaService(databaseService, new OfflineMedia(), app.get(FilesService)),
       leads: app.get(LeadsService), opportunities: app.get(OpportunitiesService), meetings, leadCapture, reminders: app.get(MeetingReminderService),
       companies: app.get(CompaniesService), certificates: app.get(CertificateService), readiness: app.get(NfseReadinessService), fiscal: app.get(FiscalService), users: app.get(UsersService),
+      proposals, proposalReads: app.get(ProposalReadService), proposalDocuments: app.get(ProposalDocumentService), forms,
     });
     const actions = new ActionService(databaseService, registry);
     /** Ferramenta de leitura disponível no contexto (falha se o catálogo não a oferecer). */
@@ -119,5 +183,6 @@ export async function setupNeroCrm(prefix: string) {
     return { registry, actions, read, propose };
   }
   return { db, app, seed, service, member, secondCompany, lead, meeting, neroContext, nero,
+    proposal, acceptedProposal, convertedProposal, proposalVersion, configureSentStage, clearSentStage, form, submitForm,
     async close() { try { await app.close(); } finally { await database.drop(); } } };
 }

@@ -17,11 +17,14 @@ import { FinanceModule } from '../src/finance/finance.module.js';
 import { FinanceDatesService } from '../src/finance/finance-dates.service.js';
 import { FinanceReadService } from '../src/finance/finance-read.service.js';
 import { CrmModule } from '../src/crm/crm.module.js';
+import { FormsService } from '../src/crm/forms.service.js';
 import { LeadCaptureService } from '../src/crm/lead-capture.service.js';
 import { LeadsService } from '../src/crm/leads.service.js';
 import { MeetingReminderService } from '../src/crm/meeting-reminder.service.js';
 import { MeetingsService } from '../src/crm/meetings.service.js';
 import { OpportunitiesService } from '../src/crm/opportunities.service.js';
+import { ProposalDocumentService } from '../src/crm/proposal-document.service.js';
+import { ProposalReadService } from '../src/crm/proposal-read.service.js';
 import { ProposalsService } from '../src/crm/proposals.service.js';
 import { createProposalSchema } from '../src/crm/proposal.schemas.js';
 import { CustomersModule } from '../src/customers/customers.module.js';
@@ -137,6 +140,7 @@ export async function setupNeroSales(prefix: string) {
       leads: app.get(LeadsService), opportunities: app.get(OpportunitiesService), meetings: app.get(MeetingsService),
       leadCapture: app.get(LeadCaptureService), reminders: app.get(MeetingReminderService),
       companies: app.get(CompaniesService), certificates: app.get(CertificateService), readiness: app.get(NfseReadinessService), fiscal: app.get(FiscalService), users: app.get(UsersService),
+      proposals: app.get(ProposalsService), proposalReads: app.get(ProposalReadService), proposalDocuments: app.get(ProposalDocumentService), forms: app.get(FormsService),
     });
     return { registry, actions: new ActionService(databaseService, registry) };
   }

@@ -8,6 +8,7 @@ import { CompanyFilter } from '../../components/CompanyFilter';
 import { possibleCreationCompanies, useCompanyFilter, type CompanySelection } from '../../components/company-filter';
 import { countAppliedFilters, FilterButton, FilterPanel, useFilterPanel } from '../../components/FilterPanel';
 import { WorkspaceLayout } from '../../components/WorkspaceLayout';
+import { ActionToast } from '../../components/ActionToast';
 
 import { CrmKanban, KANBAN_PAGE_SIZE } from './CrmKanban';
 import { CrmLeadModal } from './CrmLeadModal';
@@ -300,6 +301,6 @@ export function CrmPage({ user }: { user: User }) {
     </main>
     {creating && <CrmLeadModal key={leadCompanyId} companyId={leadCompanyId} companyChoice={{ options: createChoices, onChange: setCreateCompanyId }} onClose={() => setCreating(false)} onCreated={created} />}
     {selected && <CrmOpportunityModal companyId={selected.companyId} opportunity={selected} onClose={() => setSelected(null)} onChanged={changed} />}
-    {toast && <div className="action-toast" role="status"><div className="action-toast__body"><strong>CRM</strong><span>{toast}</span></div></div>}
+    <ActionToast notice={toast ? { title: 'CRM', message: toast, duration: 4500 } : null} />
   </WorkspaceLayout>;
 }

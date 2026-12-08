@@ -51,7 +51,7 @@ export function createLeadOperation(leads: LeadsService, capture: LeadCaptureSer
       const warning = candidates.length ? ` · ⚠️ Já existe lead com este telefone ou e-mail: ${candidateNames(candidates.map((item) => item.name))}` : '';
       return {
         entityId: created.leadId, label: `Lead ${args.nome}`,
-        summary: `Novo lead: ${args.nome} — ${details} (origem: Nero)${warning}`,
+        summary: `Novo lead: ${args.nome} (${[details, 'origem: Nero'].filter(Boolean).join('; ')})${warning}`,
         confirmationKey: candidates.length ? `candidatos:${candidates.map((item) => item.id).sort().join(',')}` : undefined,
         logs: [{ event: 'nero_crm_lead_created', companyId: ctx.companyId, leadId: created.leadId, userId: ctx.userId }],
       };

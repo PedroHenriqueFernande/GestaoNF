@@ -208,7 +208,7 @@ describe('consultar_tributacao', () => {
     expect(result.output.aviso).toBe(TAX_SUGGESTION_NOTICE);
     expect(rules.find((rule) => rule.nome === 'ISS consultoria')).toMatchObject({
       alcance: 'Serviço', servico: 'Consultoria contábil', municipio: null, padrao: true, situacao: 'Ativa',
-      vigente: { vigenteDesde: '01/07/2026', iss: '3,5%', pis: '—', retencaoIssSugerida: 'Sim' },
+      vigente: { vigenteDesde: '01/07/2026', iss: '3,5%', pis: 'não informado', retencaoIssSugerida: 'Sim' },
       proxima: { vigenteDesde: '01/01/2027', iss: '4%' },
     });
     expect(rules.find((rule) => rule.nome === 'Auditoria SP')).toMatchObject({ alcance: 'Serviço e município', municipio: 'São Paulo' });

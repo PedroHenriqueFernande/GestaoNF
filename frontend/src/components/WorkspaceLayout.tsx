@@ -12,6 +12,7 @@ import { landingPath, menuEntries, QUICK_ACTIONS, screenForPath, type NavGroup, 
 import { anyCompanyCanOpen, permissionView, quickActionCompanies, WorkspaceAccessRevoked } from '../features/permissions/usePermissions';
 import { RegistrationDialog } from './RegistrationDialog';
 import { SupportWidget } from '../features/support/SupportWidget';
+import { HeaderNoticeSlot } from './ActionToast';
 import './dropdown.css';
 import './workspace-sidebar.css';
 import { confirmLeave } from './leave-guard';
@@ -41,6 +42,7 @@ export function WorkspaceLayout({ user, companies, operationCompanyId, supportCo
   const [mobile, setMobile] = useState(() => window.matchMedia(MOBILE_QUERY).matches);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [noticeSlot, setNoticeSlot] = useState<HTMLDivElement | null>(null);
   const sidebarRef = useRef<HTMLElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
   const quick = useDropdown();
@@ -220,11 +222,13 @@ export function WorkspaceLayout({ user, companies, operationCompanyId, supportCo
         <button ref={menuRef} type="button" className="workspace-header__menu" onClick={() => setMobileOpen((value) => !value)} aria-label="Abrir menu de navegação" aria-controls="workspace-sidebar" aria-expanded={mobileOpen}>
           <Menu size={21} aria-hidden="true" />
         </button>
+        <div ref={setNoticeSlot} className="workspace-header__notice" />
         <div className="workspace-header__end">
           <UserMenu user={user} roleLabel={onboarding ? 'Cadastro pendente' : companyRoleLabel(company?.roleLabel)} profileActive={section === 'profile'} onLogout={onLogout} loggingOut={loggingOut} />
         </div>
       </header>
       {contextRevoked && <div className="notice notice--error" role="alert">O acesso a esta empresa foi alterado. Os dados preenchidos foram preservados. Feche esta operação para continuar.</div>}
+      <HeaderNoticeSlot.Provider value={noticeSlot}>
       <WorkspaceAccessRevoked.Provider value={contextRevoked}>
         <div style={{ display: 'contents' }}
           onClickCapture={event => { if (contextRevoked && !(event.target instanceof Element && event.target.closest('[data-workspace-close]'))) { event.preventDefault(); event.stopPropagation(); } }}
@@ -233,6 +237,7 @@ export function WorkspaceLayout({ user, companies, operationCompanyId, supportCo
           onKeyDownCapture={event => { if (contextRevoked && event.key !== 'Escape' && event.key !== 'Tab' && !(event.target instanceof Element && event.target.closest('[data-workspace-close]'))) { event.preventDefault(); event.stopPropagation(); } }}
           onSubmitCapture={event => { if (contextRevoked) { event.preventDefault(); event.stopPropagation(); } }}>{children}</div>
       </WorkspaceAccessRevoked.Provider>
+      </HeaderNoticeSlot.Provider>
       {/* A ajuda fica acessível em qualquer escopo; a empresa da conversa só é informada quando o contexto da tela a identifica. */}
       {!onboarding && <SupportWidget key={user.id} userId={user.id} companyId={supportCompanyId} />}
     </div>

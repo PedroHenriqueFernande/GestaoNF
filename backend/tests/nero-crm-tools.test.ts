@@ -145,7 +145,7 @@ describe('criar_lead', () => {
   it('o ensaio não grava; o resumo é exato e sem ids; a confirmação grava com origem NERO e quem pede como responsável', async () => {
     const ctx = await f.neroContext();
     const result = proposed(await one(ctx, 'criar_lead', { nome: 'Ana Prado', telefone: '11977770000', email: 'ana@example.test', servico_id: f.service.id, observacao: 'Quer proposta até sexta' }));
-    expect(result.summary).toContain('1. Novo lead: Ana Prado — tel. 11977770000; e-mail ana@example.test; interesse: Consultoria; obs.: Quer proposta até sexta (origem: Nero)');
+    expect(result.summary).toContain('1. Novo lead: Ana Prado (tel. 11977770000; e-mail ana@example.test; interesse: Consultoria; obs.: Quer proposta até sexta; origem: Nero)');
     expect(result.summary).not.toMatch(UUID);
     expect(await contactsNamed('Ana Prado')).toHaveLength(0);
     expect(await nero.actions.confirm(result.actionId, ctx)).toEqual({ status: 'EXECUTED', labels: ['Lead Ana Prado'] });
@@ -168,7 +168,7 @@ describe('criar_lead', () => {
     await f.lead('Bruno Teles', { phone: '11966660000' });
     const ctx = await f.neroContext();
     const result = proposed(await one(ctx, 'criar_lead', { nome: 'Bruno T.', telefone: '(11) 96666-0000' }));
-    expect(result.summary).toContain('1. Novo lead: Bruno T. — tel. (11) 96666-0000 (origem: Nero) · ⚠️ Já existe lead com este telefone ou e-mail: Bruno Teles');
+    expect(result.summary).toContain('1. Novo lead: Bruno T. (tel. (11) 96666-0000; origem: Nero) · ⚠️ Já existe lead com este telefone ou e-mail: Bruno Teles');
     await f.lead('Bruno Outro', { phone: '+55 11 96666-0000' });
     const confirmed = await nero.actions.confirm(result.actionId, ctx);
     expect(confirmed).toMatchObject({ status: 'FAILED', cause: { kind: 'CONFLICT' } });
@@ -243,7 +243,7 @@ describe('criar_reuniao', () => {
     const diego = await f.lead('Diego Ramos', { phone: '11955550000', serviceId: f.service.id });
     const ctx = await f.neroContext();
     const result = proposed(await one(ctx, 'criar_reuniao', { lead: diego.leadId, data: '2041-01-15', inicio: '10:00', duracao_minutos: 60, link: 'https://meet.example.test/abc' }));
-    expect(result.summary).toContain('1. Reunião com Diego Ramos (negociação: Consultoria) — ter., 15/01/2041, 10:00–11:00 — responsável: Titular — lembrete 30 min antes — link: https://meet.example.test/abc · A negociação Consultoria passará para Qualificada.');
+    expect(result.summary).toContain('1. Reunião com Diego Ramos (negociação: Consultoria); ter., 15/01/2041, 10:00 às 11:00; responsável: Titular; lembrete 30 min antes; link: https://meet.example.test/abc · A negociação Consultoria passará para Qualificada.');
     expect(result.summary).not.toMatch(UUID);
     expect(await meetingsOf(diego.leadId)).toHaveLength(0);
     expect(await nero.actions.confirm(result.actionId, ctx)).toEqual({ status: 'EXECUTED', labels: ['Reunião com Diego Ramos em 15/01/2041'] });
@@ -263,7 +263,7 @@ describe('criar_reuniao', () => {
     await f.app.get(LeadCaptureService).addEntry({ userId: f.seed.ownerId, companyId: f.seed.companyId }, elias.leadId, createEntrySchema.parse({ title: 'Renovação' }), randomUUID());
     expect(refused(await one(ctx, 'criar_reuniao', base)).message).toBe('Esse lead tem mais de uma negociação. Diga qual delas devo vincular à reunião.');
     const none = proposed(await one(ctx, 'criar_reuniao', { ...base, negociacao_id: null }));
-    expect(none.summary).toContain('1. Reunião com Elias Prado (sem negociação) — ');
+    expect(none.summary).toContain('1. Reunião com Elias Prado (sem negociação); ');
     expect(none.summary).not.toContain('Qualificada');
     await f.db.update(s.crmOpportunities).set({ archivedAt: new Date() }).where(eq(s.crmOpportunities.id, String(elias.opportunityId)));
     expect(proposed(await one(ctx, 'criar_reuniao', base)).summary).toContain('(negociação: Renovação)');
@@ -278,8 +278,8 @@ describe('criar_reuniao', () => {
     expect(refused(await one(ctx, 'criar_reuniao', { ...base, data: '2041-01-18', inicio: '10:00' })).fields.map((field) => field.message)).toContain('Informe a duração ou o horário de término da reunião.');
     expect(refused(await one(ctx, 'criar_reuniao', { ...base, data: '2041-01-18', inicio: '10:00', fim: '09:00' })).message).toBe('O término deve ser depois do início, no mesmo dia.');
     expect(refused(await one(ctx, 'criar_reuniao', { ...base, data: '2041-01-18', inicio: '10:00', fim: '11:00', duracao_minutos: 60 })).kind).toBe('VALIDATION');
-    expect(proposed(await one(ctx, 'criar_reuniao', { ...base, data: '2041-01-18', inicio: '09:00', fim: '09:45' })).summary).toContain('sex., 18/01/2041, 09:00–09:45');
-    expect(proposed(await one(ctx, 'criar_reuniao', { ...base, data: '2041-01-18', inicio: '23:30', duracao_minutos: 90 })).summary).toContain('sex., 18/01/2041, 23:30 – sáb., 19/01/2041, 01:00');
+    expect(proposed(await one(ctx, 'criar_reuniao', { ...base, data: '2041-01-18', inicio: '09:00', fim: '09:45' })).summary).toContain('sex., 18/01/2041, 09:00 às 09:45');
+    expect(proposed(await one(ctx, 'criar_reuniao', { ...base, data: '2041-01-18', inicio: '23:30', duracao_minutos: 90 })).summary).toContain('sex., 18/01/2041, 23:30 até sáb., 19/01/2041, 01:00');
   });
 
   it('conflito aparece no resumo só com horários (D9)', async () => {
@@ -305,8 +305,8 @@ describe('criar_reuniao', () => {
       { tool: 'criar_lead', args: { nome: 'Iara Melo', email: 'iara@example.test' } },
       { tool: 'criar_reuniao', args: { lead: { $ref: 0 }, data: '2041-01-17', inicio: '15:00', duracao_minutos: 60 } },
     ]));
-    expect(result.summary).toContain('1. Novo lead: Iara Melo — e-mail iara@example.test (origem: Nero)');
-    expect(result.summary).toContain('2. Reunião com Iara Melo (negociação: Atendimento de Iara Melo) — qui., 17/01/2041, 15:00–16:00 — responsável: Titular — lembrete 30 min antes · A negociação Atendimento de Iara Melo passará para Qualificada.');
+    expect(result.summary).toContain('1. Novo lead: Iara Melo (e-mail iara@example.test; origem: Nero)');
+    expect(result.summary).toContain('2. Reunião com Iara Melo (negociação: Atendimento de Iara Melo); qui., 17/01/2041, 15:00 às 16:00; responsável: Titular; lembrete 30 min antes · A negociação Atendimento de Iara Melo passará para Qualificada.');
     expect(await contactsNamed('Iara Melo')).toHaveLength(0);
     expect(await nero.actions.confirm(result.actionId, ctx)).toMatchObject({ status: 'EXECUTED' });
     const [iara] = await contactsNamed('Iara Melo');
@@ -368,7 +368,7 @@ describe('remarcar_reuniao', () => {
     const id = await f.meeting(joao.leadId, '2041-01-24T10:00:00-03:00', '2041-01-24T10:45:00-03:00', { opportunityId: null });
     const ctx = await f.neroContext();
     const result = proposed(await one(ctx, 'remarcar_reuniao', { reuniao_id: id, data: '2041-01-25', inicio: '14:00' }));
-    expect(result.summary).toContain('1. Remarcar reunião com João Pires: qui., 24/01/2041, 10:00–10:45 → sex., 25/01/2041, 14:00–14:45');
+    expect(result.summary).toContain('1. Remarcar reunião com João Pires: qui., 24/01/2041, 10:00 às 10:45 → sex., 25/01/2041, 14:00 às 14:45');
     expect((await meetingRow(id)).version).toBe(1);
     expect(await nero.actions.confirm(result.actionId, ctx)).toMatchObject({ status: 'EXECUTED' });
     const row = await meetingRow(id);
@@ -385,7 +385,7 @@ describe('remarcar_reuniao', () => {
     await f.meeting(kleber.leadId, '2041-01-30T15:30:00-03:00', '2041-01-30T16:00:00-03:00', { opportunityId: null });
     const ctx = await f.neroContext();
     expect(proposed(await one(ctx, 'remarcar_reuniao', { reuniao_id: id, data: '2041-01-29', inicio: '10:00', duracao_minutos: 30 })).summary)
-      .toContain('ter., 29/01/2041, 10:00–11:00 → ter., 29/01/2041, 10:00–10:30');
+      .toContain('ter., 29/01/2041, 10:00 às 11:00 → ter., 29/01/2041, 10:00 às 10:30');
     expect(refused(await one(ctx, 'remarcar_reuniao', { reuniao_id: id, data: '2041-01-29', inicio: '10:00' })).message).toBe('Os horários informados já são os atuais.');
     expect(refused(await one(ctx, 'remarcar_reuniao', { reuniao_id: id, data: '2020-01-29', inicio: '10:00' })).message).toBe('Esse horário já passou. Informe uma data e hora futuras.');
     expect(proposed(await one(ctx, 'remarcar_reuniao', { reuniao_id: id, data: '2041-01-30', inicio: '15:00' })).summary)
@@ -438,7 +438,7 @@ describe('desmarcar_reuniao', () => {
     expect(await pendingReminders(id)).not.toHaveLength(0);
     const ctx = await f.neroContext();
     const result = proposed(await one(ctx, 'desmarcar_reuniao', { reuniao_id: id, motivo: 'Cliente viajou' }));
-    expect(result.summary).toContain('1. Desmarcar reunião com Karla Reis de seg., 28/01/2041, 10:00–11:00 (responsável: Titular) — motivo: Cliente viajou');
+    expect(result.summary).toContain('1. Desmarcar reunião com Karla Reis de seg., 28/01/2041, 10:00 às 11:00 (responsável: Titular); motivo: Cliente viajou');
     expect(await nero.actions.confirm(result.actionId, ctx)).toEqual({ status: 'EXECUTED', labels: ['Reunião com Karla Reis desmarcada'] });
     expect(await meetingRow(id)).toMatchObject({ status: 'CANCELED', cancellationReason: 'Cliente viajou' });
     expect(await pendingReminders(id)).toHaveLength(0);
@@ -454,7 +454,7 @@ describe('desmarcar_reuniao', () => {
     const id = await f.meeting(nina.leadId, '2041-02-06T10:00:00-03:00', '2041-02-06T11:00:00-03:00', { opportunityId: null });
     const ctx = await f.neroContext();
     const result = proposed(await one(ctx, 'desmarcar_reuniao', { reuniao_id: id }));
-    expect(result.summary).toContain('1. Desmarcar reunião com Nina Rocha de qua., 06/02/2041, 10:00–11:00 (responsável: Titular)\n');
+    expect(result.summary).toContain('1. Desmarcar reunião com Nina Rocha de qua., 06/02/2041, 10:00 às 11:00 (responsável: Titular)\n');
     await f.app.get(MeetingsService).reschedule(ownerCrm(), id, rescheduleMeetingSchema.parse({ expectedVersion: 1, startsAt: '2041-02-06T14:00:00-03:00', endsAt: '2041-02-06T15:00:00-03:00' }));
     expect(await nero.actions.confirm(result.actionId, ctx)).toMatchObject({ status: 'FAILED', cause: { kind: 'CONFLICT' } });
     expect((await meetingRow(id)).status).toBe('SCHEDULED');
@@ -550,8 +550,8 @@ describe('prompt (Spec seção 12)', () => {
   it('traz o dia da semana, os temas novos e a seção "Leads e agenda" só para quem grava', () => {
     const text = buildInstructions({ ...base, canWrite: true });
     expect(text).toContain('Data de hoje no fuso da empresa: 2041-01-15 (terça-feira).');
-    expect(text).toContain('contas a receber, relatórios, leads e a agenda de reuniões, dados da empresa e do certificado, séries e numeração da nota, regras de tributação, usuários e convites desta empresa, use as ferramentas de consulta');
-    expect(text).toContain('anexar arquivos, consultar leads e a agenda, cadastrar leads, marcar, remarcar, desmarcar reuniões e registrar o resultado, consultar dados da empresa, séries e numeração ou regras de tributação, consultar usuários e convites, cancelar ou reenviar convite e desativar usuário, responda exatamente');
+    expect(text).toContain('contas a receber, relatórios, leads, a agenda de reuniões, propostas e formulários, dados da empresa e do certificado, séries e numeração da nota, regras de tributação, usuários e convites desta empresa, use as ferramentas de consulta');
+    expect(text).toContain('anexar arquivos, consultar leads e a agenda, cadastrar leads, marcar, remarcar, desmarcar reuniões e registrar o resultado, consultar dados da empresa, séries e numeração ou regras de tributação, consultar usuários e convites, cancelar ou reenviar convite e desativar usuário, consultar propostas');
     expect(text).toContain('- Na agenda de reuniões, "esta semana" é ESTA_SEMANA (segunda a domingo)');
     expect(text).toContain('- Leads e agenda: antes de cadastrar lead ou marcar reunião, procure o lead com buscar_leads.');
     expect(text).toContain('Se o usuário não disser a duração, pergunte antes de propor');
@@ -628,7 +628,7 @@ describe('null em campos opcionais (como as demais operações do Nero)', () => 
     const id = await f.meeting(yara.leadId, '2041-08-07T10:00:00-03:00', '2041-08-07T10:45:00-03:00', { opportunityId: null });
     const target = { reuniao_id: id, data: '2041-08-08', inicio: '14:00' };
     expect(await summaryOf('remarcar_reuniao', { ...target, fim: null, duracao_minutos: null })).toBe(await summaryOf('remarcar_reuniao', target));
-    expect(await summaryOf('remarcar_reuniao', target)).toContain('14:00–14:45');
+    expect(await summaryOf('remarcar_reuniao', target)).toContain('14:00 às 14:45');
   });
 
   it('desmarcar_reuniao: motivo nulo equivale a omitido', async () => {

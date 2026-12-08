@@ -39,7 +39,7 @@ export function receiptOperation(payments: SalesPaymentsService): WriteOperation
       await payments.receiptInTx(tx as SalesTx, ctx.companyId, sale.id, part.id, ctx.userId, options.idempotencyKey, input);
       return {
         entityId: receivable.id, label: `Baixa de ${money(value)} no pedido ${sale.orderCode}`, version, versionKey: `${sale.orderCode}:${args.parcela}`,
-        summary: `Baixa no pedido ${sale.orderCode} (${sale.customerNameSnapshot}), parcela ${args.parcela}: ${money(value)} via ${paymentLabel(method)} em ${brDate(receivedOn)} — saldo da parcela ${money(amount(remaining))} → ${money(amount(remaining - cents(value)))}`,
+        summary: `Baixa no pedido ${sale.orderCode} (${sale.customerNameSnapshot}), parcela ${args.parcela}: ${money(value)} via ${paymentLabel(method)} em ${brDate(receivedOn)}; saldo da parcela ${money(amount(remaining))} → ${money(amount(remaining - cents(value)))}`,
       };
     },
   };
@@ -70,7 +70,7 @@ export function reverseOperation(payments: SalesPaymentsService): WriteOperation
       await payments.reverseInTx(tx as SalesTx, ctx.companyId, sale.id, target.id, ctx.userId, options.idempotencyKey, args.motivo);
       return {
         entityId: receivable.id, label: `Estorno de ${money(target.amount)} no pedido ${sale.orderCode}`, version, versionKey: `${sale.orderCode}:${args.parcela}`,
-        summary: `Estorno no pedido ${sale.orderCode} (${sale.customerNameSnapshot}), parcela ${args.parcela}: ${money(target.amount)} recebido em ${brDate(target.effectiveOn)} — motivo: ${args.motivo}`,
+        summary: `Estorno no pedido ${sale.orderCode} (${sale.customerNameSnapshot}), parcela ${args.parcela}: ${money(target.amount)} recebido em ${brDate(target.effectiveOn)}; motivo: ${args.motivo}`,
       };
     },
   };
@@ -93,7 +93,7 @@ export function cancelSaleOperation(salesService: SalesService): WriteOperation<
       const { crm } = await salesService.cancelInTx(tx as SalesTx, ctx.companyId, sale.id, ctx.userId, sale.version, args.motivo);
       return {
         entityId: sale.id, label: `Pedido ${sale.orderCode} cancelado`, version, versionKey: sale.orderCode,
-        summary: `Cancelar pedido ${sale.orderCode} (${sale.customerNameSnapshot}, ${money(sale.totalAmount)}) — motivo: ${args.motivo}${crm ? ` · ${crmCanceledLine(crm)}` : ''}`,
+        summary: `Cancelar pedido ${sale.orderCode} (${sale.customerNameSnapshot}, ${money(sale.totalAmount)}); motivo: ${args.motivo}${crm ? ` · ${crmCanceledLine(crm)}` : ''}`,
       };
     },
   };

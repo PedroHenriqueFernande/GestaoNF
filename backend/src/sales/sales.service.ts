@@ -18,6 +18,9 @@ import { ORDER_CODE_TAKEN, orderCode, paycodes } from './sales-codes.js';
 import { createSaleSchema, initialReceiptSchema, type ConfirmSaleInput, type CreateSaleInput, type ListSalesInput, type ListSalesOverviewInput, type UpdateConfirmedSaleInput, type UpdateSaleInput } from './sales.schemas.js';
 
 export type SalesTx = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
+type FrozenSaleItem = Pick<typeof saleItems.$inferSelect, 'serviceId' | 'serviceNameSnapshot' | 'descriptionSnapshot' | 'unitLabelSnapshot' | 'nationalTaxCodeSnapshot' | 'nbsCodeSnapshot'>;
+/** Origem do rascunho: o hash do pedido e, na conversão de proposta, a proposta e os itens congelados. */
+export type DraftOptions = { requestHash: string; sourceProposalId?: string; frozenItems?: FrozenSaleItem[] };
 export type SaleDetail = Awaited<ReturnType<SalesService['getInTx']>>;
 export type SaleDraftDiscardedLog = {
   event: 'sale_draft_discarded';
@@ -185,7 +188,7 @@ export class SalesService {
 
   /** Internal only: composes a draft sale with another domain command atomically. */
   async createDraftInTx(tx: SalesTx, actor: Actor, key: string, input: CreateSaleInput,
-    options: { requestHash: string; sourceProposalId?: string; frozenItems?: Array<Pick<typeof saleItems.$inferSelect, 'serviceId' | 'serviceNameSnapshot' | 'descriptionSnapshot' | 'unitLabelSnapshot' | 'nationalTaxCodeSnapshot' | 'nbsCodeSnapshot'>> }, entry: string) {
+    options: DraftOptions, entry: string) {
     const { companyId, userId } = actor;
     requireInitialReceipts(actor, receivedCount(input.installments), entry);
     requireAttachmentChange(actor, input.attachmentIds, entry);
@@ -210,13 +213,13 @@ export class SalesService {
     return sale;
   }
 
-  /** Cria o rascunho na transação recebida. O savepoint permite repetir uma colisão de número. */
-  async createDraftRetryingInTx(tx: SalesTx, actor: Actor, key: string, rawInput: CreateSaleInput, entry: string) {
+  /** Cria o rascunho na transação recebida. O savepoint permite repetir uma colisão de número. Sem `requestHash`, usa o hash do usuário e da entrada. */
+  async createDraftRetryingInTx(tx: SalesTx, actor: Actor, key: string, rawInput: CreateSaleInput, entry: string, options: Partial<DraftOptions> = {}) {
     const input = createSaleSchema.parse(rawInput);
-    const requestHash = createHash('sha256').update(JSON.stringify({ userId: actor.userId, input })).digest('hex');
+    const requestHash = options.requestHash ?? createHash('sha256').update(JSON.stringify({ userId: actor.userId, input })).digest('hex');
     for (let attempt = 0; attempt < 16; attempt++) {
       try {
-        return await tx.transaction((savepoint) => this.createDraftInTx(savepoint, actor, key, input, { requestHash }, entry));
+        return await tx.transaction((savepoint) => this.createDraftInTx(savepoint, actor, key, input, { ...options, requestHash }, entry));
       } catch (error) {
         if (!isUniqueViolation(error) || constraintName(error) !== ORDER_CODE_TAKEN) throw error;
       }

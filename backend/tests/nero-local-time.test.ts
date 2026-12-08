@@ -37,13 +37,13 @@ describe('localInstant: horário inexistente e ambíguo (America/New_York)', () 
 describe('formatação', () => {
   it('janela no mesmo dia', () => {
     const start = new Date('2030-01-15T13:00:00Z');
-    expect(formatWindow(start, addMinutes(start, 60), SP)).toBe('ter., 15/01/2030, 10:00–11:00');
+    expect(formatWindow(start, addMinutes(start, 60), SP)).toBe('ter., 15/01/2030, 10:00 às 11:00');
     expect(formatStart(start, SP)).toBe('ter., 15/01/2030 10:00');
     expect(formatEnd(start, addMinutes(start, 60), SP)).toBe('11:00');
   });
   it('janela que cruza a meia-noite', () => {
     const start = new Date('2030-01-16T02:30:00Z');
-    expect(formatWindow(start, addMinutes(start, 90), SP)).toBe('ter., 15/01/2030, 23:30 – qua., 16/01/2030, 01:00');
+    expect(formatWindow(start, addMinutes(start, 90), SP)).toBe('ter., 15/01/2030, 23:30 até qua., 16/01/2030, 01:00');
     expect(formatEnd(start, addMinutes(start, 90), SP)).toBe('qua., 16/01/2030 01:00');
   });
   it('dia da semana por extenso', () => {

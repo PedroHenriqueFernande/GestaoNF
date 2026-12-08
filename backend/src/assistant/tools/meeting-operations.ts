@@ -148,7 +148,7 @@ export function createMeetingOperation(meetings: MeetingsService, reminders: Mee
         formatWindow(startsAt, endsAt, ctx.timezone), `responsável: ${view.responsible}`,
         minutes.length ? `lembrete ${minutes.join(', ')} min antes` : 'sem lembrete',
         ...(view.meeting.meetingUrl ? [`link: ${view.meeting.meetingUrl}`] : []),
-      ].join(' — ') + (qualified && view.deal ? ` · A negociação ${view.deal} passará para Qualificada.` : '')
+      ].join('; ') + (qualified && view.deal ? ` · A negociação ${view.deal} passará para Qualificada.` : '')
         + conflictWarning(view.responsible, conflicts, startsAt, ctx.timezone);
       return {
         entityId: meetingId, label: `Reunião com ${view.lead} em ${brDate(localParts(startsAt, ctx.timezone).date)}`, summary,
@@ -228,7 +228,7 @@ export function cancelMeetingOperation(meetings: MeetingsService): WriteOperatio
         meetingStatusSchema.parse({ expectedVersion: view.meeting.version, status: 'CANCELED', cancellationReason: args.motivo }));
       return {
         entityId: view.meeting.id, label: `Reunião com ${view.lead} desmarcada`, version, versionKey: view.meeting.id,
-        summary: `Desmarcar reunião com ${view.lead} de ${formatWindow(view.meeting.startsAt, view.meeting.endsAt, ctx.timezone)} (responsável: ${view.responsible})${args.motivo ? ` — motivo: ${truncate(args.motivo, 200)}` : ''}`,
+        summary: `Desmarcar reunião com ${view.lead} de ${formatWindow(view.meeting.startsAt, view.meeting.endsAt, ctx.timezone)} (responsável: ${view.responsible})${args.motivo ? `; motivo: ${truncate(args.motivo, 200)}` : ''}`,
         logs: [{ event: 'nero_crm_meeting_canceled', companyId: ctx.companyId, userId: ctx.userId, meetingId: view.meeting.id }],
       };
     },

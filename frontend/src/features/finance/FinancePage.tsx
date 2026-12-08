@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
-import { AlertCircle, ArrowDownLeft, ArrowDownToLine, ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Plus, RefreshCw, RotateCcw, Search, X } from 'lucide-react';
+import { AlertCircle, ArrowDownLeft, ArrowDownToLine, ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Plus, RefreshCw, RotateCcw, Search } from 'lucide-react';
 import { api, ApiError, type CompanyScopeParam, type FinancePayment, type FinanceSale, type User } from '../../api/client';
 import type { FinanceLedgerFilters, FinanceOverviewGroup, FinanceManualPayment, ManualEntryType } from '../../api/finance-manual.types';
 import { countAppliedFilters, FilterButton, FilterPanel, useFilterPanel } from '../../components/FilterPanel';
 import { WorkspaceLayout } from '../../components/WorkspaceLayout';
+import { ActionToast } from '../../components/ActionToast';
 import { companiesWithPermissions, permissionView } from '../permissions/usePermissions';
 import { CompanyFilter } from '../../components/CompanyFilter';
 import { useCompanyFilter, type CompanySelection } from '../../components/company-filter';
@@ -323,12 +324,11 @@ export function FinancePage({ user }: { user: User }) {
     {selected?.kind === 'MANUAL' && <FinanceManualInstallmentDialog key={selected.companyId + selected.installmentId} companyId={selected.companyId}
       installmentId={selected.installmentId} initialAction={selected.action} canSettle={permissionView(companies.data, selected.companyId).can('finance.access') && permissionView(companies.data, selected.companyId).can('finance.manual_settle')} canReverse={permissionView(companies.data, selected.companyId).can('finance.access') && permissionView(companies.data, selected.companyId).can('finance.manual_reverse')}
       onClose={() => setSelected(null)} onChanged={message => saleChanged(message, selected.companyId, selected.context)} />}
-    {toast && <div className="action-toast finance-ledger-toast">
-      <div className="action-toast__body" role="status"><strong>Financeiro</strong><span>{toast.message}</span></div>
-      {toast.installmentId && <button type="button" className="button button--secondary" onClick={() => {
+    <ActionToast notice={toast && {
+      title: 'Financeiro', message: toast.message, tone: 'success', duration: toast.installmentId ? undefined : 5000, onDismiss: () => setToast(null),
+      action: toast.installmentId && <button type="button" className="button button--secondary" onClick={() => {
         if (toast.installmentId && toast.companyId) setSelected({ kind: 'MANUAL', companyId: toast.companyId, context: view.current, installmentId: toast.installmentId });
-      }}>Ver lançamento</button>}
-      <button type="button" className="icon-button" aria-label="Fechar confirmação" data-workspace-close onClick={() => setToast(null)}><X size={16} /></button>
-    </div>}
+      }}>Ver lançamento</button>,
+    }} />
   </WorkspaceLayout>;
 }

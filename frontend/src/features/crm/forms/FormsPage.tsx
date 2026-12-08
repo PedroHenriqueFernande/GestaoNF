@@ -6,6 +6,7 @@ import { PERMISSION_DENIED_MESSAGE } from '@gestaonf/permissions';
 import { api, ApiError, type Company, type CrmForm, type CrmFormListItem, type CrmFormStatus, type User } from '../../../api/client';
 import { confirmLeave } from '../../../components/leave-guard';
 import { WorkspaceLayout } from '../../../components/WorkspaceLayout';
+import { ActionToast } from '../../../components/ActionToast';
 import { companiesWithPermissions, permissionView } from '../../permissions/usePermissions';
 import { CompanyFilter } from '../../../components/CompanyFilter';
 import { possibleCreationCompanies, useCompanyFilter, type CompanySelection } from '../../../components/company-filter';
@@ -281,8 +282,6 @@ export function FormsPage({ user }: { user: User }) {
         }}>{action.isPending ? 'Excluindo…' : 'Excluir formulário'}</button>
       </div>
     </dialog>
-    {toast && <div className={`action-toast${toast.error ? ' action-toast--error' : ''}`} role={toast.error ? 'alert' : 'status'}>
-      <div className="action-toast__body"><strong>{toast.title}</strong>{toast.description && <span>{toast.description}</span>}</div>
-    </div>}
+    <ActionToast notice={toast ? { title: toast.title, message: toast.description, tone: toast.error ? 'error' : 'success', duration: 6000 } : null} />
   </WorkspaceLayout>;
 }

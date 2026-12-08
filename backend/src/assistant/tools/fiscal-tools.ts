@@ -59,14 +59,14 @@ export function createSeriesTool(fiscal: FiscalService, companies: CompaniesServ
   };
 }
 
-const percent = (value: string | null) => (value === null ? '—' : `${Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 4 })}%`);
+const percent = (value: string | null) => (value === null ? 'não informado' : `${Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 4 })}%`);
 
 function revisionView(row: TaxRevisionRow | null) {
   if (!row) return null;
   return {
     vigenteDesde: brDate(row.effectiveFrom), iss: percent(row.issRatePercent), pis: percent(row.pisRatePercent), cofins: percent(row.cofinsRatePercent),
     csll: percent(row.csllRatePercent), ir: percent(row.irRatePercent), inss: percent(row.inssRatePercent),
-    retencaoIssSugerida: row.issWithholdingSuggestion === null ? '—' : row.issWithholdingSuggestion ? 'Sim' : 'Não',
+    retencaoIssSugerida: row.issWithholdingSuggestion === null ? 'não informado' : row.issWithholdingSuggestion ? 'Sim' : 'Não',
     observacoes: row.notes ? truncate(row.notes, 200) : null,
   };
 }

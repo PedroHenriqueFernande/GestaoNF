@@ -36,7 +36,7 @@ export function editSaleOperation(salesService: SalesService): WriteOperation<Pa
         throw new BadRequestException('Essa alteração tem mudanças demais para um resumo no WhatsApp. Divida em partes (por exemplo, itens primeiro e parcelas depois) ou faça pelo GestãoNF.');
       }
       return {
-        entityId: sale.id, label: `Pedido ${sale.orderCode} alterado — ${after.customerNameSnapshot} — ${money(after.totalAmount)}`,
+        entityId: sale.id, label: `Pedido ${sale.orderCode} alterado: ${after.customerNameSnapshot}, ${money(after.totalAmount)}`,
         version: String(sale.version), versionKey: sale.orderCode, summary,
         confirmationKey: patch.dependsOnDiscountPermission ? `omitted-discount:${canChangePrice ? 'unchanged' : 'proportional'}` : undefined,
       };

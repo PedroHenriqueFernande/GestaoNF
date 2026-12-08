@@ -8,6 +8,7 @@ import { DatabaseService } from '../database/database.module.js';
 import { AccountOwnerRequiredException } from '../permissions/actor.js';
 import { resolveMemberships } from '../permissions/permission-resolver.js';
 import { parseInput } from '../common/validate.js';
+import { webOrigin } from '../common/web-origin.js';
 import { allowedTestRecipient } from './emails.config.js';
 import { emailKeySchema, emailWebhookSchema, sendEmailSchema } from './emails.schemas.js';
 import { renderEmail } from './email-template.js';
@@ -79,8 +80,8 @@ export class EmailsService {
   }
   async enqueueInvitationInTx(tx: EmailTransaction, ctx: EmailContext, invite: { id: string; version: number; email: string; name: string; accountName: string; companies: string[] }, token: string) {
     this.payloads.requireKey();
-    const base = new URL(process.env.WEB_ORIGIN ?? 'http://localhost:3001');
-    if ((base.protocol !== 'https:' && !(process.env.NODE_ENV !== 'production' && ['localhost', '127.0.0.1'].includes(base.hostname))) || base.username || base.password) throw new ServiceUnavailableException('WEB_ORIGIN inválido para convites');
+    const base = webOrigin();
+    if (!base) throw new ServiceUnavailableException('WEB_ORIGIN inválido para convites');
     const link = new URL('/aceitar-convite', base); link.hash = `token=${token}`;
     const subject = 'Convite para acessar o GestãoNF';
     const message = `Olá, ${invite.name}.\nVocê foi convidado por ${invite.accountName} para acessar: ${invite.companies.join(', ')}.\nAceite em até 24 horas: ${link.href}`;

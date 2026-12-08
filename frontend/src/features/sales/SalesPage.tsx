@@ -11,6 +11,7 @@ import { CompanyFilter } from '../../components/CompanyFilter';
 import { possibleCreationCompanies, useCompanyFilter, type CompanySelection } from '../../components/company-filter';
 import { countAppliedFilters, FilterButton, FilterPanel, useFilterPanel } from '../../components/FilterPanel';
 import { WorkspaceLayout } from '../../components/WorkspaceLayout';
+import { ActionToast } from '../../components/ActionToast';
 import { creationShortcutTarget, permissionView, salesReviewTarget, companiesWithPermissions, quickActionCompanies } from '../permissions/usePermissions';
 import { NfseRowAction } from '../fiscal/NfseRowAction';
 import { nfsePermissions } from '../fiscal/NfseSaleActions';
@@ -272,6 +273,6 @@ export function SalesPage({ user }: { user: User }) {
       onClose={() => { discarding.trigger?.focus(); setDiscarding(null); }}
       onDiscarded={() => { setDiscarding(null); document.getElementById('sales-ledger-title')?.focus(); changed(`Rascunho #${discarding.sale.orderCode} descartado.`, discarding.sale.companyId, true); }} />}
     {/* Região viva sempre montada: só o conteúdo muda, para o leitor de tela anunciar. */}
-    <div role="status">{toast && <div className="action-toast"><div className="action-toast__body"><strong>Portal de Serviços</strong><span>{toast}</span></div></div>}</div>
+    <ActionToast notice={toast ? { title: 'Portal de Serviços', message: toast, duration: 5000 } : null} />
   </WorkspaceLayout>;
 }

@@ -22,11 +22,15 @@ import { NiloService } from '../src/assistant/nilo.service.js';
 import { createToolRegistry } from '../src/assistant/tools/index.js';
 import type { ToolRegistry } from '../src/assistant/tools/registry.js';
 import { CrmModule } from '../src/crm/crm.module.js';
+import { FormsService } from '../src/crm/forms.service.js';
 import { LeadCaptureService } from '../src/crm/lead-capture.service.js';
 import { LeadsService } from '../src/crm/leads.service.js';
 import { MeetingReminderService } from '../src/crm/meeting-reminder.service.js';
 import { MeetingsService } from '../src/crm/meetings.service.js';
 import { OpportunitiesService } from '../src/crm/opportunities.service.js';
+import { ProposalDocumentService } from '../src/crm/proposal-document.service.js';
+import { ProposalReadService } from '../src/crm/proposal-read.service.js';
+import { ProposalsService } from '../src/crm/proposals.service.js';
 import { CustomersModule } from '../src/customers/customers.module.js';
 import { CustomersService } from '../src/customers/customers.service.js';
 import { DatabaseService } from '../src/database/database.module.js';
@@ -202,6 +206,7 @@ beforeAll(async () => {
     leads: app.get(LeadsService), opportunities: app.get(OpportunitiesService), meetings: app.get(MeetingsService),
       leadCapture: app.get(LeadCaptureService), reminders: app.get(MeetingReminderService),
       companies: app.get(CompaniesService), certificates: app.get(CertificateService), readiness: app.get(NfseReadinessService), fiscal: app.get(FiscalService), users: app.get(UsersService),
+      proposals: app.get(ProposalsService), proposalReads: app.get(ProposalReadService), proposalDocuments: app.get(ProposalDocumentService), forms: app.get(FormsService),
   });
   actions = new ActionService(databaseService, registry);
   const connections = new WhatsAppConnectionService(databaseService);

@@ -1,10 +1,10 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { customers, services, crmContacts, crmOpportunities, crmProposalItems, crmProposals, sales } from '@gestaonf/database/schema';
-import { and, count, desc, eq, exists, ilike, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, ilike, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.module.js';
 import { CrmPolicyService } from './crm-policy.service.js';
 import { inCompanies, period } from './crm-query.js';
-import { escapeLike } from './crm-normalization.js';
+import { escapeLike, type CrmDb } from './crm-normalization.js';
 import { proposalCode } from './proposal-money.js';
 import { activeProposalSale } from './proposal-sale-link.js';
 import type { CrmContext } from './crm.schemas.js';
@@ -71,12 +71,22 @@ export class ProposalReadService {
     const opportunity = await this.policy.opportunity(a, input.opportunityId), contact = await this.policy.contact(a, opportunity.contactId);
     const [customer] = contact.customerId ? await db.select().from(customers).where(and(eq(customers.companyId, a.companyId), eq(customers.id, contact.customerId))).limit(1) : [];
     const [service] = opportunity.primaryServiceId ? await db.select().from(services).where(and(eq(services.companyId, a.companyId), eq(services.id, opportunity.primaryServiceId), eq(services.status, 'ACTIVE'))).limit(1) : [];
-    const candidates = !customer ? await db.select({ id: customers.id, name: customers.name, kind: customers.kind, taxId: customers.taxId, status: customers.status }).from(customers).where(and(eq(customers.companyId, a.companyId), or(
-      eq(customers.name, contact.name), ...(contact.taxId ? [eq(customers.taxId, contact.taxId)] : []), ...(contact.email ? [eq(customers.email, contact.email)] : []), ...(contact.phone ? [eq(customers.phone, contact.phone)] : [])))).limit(20) : [];
+    const candidates = !customer ? await this.customerCandidates(a, contact) : [];
     return { contact, customer: customer ?? null, customerCandidates: candidates,
       customerDraft: { kind: contact.taxIdKind, taxId: contact.taxId, email: contact.email, phone: contact.phone },
       service: service ?? null,
       suggestedItems: service ? [{ serviceId: service.id, quantity: '1.0000', unitPrice: service.suggestedUnitPrice, discountType: 'AMOUNT', discountInput: '0.00' }] : [],
       requiresCustomerDetails: !customer && !contact.name.trim(), requiresServiceSelection: !service };
+  }
+  /**
+   * Clientes parecidos com um lead sem cliente (D7): mesmo nome, CPF/CNPJ, e-mail ou telefone, na empresa; até 20.
+   * Regra única do formulário do site (`prefill`) e do Nero (`criar_proposta`). Ordem estável para o `confirmationKey`.
+   */
+  customerCandidates(a: { companyId: string }, contact: { name: string; taxId: string | null; email: string | null; phone: string | null }, db: CrmDb = this.database.db) {
+    return db.select({ id: customers.id, name: customers.name, kind: customers.kind, taxId: customers.taxId, status: customers.status }).from(customers)
+      .where(and(eq(customers.companyId, a.companyId), or(eq(customers.name, contact.name),
+        ...(contact.taxId ? [eq(customers.taxId, contact.taxId)] : []), ...(contact.email ? [eq(customers.email, contact.email)] : []),
+        ...(contact.phone ? [eq(customers.phone, contact.phone)] : []))))
+      .orderBy(asc(customers.name), asc(customers.id)).limit(20);
   }
 }

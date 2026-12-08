@@ -5,7 +5,9 @@ import { statusChangeTimestamps, type CrmTx } from './crm-normalization.js';
 import { proposalCode } from './proposal-money.js';
 
 type Proposal = typeof crmProposals.$inferSelect;
-type LinkActor = { companyId: string; userId: string };
+/** Quem grava o evento. Sem `actorType`, é o usuário (vendas e site). NERO traz a referência da operação (D12). */
+export type ProposalEventActor = { companyId: string; userId: string; actorType?: 'USER' | 'NERO'; causeReference?: string };
+type LinkActor = ProposalEventActor;
 type LinkedSale = { saleId: string; orderCode: string };
 export type SaleConfirmedCrmEffect = { proposalCode: string; opportunityWon: boolean };
 export type SaleCanceledCrmEffect = { proposalCode: string; opportunityReverted: boolean };
@@ -45,12 +47,12 @@ export async function recordProposalEventInTx(
   await tx.update(crmOpportunities).set({ lastActivityAt: new Date() })
     .where(and(eq(crmOpportunities.companyId, actor.companyId), eq(crmOpportunities.id, proposal.opportunityId)));
   const [event] = await tx.insert(crmProposalEvents).values({
-    companyId: actor.companyId, proposalId: proposal.id, actorType: 'USER', actorUserId: actor.userId,
+    companyId: actor.companyId, proposalId: proposal.id, actorType: actor.actorType ?? 'USER', actorUserId: actor.userId,
     eventType: kind, before, after, reason,
   }).returning();
   await tx.insert(crmActivities).values({
     companyId: actor.companyId, contactId: proposal.contactId, opportunityId: proposal.opportunityId, proposalId: proposal.id,
-    kind: `PROPOSAL_${kind}`, actorType: 'USER', actorUserId: actor.userId, causeReference: `proposal-event:${event.id}`,
+    kind: `PROPOSAL_${kind}`, actorType: actor.actorType ?? 'USER', actorUserId: actor.userId, causeReference: actor.causeReference ?? `proposal-event:${event.id}`,
     changes: { proposalCode: proposalCode(proposal.proposalNumber), eventId: event.id, status: proposal.status },
   });
 }

@@ -8,6 +8,7 @@ import { CompanyFilter } from '../../components/CompanyFilter';
 import { possibleCreationCompanies, useCompanyFilter, type CompanySelection } from '../../components/company-filter';
 import { countAppliedFilters, FilterButton, FilterPanel, useFilterPanel } from '../../components/FilterPanel';
 import { WorkspaceLayout } from '../../components/WorkspaceLayout';
+import { ActionToast } from '../../components/ActionToast';
 import { companiesWithPermissions, permissionView } from '../permissions/usePermissions';
 
 import { MeetingDialog, type MeetingPreset } from './MeetingDialog';
@@ -209,7 +210,7 @@ export function AgendaPage({ user }: { user: User }) {
       fixedCompanyName={dialog.kind === 'create' && dialog.preset ? companyById.get(dialogCompanyId)?.tradeName : undefined}
       companyChoice={dialog.kind === 'create' && !dialog.preset ? { options: createChoices, onChange: setCreateCompanyId } : undefined}
       onClose={() => setDialog(null)} onSaved={(notice) => { setMessage(notice); void client.invalidateQueries({ queryKey: ['meetings'] }); }} />}
-    {message && <div className="action-toast" role="status"><div className="action-toast__body"><strong>Agenda</strong><span>{message}</span></div></div>}
+    <ActionToast notice={message ? { title: 'Agenda', message, duration: 4500 } : null} />
   </WorkspaceLayout>;
 }
 

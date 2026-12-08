@@ -17,7 +17,7 @@ export const FIELD_LABELS: Record<string, string> = {
 const PRICE_FIELDS = new Set(['suggestedUnitPrice']);
 /** Campos cujo valor vem de um código interno traduzido (início em maiúscula, como em "Tipo: Pessoa física"). */
 const CODED_FIELDS = new Set(['kind', 'status']);
-/** Mesmos textos das opções dos formulários de clientes e serviços. */
+/** Mesmo conteúdo das opções dos formulários de clientes e serviços. */
 const FIELD_OPTIONS: Record<string, Record<string, string>> = {
   noForeignTaxIdReason: {
     '1': 'Dispensado desse documento',
@@ -25,12 +25,12 @@ const FIELD_OPTIONS: Record<string, Record<string, string>> = {
   },
   simplesActivityCode: {
     '07': 'Serviços tributados exclusivamente pelo Anexo III',
-    '08': 'Contabilidade com ISS fixo no município — Anexo III',
-    '09': 'Serviços sujeitos ao Fator R — Anexo III ou V',
-    '10': 'Transporte municipal de passageiros — Anexo III',
-    '11': 'Locação e operações sem incidência de ISS — Anexo III',
-    '12': 'Construção civil — Anexo III',
-    '13': 'Construção civil — Anexo IV',
+    '08': 'Contabilidade com ISS fixo no município (Anexo III)',
+    '09': 'Serviços sujeitos ao Fator R (Anexo III ou V)',
+    '10': 'Transporte municipal de passageiros (Anexo III)',
+    '11': 'Locação e operações sem incidência de ISS (Anexo III)',
+    '12': 'Construção civil (Anexo III)',
+    '13': 'Construção civil (Anexo IV)',
     '14': 'Serviços tributados pelo Anexo IV',
     '90': 'Operações não tributadas',
   },

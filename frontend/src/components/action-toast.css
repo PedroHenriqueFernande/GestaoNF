@@ -1,0 +1,160 @@
+/* Notificação de ação no espaço livre do header.
+   Só transform e opacity animam (exceto o traço do ícone, que é pequeno);
+   nada altera o layout do header ao entrar ou sair. */
+.workspace-header__notice { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; }
+
+.header-toast {
+  --toast-accent: var(--primary);
+  --toast-ink: var(--primary-dark);
+  --toast-line: #cfe1e8;
+  --toast-ease: cubic-bezier(.22, 1.18, .36, 1);
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  max-width: min(500px, 100%);
+  min-height: 56px;
+  padding: 9px 18px 9px 10px;
+  overflow: hidden;
+  border: 1px solid var(--toast-line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(16, 78, 100, .06), 0 12px 28px -16px rgba(16, 78, 100, .42);
+  pointer-events: none;
+  transform-origin: left center;
+  animation: header-toast-in .44s var(--toast-ease) both;
+}
+.header-toast--success { --toast-accent: var(--success); --toast-ink: #166534; --toast-line: #cbe7d4; }
+.header-toast--error { --toast-accent: var(--danger); --toast-ink: #b91c1c; --toast-line: #f1cdcd; }
+.header-toast.is-leaving { animation: header-toast-out .2s cubic-bezier(.4, 0, 1, 1) both; }
+
+/* Fora do layout de trabalho (sem slot no header). */
+.header-toast--floating { position: fixed; top: 16px; right: 16px; z-index: 50; max-width: min(460px, calc(100vw - 32px)); }
+
+/* Ícone: bloco sólido no tom da mensagem, entra com leve rotação e pulsa uma vez. */
+.header-toast__icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--toast-accent);
+  color: #fff;
+  animation: header-toast-icon .5s cubic-bezier(.34, 1.56, .64, 1) .08s both;
+}
+.header-toast__icon::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--toast-accent);
+  border-radius: 8px;
+  opacity: 0;
+  pointer-events: none;
+  animation: header-toast-ring .8s cubic-bezier(.2, .7, .3, 1) .34s;
+}
+.header-toast__draw { stroke-dasharray: 1; stroke-dashoffset: 0; animation: header-toast-draw .34s cubic-bezier(.65, 0, .35, 1) .26s both; }
+.header-toast__dot { transform-box: fill-box; transform-origin: center; animation: header-toast-dot .3s cubic-bezier(.34, 1.56, .64, 1) .5s both; }
+.header-toast__bell { transform-origin: 50% 8%; animation: header-toast-bell .8s ease-in-out .3s both; }
+
+.header-toast__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.header-toast__eyebrow,
+.header-toast__message { animation: header-toast-rise .32s cubic-bezier(.2, .8, .3, 1) both; }
+.header-toast__eyebrow {
+  overflow: hidden;
+  color: var(--toast-ink);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation-delay: .12s;
+}
+.header-toast__message {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.32;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  animation-delay: .17s;
+}
+
+.header-toast__actions { display: flex; align-items: center; gap: 6px; flex: none; margin-left: 6px; pointer-events: auto; }
+.header-toast__actions .button { min-height: 32px; padding: 0 12px; }
+.header-toast__close {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  transition: background-color .2s ease, color .2s ease;
+}
+.header-toast__close:hover { background: #f1f5f7; color: var(--text); }
+.header-toast:has(.header-toast__actions) { padding-right: 8px; }
+
+/* Contagem até a saída: começa junto com o temporizador da tela. */
+.header-toast__timer {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: var(--toast-accent);
+  opacity: .55;
+  transform-origin: left center;
+  animation-name: header-toast-timer;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+
+@keyframes header-toast-in { from { opacity: 0; transform: translateX(-18px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes header-toast-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-8px) scale(.97); } }
+@keyframes header-toast-icon { from { opacity: 0; transform: scale(.35) rotate(-24deg); } to { opacity: 1; transform: none; } }
+@keyframes header-toast-ring { from { opacity: .55; transform: scale(1); } to { opacity: 0; transform: scale(1.6); } }
+@keyframes header-toast-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes header-toast-dot { from { opacity: 0; transform: scale(0); } to { opacity: 1; transform: none; } }
+@keyframes header-toast-bell {
+  0%, 100% { transform: none; }
+  20% { transform: rotate(16deg); }
+  40% { transform: rotate(-13deg); }
+  60% { transform: rotate(8deg); }
+  80% { transform: rotate(-4deg); }
+}
+@keyframes header-toast-rise { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+@keyframes header-toast-timer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@keyframes header-toast-out-fade { from { opacity: 1; } to { opacity: 0; } }
+@keyframes header-toast-in-fade { from { opacity: 0; } to { opacity: 1; } }
+
+@media (max-width: 959px) {
+  .header-toast { gap: 9px; min-height: 46px; padding: 6px 12px 6px 6px; border-radius: 9px; }
+  .header-toast__icon { width: 32px; height: 32px; border-radius: 7px; }
+  .header-toast__icon::after { border-radius: 7px; }
+  .header-toast__eyebrow { display: none; }
+  .header-toast__message { font-size: 13px; line-height: 1.28; }
+  /* Com ação, o texto mantém uma largura legível: o ícone sai e o botão compacta. */
+  .header-toast__text { flex: 1 1 auto; min-width: 84px; }
+  .header-toast:has(.header-toast__actions) { padding-left: 12px; }
+  .header-toast:has(.header-toast__actions) .header-toast__icon { display: none; }
+  .header-toast__actions { gap: 2px; margin-left: 0; }
+  .header-toast__actions .button { min-height: 30px; padding: 0 9px; font-size: 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .header-toast,
+  .header-toast * { animation: none !important; }
+  .header-toast__icon::after,
+  .header-toast__timer { display: none; }
+  .header-toast { animation: header-toast-in-fade .16s ease-out both !important; }
+  .header-toast.is-leaving { animation: header-toast-out-fade .16s ease-in both !important; }
+}

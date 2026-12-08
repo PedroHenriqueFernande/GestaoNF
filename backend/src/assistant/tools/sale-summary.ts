@@ -17,7 +17,7 @@ export const quantityText = (value: string) => Number(value).toLocaleString('pt-
 /** Nomes curtos nas parcelas, para o resumo caber mesmo com 12 parcelas. */
 export const installmentLabel = (method: string) => method === 'CREDIT_CARD' ? 'crédito' : method === 'DEBIT_CARD' ? 'débito' : paymentLabel(method);
 export const itemText = (item: ItemRow, description?: string | null) =>
-  `${item.serviceNameSnapshot} ${quantityText(item.quantity)} × ${money(item.unitPrice)}${item.discountAmount !== '0.00' ? ` (desconto ${money(item.discountAmount)})` : ''}${description ? ` — ${shorten(description, 80)}` : ''}`;
+  `${item.serviceNameSnapshot} ${quantityText(item.quantity)} × ${money(item.unitPrice)}${item.discountAmount !== '0.00' ? ` (desconto ${money(item.discountAmount)})` : ''}${description ? `: ${shorten(description, 80)}` : ''}`;
 export const partText = (part: PartRow) =>
   `${part.number}) ${installmentLabel(part.paymentMethod)} ${money(part.amount)} ${part.initialReceivedOn ? `recebida em ${brDate(part.initialReceivedOn)}` : part.dueOn ? `vence em ${brDate(part.dueOn)}` : 'sem data'}`;
 

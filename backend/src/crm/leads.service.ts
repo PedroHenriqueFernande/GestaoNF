@@ -1,7 +1,7 @@
-import { BadRequestException, ConflictException, Inject, Injectable } from '@nestjs/common';
-import { crmContacts, crmLeadEntries, crmOpportunities, crmActivities, customers, services } from '@gestaonf/database/schema';
-import { and, asc, count, desc, eq, exists, isNull, not, or, sql, type SQL } from 'drizzle-orm';
-import type { z } from 'zod';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { crmContacts, crmLeadEntries, crmOpportunities, crmActivities, crmForms, customers, services } from '@gestaonf/database/schema';
+import { and, asc, count, desc, eq, exists, isNotNull, isNull, not, or, sql, type SQL } from 'drizzle-orm';
+import { z } from 'zod';
 import { DatabaseService } from '../database/database.module.js';
 import { createdByThisTransaction } from './crm-transaction.js';
 import { CrmPolicyService } from './crm-policy.service.js';
@@ -12,6 +12,14 @@ import { candidatesSchema, captureOptionsSchema, customerLinkSchema, keySchema, 
 import { escapeLike } from './crm-normalization.js';
 import { parseInput } from '../common/validate.js';
 import { can, requirePermission } from '../permissions/actor.js';
+
+/** Identificação da entrada de formulário mostrada ao Nero (D14): lead, formulário, data e contato; nunca a resposta. */
+const formEntryColumns = {
+  id: crmLeadEntries.id, leadId: crmLeadEntries.contactId, formId: crmLeadEntries.formId, formName: crmForms.name,
+  receivedAt: crmLeadEntries.receivedAt, name: crmContacts.name, phone: crmContacts.phone, email: crmContacts.email,
+};
+/** Respostas como gravadas na submissão (`form-answers.ts`, `SnapshotAnswer`). */
+const storedAnswers = z.object({ answers: z.array(z.object({ fieldId: z.string(), label: z.string(), kind: z.string(), value: z.unknown() })) });
 
 @Injectable()
 export class LeadsService {
@@ -155,5 +163,31 @@ export class LeadsService {
       db.select({ value: sql<number>`count(distinct ${normalized})::integer` }).from(crmLeadEntries).where(filter),
     ]);
     return { items, total: total.value, limit: input.limit, offset: input.offset };
+  }
+  /** Entradas recentes de formulário (Nero): da empresa, de lead não arquivado, sem a resposta. */
+  async formEntries(ctx: CrmContext, input: { formId: string | null; limit: number }) {
+    const a = await this.policy.access(ctx), db = this.database.db;
+    const contactJoin = and(eq(crmContacts.companyId, crmLeadEntries.companyId), eq(crmContacts.id, crmLeadEntries.contactId));
+    const formJoin = and(eq(crmForms.companyId, crmLeadEntries.companyId), eq(crmForms.id, crmLeadEntries.formId));
+    const filter = and(this.policy.entryScope(a), isNotNull(crmLeadEntries.formId), isNull(crmContacts.archivedAt),
+      input.formId ? eq(crmLeadEntries.formId, input.formId) : undefined);
+    const [items, [total]] = await Promise.all([
+      db.select(formEntryColumns).from(crmLeadEntries).innerJoin(crmContacts, contactJoin).innerJoin(crmForms, formJoin)
+        .where(filter).orderBy(desc(crmLeadEntries.receivedAt), desc(crmLeadEntries.id)).limit(input.limit),
+      db.select({ value: count() }).from(crmLeadEntries).innerJoin(crmContacts, contactJoin).where(filter),
+    ]);
+    return { items, total: total.value };
+  }
+  /** Resposta completa de uma entrada, a gravada na submissão (RN-12), nunca recalculada. */
+  async formEntryResponse(ctx: CrmContext, entryId: string) {
+    const a = await this.policy.access(ctx);
+    const [row] = await this.database.db.select({ ...formEntryColumns, response: crmLeadEntries.formResponse }).from(crmLeadEntries)
+      .innerJoin(crmContacts, and(eq(crmContacts.companyId, crmLeadEntries.companyId), eq(crmContacts.id, crmLeadEntries.contactId)))
+      .innerJoin(crmForms, and(eq(crmForms.companyId, crmLeadEntries.companyId), eq(crmForms.id, crmLeadEntries.formId)))
+      .where(and(this.policy.entryScope(a), eq(crmLeadEntries.id, entryId), isNull(crmContacts.archivedAt))).limit(1);
+    if (!row) throw new NotFoundException('Entrada não encontrada');
+    const { response, ...entry } = row;
+    const parsed = storedAnswers.safeParse(response);
+    return { ...entry, answers: parsed.success ? parsed.data.answers : [] };
   }
 }

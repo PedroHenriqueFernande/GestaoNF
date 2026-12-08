@@ -9,6 +9,7 @@ import { api, ApiError, type Customer, type CustomerInput, type Company, type Us
 import { CompanyFilter } from '../../components/CompanyFilter';
 import { possibleCreationCompanies, useCompanyFilter, type CompanySelection } from '../../components/company-filter';
 import { WorkspaceLayout } from '../../components/WorkspaceLayout';
+import { ActionToast } from '../../components/ActionToast';
 import { openListItem } from '../../utils/open-list-item';
 import { formatPhone, formatTaxId } from '../../utils/format';
 import { CustomerForm } from './CustomerForm';
@@ -211,8 +212,6 @@ export function CustomersPage({ user }: { user: User }) {
     {drawer && <CustomerForm companyChoice={drawer.mode === 'create' ? { companies: liveDrawerChoices, value: drawer.companyId, visible: (companies.data?.length ?? 0) > 1, onChange: id => setDrawer(current => current?.mode === 'create' ? { ...current, companyId: id } : current) } : undefined} customer={drawer.mode === 'edit' ? drawer.customer : undefined} onClose={closeDrawer} saving={saveMutation.isPending} saveError={saveMutation.error} onSave={(input, selectedCompanyId) => saveMutation.mutateAsync({ input, context: view.current, operation: drawer, companyId: drawer.mode === 'edit' ? drawer.customer.companyId : selectedCompanyId ?? drawer.companyId, id: drawer.mode === 'edit' ? drawer.customer.id : undefined }).then(() => undefined)} />}
 
     {confirmCustomer && <div className="modal-backdrop" onKeyDown={event => { if (event.key === 'Escape' && !inactivateMutation.isPending) setConfirmCustomer(null); }}><div className="confirm-card" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-description"><div className="confirm-card__icon"><UserRoundX size={24} /></div><h2 id="confirm-title">Inativar cliente?</h2><p id="confirm-description"><strong>{confirmCustomer.name}</strong> ficará marcado como inativo. O cadastro e o histórico serão preservados.</p>{inactivateMutation.isError && <div className="inline-error" role="alert">{inactivateMutation.error instanceof Error ? inactivateMutation.error.message : 'Não foi possível inativar.'}</div>}<div className="confirm-card__actions"><button className="button button--secondary" data-workspace-close autoFocus onClick={() => setConfirmCustomer(null)} disabled={inactivateMutation.isPending}>Cancelar</button><button className="button button--danger" onClick={() => inactivateMutation.mutate({ item: confirmCustomer, context: view.current })} disabled={inactivateMutation.isPending}>{inactivateMutation.isPending ? 'Inativando...' : 'Inativar cliente'}</button></div></div></div>}
-    {toast && <div key={toast.id} className={`action-toast action-toast--${toast.tone}`} role={toast.tone === 'error' ? 'alert' : 'status'}>
-      <div className="action-toast__body"><strong>{toast.title}</strong><span>{toast.description}</span></div>
-    </div>}
+    <ActionToast notice={toast && { id: toast.id, title: toast.title, message: toast.description, tone: toast.tone, duration: 5000 }} />
   </WorkspaceLayout>;
 }

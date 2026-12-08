@@ -5,6 +5,7 @@ import { AlertCircle, Building2, ChevronRight, FileBadge, Plus, Save, X } from '
 import { PERMISSION_DENIED_MESSAGE } from '@gestaonf/permissions';
 import { api, type Company, type CompanyInput, type CompanyProfile, type User } from '../../api/client';
 import { WorkspaceLayout } from '../../components/WorkspaceLayout';
+import { ActionToast } from '../../components/ActionToast';
 import { CountryOptions } from '../../components/CountryOptions';
 import { StateOptions } from '../../components/StateOptions';
 import { CompanyLogo } from '../../components/CompanyLogo';
@@ -250,6 +251,6 @@ export function CompanyPage({ user }: { user: User }) {
       </form>}
       </div>
     </div>}
-    {toast && <div className="action-toast action-toast--success" role="status"><div className="action-toast__body"><strong>Concluído</strong><span>{toast}</span></div></div>}
+    <ActionToast notice={toast ? { title: 'Concluído', message: toast, tone: 'success', duration: 5000 } : null} />
   </WorkspaceLayout>;
 }

@@ -283,10 +283,6 @@ dl.finance-detail__date-fields dd { margin: 0; color: var(--finance-ink); font-s
 .finance-type--revenue { color: #14663b; background: #e6f5ea; }
 .finance-type--expense { color: #943029; background: #faecea; }
 .finance-table__group + .finance-table__group > tr:first-child > td { border-top: 2px solid var(--finance-line); }
-.finance-ledger-toast { top: auto; bottom: 76px; display: flex; align-items: center; justify-content: space-between; gap: 7px; flex-wrap: wrap;
-  padding: 8px 10px; background: var(--surface); border-radius: 5px; box-shadow: 0 4px 18px #142f3b28; }
-.finance-ledger-toast > button { pointer-events: auto; }
-.finance-ledger-toast > .button { min-height: 30px; }
 @media (max-width: 720px) {
   .finance-mobile-payment > span { flex-wrap: wrap; }
   .finance-mobile-payment.is-context { opacity: 1; background: var(--finance-soft); }

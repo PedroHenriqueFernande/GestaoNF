@@ -23,11 +23,15 @@ import { ServicesService } from '../../src/services/services.service.js';
 import { UsersService } from '../../src/users/users.service.js';
 import { MetaCloudClient } from '../../src/whatsapp/meta-cloud.client.js';
 import { WhatsAppMediaService } from '../../src/whatsapp/whatsapp-media.service.js';
+import { FormsService } from '../../src/crm/forms.service.js';
 import { LeadCaptureService } from '../../src/crm/lead-capture.service.js';
 import { LeadsService } from '../../src/crm/leads.service.js';
 import { MeetingReminderService } from '../../src/crm/meeting-reminder.service.js';
 import { MeetingsService } from '../../src/crm/meetings.service.js';
 import { OpportunitiesService } from '../../src/crm/opportunities.service.js';
+import { ProposalDocumentService } from '../../src/crm/proposal-document.service.js';
+import { ProposalReadService } from '../../src/crm/proposal-read.service.js';
+import { ProposalsService } from '../../src/crm/proposals.service.js';
 import type { TestDb } from './crm-test-env.js';
 
 /** Contexto do Nero com conexão, vínculo, evento, execução e conversa reais (FKs de assistant_actions). */
@@ -67,6 +71,7 @@ export function testReadServices(app: INestApplicationContext, overrides: Partia
     companies: app.get(CompaniesService), certificates: app.get(CertificateService), readiness: app.get(NfseReadinessService), fiscal: app.get(FiscalService),
     leads: app.get(LeadsService), opportunities: app.get(OpportunitiesService), meetings: app.get(MeetingsService), leadCapture: app.get(LeadCaptureService), reminders: app.get(MeetingReminderService),
     users: app.get(UsersService),
+    proposals: app.get(ProposalsService), proposalReads: app.get(ProposalReadService), proposalDocuments: app.get(ProposalDocumentService), forms: app.get(FormsService),
     ...overrides,
   };
 }

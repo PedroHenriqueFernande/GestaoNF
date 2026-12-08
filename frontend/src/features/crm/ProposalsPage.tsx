@@ -10,6 +10,7 @@ import { possibleCreationCompanies, useCompanyFilter, type CompanySelection } fr
 import { RegistrationDialog } from '../../components/RegistrationDialog';
 import { countAppliedFilters, FilterButton, FilterPanel, useFilterPanel } from '../../components/FilterPanel';
 import { WorkspaceLayout } from '../../components/WorkspaceLayout';
+import { ActionToast } from '../../components/ActionToast';
 import { creationShortcutTarget, companiesWithPermissions, quickActionCompanies, permissionView, usePermissions } from '../permissions/usePermissions';
 import { CompanyField } from './CompanyField';
 import { canProposeFromCustomer } from './proposal-permissions';
@@ -214,6 +215,6 @@ export function ProposalsPage({ user }: { user: User }) {
       </div>
     </div>
   </div>}
-  {toast && <div className="action-toast" role="status"><div className="action-toast__body"><strong>Propostas</strong><span>{toast}</span></div></div>}
+  <ActionToast notice={toast ? { title: 'Propostas', message: toast, duration: 4600 } : null} />
   </WorkspaceLayout>;
 }

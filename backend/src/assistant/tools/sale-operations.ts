@@ -58,7 +58,7 @@ export function createSaleOperation(salesService: SalesService): WriteOperation<
     async execute(tx, ctx, args, options) {
       const { sale, items, installments } = await salesService.createConfirmedInTx(tx as SalesTx, ctx.actor, options.idempotencyKey, toSaleInput(args, { requireBalanced: true }), 'tool:criar_venda');
       return {
-        entityId: sale.id, label: `Venda ${sale.orderCode} — ${sale.customerNameSnapshot} — ${money(sale.totalAmount)}`,
+        entityId: sale.id, label: `Venda ${sale.orderCode}: ${sale.customerNameSnapshot}, ${money(sale.totalAmount)}`,
         summary: saleLine(sale, items, installments, args.itens.map((item) => item.descricao)),
       };
     },

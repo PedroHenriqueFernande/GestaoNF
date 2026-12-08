@@ -26,6 +26,6 @@ import { PublicFormsController } from './public-forms.controller.js';
 @Module({
   imports: [AuthModule, SalesModule, CustomersModule, CompaniesModule], controllers: [CrmController, CrmOverviewController, MeetingsController, ProposalsController, FormsController, PublicFormsController],
   providers: [CrmPolicyService, CrmHistoryService, LeadCaptureService, LeadsService, OpportunitiesService, MeetingsService, MeetingReminderService, ProposalsService, ProposalReadService, ProposalDocumentService, FormsService, FormSubmissionService, RequestThrottleService],
-  exports: [CrmPolicyService, LeadCaptureService, LeadsService, OpportunitiesService, MeetingsService, MeetingReminderService, ProposalsService],
+  exports: [CrmPolicyService, LeadCaptureService, LeadsService, OpportunitiesService, MeetingsService, MeetingReminderService, ProposalsService, ProposalReadService, ProposalDocumentService, FormsService],
 })
 export class CrmModule {}

@@ -15,7 +15,7 @@ export function companyQuestion(options: CompanyOption[], style: 'BUTTONS' | 'TE
   // WAHA não tem botões: sempre lista numerada em texto, e as posições apresentadas viram snapshot da conversa.
   if (style === 'TEXT') {
     return {
-      body: [...(prefix ? [prefix, ''] : []), 'Para qual empresa?', '', ...options.map((option, index) => `${index + 1} — ${option.tradeName}`), '', 'Responda com o número.'].join('\n'),
+      body: [...(prefix ? [prefix, ''] : []), 'Para qual empresa?', '', ...options.map((option, index) => `${index + 1}. ${option.tradeName}`), '', 'Responda com o número.'].join('\n'),
       snapshot: options.map((option, index) => ({ position: index + 1, companyLinkId: option.companyLinkId })),
     };
   }
@@ -24,7 +24,7 @@ export function companyQuestion(options: CompanyOption[], style: 'BUTTONS' | 'TE
   if (options.length <= 3 && new Set(titles).size === titles.length) {
     return { body: 'Para qual empresa?', buttons: options.map((option) => ({ id: `${COMPANY_BUTTON_PREFIX}${option.companyLinkId}`, title: option.tradeName.slice(0, 20) })) };
   }
-  return { body: ['Para qual empresa?', '', ...options.map((option, index) => `${index + 1} — ${option.tradeName}`), '', 'Responda com o número.'].join('\n') };
+  return { body: ['Para qual empresa?', '', ...options.map((option, index) => `${index + 1}. ${option.tradeName}`), '', 'Responda com o número.'].join('\n') };
 }
 
 export function findCompanyByName(options: CompanyOption[], name: string | null) {

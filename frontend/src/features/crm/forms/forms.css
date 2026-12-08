@@ -182,8 +182,6 @@
 .forms-dialog:not([open]) { display: none; }
 .forms-dialog::backdrop { background: #0d263980; }
 .forms-dialog__url { color: var(--primary-dark); overflow-wrap: anywhere; }
-.forms-workspace .action-toast { max-width: calc(100% - 24px); }
-.forms-workspace .action-toast__body { min-width: 0; overflow-wrap: anywhere; }
 
 @media (max-width: 900px) {
   .form-builder__panels { grid-template-columns: minmax(0, 1fr); }

@@ -31,7 +31,7 @@ export function createDraftOperation(salesService: SalesService): WriteOperation
       const issues = await salesService.confirmationIssuesInTx(saleTx, ctx.companyId, sale.id);
       const pending = issues.length ? ` · Falta para confirmar: ${issues.map((issue) => issue.message).join(' ')}` : '';
       return {
-        entityId: sale.id, label: `Rascunho ${sale.orderCode} — ${sale.customerNameSnapshot} — ${money(sale.totalAmount)}`,
+        entityId: sale.id, label: `Rascunho ${sale.orderCode}: ${sale.customerNameSnapshot}, ${money(sale.totalAmount)}`,
         summary: `${saleLine(detail, detail.items, detail.installments, args.itens.map((item) => item.descricao), 'Rascunho')}${pending}`,
       };
     },
@@ -61,9 +61,9 @@ export function confirmSaleOperation(salesService: SalesService): WriteOperation
       const { crm } = await salesService.confirmDraftInTx(saleTx, ctx.actor, sale.id, sale.version, 'tool:confirmar_venda');
       const detail = await salesService.getInTx(saleTx, ctx.companyId, sale.id);
       return {
-        entityId: sale.id, label: `Pedido ${sale.orderCode} confirmado — ${detail.customerNameSnapshot} — ${money(detail.totalAmount)}`,
+        entityId: sale.id, label: `Pedido ${sale.orderCode} confirmado: ${detail.customerNameSnapshot}, ${money(detail.totalAmount)}`,
         version: String(sale.version), versionKey: sale.orderCode,
-        summary: `Confirmar pedido ${sale.orderCode} — ${saleLine(detail, detail.items, detail.installments)}${crm ? ` · ${crmConfirmedLine(crm)}` : ''}`,
+        summary: `Confirmar pedido ${sale.orderCode}: ${saleLine(detail, detail.items, detail.installments)}${crm ? ` · ${crmConfirmedLine(crm)}` : ''}`,
       };
     },
   };

@@ -1,10 +1,14 @@
 // backend/src/assistant/tools/index.ts
 import type { DatabaseService } from '../../database/database.module.js';
+import type { FormsService } from '../../crm/forms.service.js';
 import type { LeadCaptureService } from '../../crm/lead-capture.service.js';
 import type { LeadsService } from '../../crm/leads.service.js';
 import type { MeetingReminderService } from '../../crm/meeting-reminder.service.js';
 import type { MeetingsService } from '../../crm/meetings.service.js';
 import type { OpportunitiesService } from '../../crm/opportunities.service.js';
+import type { ProposalDocumentService } from '../../crm/proposal-document.service.js';
+import type { ProposalReadService } from '../../crm/proposal-read.service.js';
+import type { ProposalsService } from '../../crm/proposals.service.js';
 import type { CompaniesService } from '../../companies/companies.service.js';
 import type { CustomersService } from '../../customers/customers.service.js';
 import type { CertificateService } from '../../fiscal/certificate.service.js';
@@ -29,8 +33,11 @@ import { createLeadOperation } from './lead-operations.js';
 import { cancelMeetingOperation, createMeetingOperation, meetingOutcomeOperation, rescheduleMeetingOperation } from './meeting-operations.js';
 import { datesOperation } from './date-operations.js';
 import { createReportPdfTool } from './document-tools.js';
+import { createFormEntriesTool, createFormListTool } from './form-tools.js';
 import { createSeriesTool, createTaxProfilesTool } from './fiscal-tools.js';
 import { createReceivablesTool } from './finance-tools.js';
+import { acceptProposalOperation, convertProposalOperation, createProposalOperation, declineProposalOperation } from './proposal-operations.js';
+import { createProposalDetailTool, createProposalPdfTool, createProposalSearchTool } from './proposal-read-tools.js';
 import { cancelSaleOperation, receiptOperation, reverseOperation } from './payment-operations.js';
 import { confirmSaleOperation, createDraftOperation, discardDraftOperation } from './sale-draft-operations.js';
 import { editSaleOperation } from './sale-edit-operation.js';
@@ -47,6 +54,7 @@ export type ReadServices = { customers: CustomersService; services: ServicesServ
   leads: LeadsService; opportunities: OpportunitiesService; meetings: MeetingsService; leadCapture: LeadCaptureService; reminders: MeetingReminderService;
   companies: CompaniesService; certificates: CertificateService; readiness: NfseReadinessService; fiscal: FiscalService;
   users: UsersService;
+  proposals: ProposalsService; proposalReads: ProposalReadService; proposalDocuments: ProposalDocumentService; forms: FormsService;
 };
 
 /** Registro padrão. Fases seguintes acrescentam operações WRITE aqui. */
@@ -66,6 +74,11 @@ export function createToolRegistry(database: DatabaseService, readers: ReadServi
     .registerRead(createSeriesTool(readers.fiscal, readers.companies))
     .registerRead(createTaxProfilesTool(readers.fiscal, readers.companies))
     .registerRead(createUsersTool(readers.users))
+    .registerRead(createProposalSearchTool(readers.proposalReads))
+    .registerRead(createProposalDetailTool(database.db, readers.proposals))
+    .registerRead(createProposalPdfTool(readers.proposals, readers.proposalDocuments, readers.delivery))
+    .registerRead(createFormListTool(readers.forms))
+    .registerRead(createFormEntriesTool(readers.leads))
     .registerRead(switchCompanyTool)
     .registerRead(newTopicTool)
     .registerWrite(createCustomerOperation(readers.customers))
@@ -89,5 +102,9 @@ export function createToolRegistry(database: DatabaseService, readers: ReadServi
     .registerWrite(meetingOutcomeOperation(readers.meetings))
     .registerWrite(revokeInvitationOperation(readers.users))
     .registerWrite(resendInvitationOperation(readers.users))
-    .registerWrite(removeMemberOperation(readers.users));
+    .registerWrite(removeMemberOperation(readers.users))
+    .registerWrite(createProposalOperation(readers.proposals, readers.proposalReads))
+    .registerWrite(acceptProposalOperation(readers.proposals))
+    .registerWrite(declineProposalOperation(readers.proposals))
+    .registerWrite(convertProposalOperation(readers.proposals));
 }

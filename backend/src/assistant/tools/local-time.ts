@@ -40,10 +40,10 @@ export function localParts(instant: Date, timezone: string) {
   return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
 }
 
-/** "ter., 15/01/2030, 10:00–11:00"; se terminar noutro dia, mostra as duas datas. */
+/** "ter., 15/01/2030, 10:00 às 11:00"; se terminar noutro dia, "ter., 15/01/2030, 23:30 até qua., 16/01/2030, 01:00". */
 export function formatWindow(start: Date, end: Date, timezone: string) {
   const a = localParts(start, timezone), b = localParts(end, timezone);
-  return a.date === b.date ? `${formatDay(a.date)}, ${a.time}–${b.time}` : `${formatDay(a.date)}, ${a.time} – ${formatDay(b.date)}, ${b.time}`;
+  return a.date === b.date ? `${formatDay(a.date)}, ${a.time} às ${b.time}` : `${formatDay(a.date)}, ${a.time} até ${formatDay(b.date)}, ${b.time}`;
 }
 /** "ter., 15/01/2030 10:00". */
 export function formatStart(instant: Date, timezone: string) {
