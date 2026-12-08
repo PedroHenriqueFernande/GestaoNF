@@ -1,4 +1,4 @@
-import type { CrmActivity, CrmEntry, CrmStatus } from '../../api/client';
+import type { CrmEntry, CrmStatus } from '../../api/client';
 
 export const CRM_STATUSES: { value: CrmStatus; label: string; short: string }[] = [
   { value: 'NEW', label: 'Novo lead', short: 'Novos' },
@@ -15,8 +15,10 @@ export const dateOnly = (value: string | null) => value ? new Intl.DateTimeForma
 export function originLabel(origin: CrmEntry) {
   return origin.utmCampaign || origin.sourceLabel || origin.utmSource || (origin.formName ? `Formulário: ${origin.formName}` : 'Origem não informada');
 }
-export function actorLabel(item: Pick<CrmActivity, 'actorType' | 'causeReference'>) {
+export function actorLabel(item: { actorType: string; causeReference?: string | null }) {
   if (item.actorType === 'USER') return 'Usuário';
+  if (item.actorType === 'NERO') return 'Nero';
+  if (item.actorType === 'SYSTEM') return 'Sistema';
   if (item.actorType === 'INTEGRATION' && item.causeReference?.startsWith('form:')) return 'Formulário';
   return item.actorType;
 }

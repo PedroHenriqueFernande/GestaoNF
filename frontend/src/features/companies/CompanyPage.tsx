@@ -23,6 +23,7 @@ const emptyForm: FormState = {
   cityIbgeCode: '', stateCode: '', countryCode: 'BR', municipalRegistration: '',
   simplesNationalOption: '',
   simplesIbsCbsRegime: '',
+  nfseEnvironment: 'HOMOLOGATION',
 };
 
 function toForm(company: CompanyProfile): FormState {
@@ -41,6 +42,7 @@ function toInput(form: FormState): CompanyInput {
     countryCode: form.countryCode, municipalRegistration: optional('municipalRegistration'),
     simplesNationalOption: optional('simplesNationalOption') as CompanyInput['simplesNationalOption'],
     simplesIbsCbsRegime: optional('simplesIbsCbsRegime') as CompanyInput['simplesIbsCbsRegime'],
+    nfseEnvironment: form.nfseEnvironment === 'PRODUCTION' ? 'PRODUCTION' : 'HOMOLOGATION',
   };
 }
 
@@ -229,7 +231,11 @@ export function CompanyPage({ user }: { user: User }) {
             {field('email', 'E-mail', { type: 'email', placeholder: 'contato@empresa.com.br', wide: true })}
             {field('phone', 'Telefone / WhatsApp', { placeholder: '(00) 00000-0000' })}
             {field('municipalRegistration', 'Inscrição municipal', { placeholder: 'Número da inscrição', hint: form.simplesNationalOption === '2' ? 'O MEI não precisa informar a inscrição na nota.' : undefined })}
-            {select('simplesIbsCbsRegime', <>Como apura os novos impostos (IBS e CBS)<small className="field-optional">Opcional para emissão</small></>, [['1', 'Ambos pelo Simples Nacional'], ['2', 'CBS pelo Simples; IBS pelo regime regular'], ['3', 'Ambos pelo regime regular']], undefined, true)}
+            {select('simplesIbsCbsRegime', 'Como apura os novos impostos (IBS e CBS)', [['1', 'Ambos pelo Simples Nacional'], ['2', 'CBS pelo Simples; IBS pelo regime regular'], ['3', 'Ambos pelo regime regular']], 'Opcional para emissão.')}
+            {/* Sem "Não informado": toda empresa tem um tipo de emissão (padrão Homologação). */}
+            <label className="field"><span>Tipo de emissão</span><select value={form.nfseEnvironment} onChange={(event) => { set('nfseEnvironment', event.target.value); save.reset(); }} disabled={!editable || save.isPending}>
+              <option value="HOMOLOGATION">Homologação</option><option value="PRODUCTION">Produção</option>
+            </select><small className="field-hint">{form.nfseEnvironment === 'PRODUCTION' ? 'Emissão em produção ainda não disponível.' : 'Notas de teste, sem validade jurídica.'}</small></label>
             {field('postalCode', 'CEP', { placeholder: '00000-000' })}
             {field('street', 'Logradouro', { placeholder: 'Rua, avenida...', wide: true })}
             {field('number', 'Número')}{field('complement', 'Complemento')}{field('district', 'Bairro')}

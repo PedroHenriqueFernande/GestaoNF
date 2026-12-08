@@ -1,11 +1,12 @@
 import { BadRequestException, ConflictException, Inject, Injectable } from '@nestjs/common';
 import { crmContacts, crmLeadEntries, crmOpportunities, crmActivities, customers, services } from '@gestaonf/database/schema';
-import { and, asc, count, desc, eq, exists, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, isNull, not, or, sql, type SQL } from 'drizzle-orm';
 import type { z } from 'zod';
 import { DatabaseService } from '../database/database.module.js';
+import { createdByThisTransaction } from './crm-transaction.js';
 import { CrmPolicyService } from './crm-policy.service.js';
 import { CrmHistoryService } from './crm-history.service.js';
-import { changedFields, commandHash, expectVersion, lockKeys, phoneKey, terminal, validateDocument } from './crm-normalization.js';
+import { changedFields, commandHash, expectVersion, lockKeys, phoneKey, terminal, validateDocument, type CrmDb, type CrmTx } from './crm-normalization.js';
 import { contactFilters, negotiationFilters, needsNegotiation, entryJoin, inCompanies, publicEntry, publicEntryColumns, servicePriceJoin, servicePriceSummary } from './crm-query.js';
 import { candidatesSchema, captureOptionsSchema, customerLinkSchema, keySchema, noteSchema, updateLeadSchema, type CrmContext, type ListInput, type PageInput } from './crm.schemas.js';
 import { escapeLike } from './crm-normalization.js';
@@ -127,12 +128,22 @@ export class LeadsService {
       return { id: activity.id };
     });
   }
-  async candidates(ctx: CrmContext, input: z.output<typeof candidatesSchema>) {
-    const a = await this.policy.access(ctx), key = phoneKey(input.phone);
+  candidates(ctx: CrmContext, input: z.output<typeof candidatesSchema>) {
+    return this.findCandidates(this.database.db, ctx, input);
+  }
+  /**
+   * Candidatos lidos na transação do chamador (ex.: lote do Nero), sem os contatos que ela própria criou
+   * (o que o lote cria não é duplicata do que ele vai gravar); contatos de transações concorrentes continuam valendo.
+   */
+  candidatesInTx(tx: CrmTx, ctx: CrmContext, input: z.output<typeof candidatesSchema>) {
+    return this.findCandidates(tx, ctx, input, not(createdByThisTransaction(crmContacts, crmContacts.createdAt)));
+  }
+  private async findCandidates(db: CrmDb, ctx: CrmContext, input: z.output<typeof candidatesSchema>, extra?: SQL) {
+    const a = await this.policy.access(ctx, db), key = phoneKey(input.phone);
     const matches = [ ...(input.email ? [eq(crmContacts.email, input.email)] : []), ...(input.taxId ? [eq(crmContacts.taxId, input.taxId)] : []), ...(key ? [eq(crmContacts.phoneKey, key)] : []) ];
     if (!matches.length) return { items: [] };
-    const items = await this.database.db.select({ id: crmContacts.id, name: crmContacts.name, email: crmContacts.email, phone: crmContacts.phone, taxId: crmContacts.taxId }).from(crmContacts)
-      .where(and(this.policy.contactScope(a), isNull(crmContacts.archivedAt), or(...matches))).orderBy(desc(crmContacts.createdAt), desc(crmContacts.id)).limit(20);
+    const items = await db.select({ id: crmContacts.id, name: crmContacts.name, email: crmContacts.email, phone: crmContacts.phone, taxId: crmContacts.taxId }).from(crmContacts)
+      .where(and(this.policy.contactScope(a), isNull(crmContacts.archivedAt), or(...matches), extra)).orderBy(desc(crmContacts.createdAt), desc(crmContacts.id)).limit(20);
     return { items };
   }
   async captureOptions(ctx: CrmContext, input: z.output<typeof captureOptionsSchema>) {

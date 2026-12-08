@@ -7,6 +7,7 @@ import { RegistrationDialog } from '../../components/RegistrationDialog';
 import { PERMISSION_DENIED_MESSAGE } from '@gestaonf/permissions';
 import { usePermissions } from '../permissions/usePermissions';
 import { CompanyField, type CompanyChoice } from './CompanyField';
+import { actorLabel } from './crm-utils';
 import { formatMeetingTime, instantInZone, localInZone } from './meeting-time';
 import { MeetingStatusDialog, type MeetingStatusAction } from './MeetingStatusDialog';
 
@@ -162,7 +163,7 @@ export function MeetingDialog({ companyId, timezone, userId, meetingId, preset, 
         if (tab === 'DETAIL' && canEdit && !busy) save.mutate();
       }}>
         <div className="drawer__body agenda-dialog__body">
-          {detail.isPending && meetingId ? <div className="crm-detail-loading"><div /><div /><div /></div> : detail.isError ? <div className="crm-detail-empty" role="alert"><AlertCircle size={20} /><strong>Não foi possível carregar a reunião.</strong><button type="button" onClick={() => detail.refetch()}>Tentar novamente</button></div> : tab === 'HISTORY' ? <div className="agenda-history"><h3><History size={17} /> Histórico do compromisso</h3>{history.isPending ? <p>Carregando...</p> : history.isError ? <p role="alert">Não foi possível carregar o histórico.</p> : <ol>{history.data?.items.map((event) => <li key={event.id}><strong>{eventText[event.kind] ?? event.kind}</strong><span>{formatMeetingTime(event.occurredAt, displayTimezone, { year: 'numeric' })} · {event.actorType === 'USER' ? 'Usuário' : event.actorType}</span></li>)}</ol>}</div> : <>
+          {detail.isPending && meetingId ? <div className="crm-detail-loading"><div /><div /><div /></div> : detail.isError ? <div className="crm-detail-empty" role="alert"><AlertCircle size={20} /><strong>Não foi possível carregar a reunião.</strong><button type="button" onClick={() => detail.refetch()}>Tentar novamente</button></div> : tab === 'HISTORY' ? <div className="agenda-history"><h3><History size={17} /> Histórico do compromisso</h3>{history.isPending ? <p>Carregando...</p> : history.isError ? <p role="alert">Não foi possível carregar o histórico.</p> : <ol>{history.data?.items.map((event) => <li key={event.id}><strong>{eventText[event.kind] ?? event.kind}</strong><span>{formatMeetingTime(event.occurredAt, displayTimezone, { year: 'numeric' })} · {actorLabel(event)}</span></li>)}</ol>}</div> : <>
             {companyChoice && <CompanyField choice={companyChoice} value={companyId} disabled={busy} />}
             {fixedCompanyName && <p className="crm-company-field">Empresa <strong>{fixedCompanyName}</strong></p>}
             <fieldset className="crm-fieldset" disabled={busy || !companyId || !activeTimezone}>

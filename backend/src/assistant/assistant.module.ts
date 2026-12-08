@@ -22,6 +22,12 @@ import { NERO_TRANSCRIBER, OpenAITranscriber } from './audio/transcriber.js';
 import { ConversationService } from './conversation.service.js';
 import { NeroDocumentDelivery } from './documents/document-delivery.js';
 import { ReceivedMediaService } from './media/received-media.service.js';
+import { CrmModule } from '../crm/crm.module.js';
+import { LeadCaptureService } from '../crm/lead-capture.service.js';
+import { LeadsService } from '../crm/leads.service.js';
+import { MeetingReminderService } from '../crm/meeting-reminder.service.js';
+import { MeetingsService } from '../crm/meetings.service.js';
+import { OpportunitiesService } from '../crm/opportunities.service.js';
 import { NERO_MODEL, OpenAINeroModel } from './model/nero-model.js';
 import { NeroRetentionService } from './nero-retention.service.js';
 import { NiloService } from './nilo.service.js';
@@ -29,13 +35,15 @@ import { createToolRegistry } from './tools/index.js';
 import { ToolRegistry } from './tools/registry.js';
 
 @Module({
-  imports: [WhatsAppModule, CustomersModule, ServicesModule, SalesModule, FinanceModule, ReportsModule, FilesModule],
+  imports: [WhatsAppModule, CustomersModule, ServicesModule, SalesModule, FinanceModule, ReportsModule, FilesModule, CrmModule],
   providers: [
     {
       provide: ToolRegistry,
-      useFactory: (database: DatabaseService, customers: CustomersService, services: ServicesService, sales: SalesService, payments: SalesPaymentsService, finance: FinanceReadService, reports: ReportsReadService, financeDates: FinanceDatesService, pdfs: ReportsPdfService, delivery: NeroDocumentDelivery, media: ReceivedMediaService) =>
-        createToolRegistry(database, { customers, services, sales, payments, finance, reports, financeDates, pdfs, delivery, media }),
-      inject: [DatabaseService, CustomersService, ServicesService, SalesService, SalesPaymentsService, FinanceReadService, ReportsReadService, FinanceDatesService, ReportsPdfService, NeroDocumentDelivery, ReceivedMediaService],
+      useFactory: (database: DatabaseService, customers: CustomersService, services: ServicesService, sales: SalesService, payments: SalesPaymentsService, finance: FinanceReadService, reports: ReportsReadService, financeDates: FinanceDatesService, pdfs: ReportsPdfService, delivery: NeroDocumentDelivery, media: ReceivedMediaService,
+        leads: LeadsService, opportunities: OpportunitiesService, meetings: MeetingsService, leadCapture: LeadCaptureService, reminders: MeetingReminderService) =>
+        createToolRegistry(database, { customers, services, sales, payments, finance, reports, financeDates, pdfs, delivery, media, leads, opportunities, meetings, leadCapture, reminders }),
+      inject: [DatabaseService, CustomersService, ServicesService, SalesService, SalesPaymentsService, FinanceReadService, ReportsReadService, FinanceDatesService, ReportsPdfService, NeroDocumentDelivery, ReceivedMediaService,
+        LeadsService, OpportunitiesService, MeetingsService, LeadCaptureService, MeetingReminderService],
     },
     { provide: NERO_MODEL, useFactory: () => new OpenAINeroModel() },
     { provide: NERO_TRANSCRIBER, useFactory: () => new OpenAITranscriber() },

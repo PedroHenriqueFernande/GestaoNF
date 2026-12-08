@@ -34,10 +34,11 @@ export type CompanyProfile = Company & {
   countryCode: string; municipalRegistration: string | null; cnaeCode: string | null;
   simplesNationalOption: '1' | '2' | '3' | '4' | null;
   simplesTaxationRegime: '1' | '2' | '3' | null; simplesIbsCbsRegime: '1' | '2' | '3' | null; caepfCode: string | null;
+  nfseEnvironment: 'HOMOLOGATION' | 'PRODUCTION';
   specialTaxRegime: '0' | '1' | '2' | '3' | '4' | '5' | '6' | '9' | null;
   timezone: string; locale: string; status: 'ACTIVE' | 'INACTIVE'; createdAt: string; updatedAt: string;
 };
-export type CompanyInput = Pick<CompanyProfile, 'tradeName' | 'legalName' | 'taxId' | 'email' | 'phone' | 'street' | 'number' | 'complement' | 'district' | 'postalCode' | 'cityName' | 'cityIbgeCode' | 'stateCode' | 'countryCode' | 'municipalRegistration' | 'simplesNationalOption'> & Partial<Pick<CompanyProfile, 'simplesIbsCbsRegime'>>;
+export type CompanyInput = Pick<CompanyProfile, 'tradeName' | 'legalName' | 'taxId' | 'email' | 'phone' | 'street' | 'number' | 'complement' | 'district' | 'postalCode' | 'cityName' | 'cityIbgeCode' | 'stateCode' | 'countryCode' | 'municipalRegistration' | 'simplesNationalOption'> & Partial<Pick<CompanyProfile, 'simplesIbsCbsRegime' | 'nfseEnvironment'>>;
 export type Customer = {
   id: string;
   companyId: string;

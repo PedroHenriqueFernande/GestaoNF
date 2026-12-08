@@ -1,0 +1,2 @@
+ALTER TABLE "companies" ADD COLUMN "nfse_environment" varchar(16) DEFAULT 'HOMOLOGATION' NOT NULL;--> statement-breakpoint
+ALTER TABLE "companies" ADD CONSTRAINT "companies_nfse_environment_chk" CHECK ("companies"."nfse_environment" IN ('HOMOLOGATION','PRODUCTION'));

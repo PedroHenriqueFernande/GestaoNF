@@ -62,7 +62,7 @@ export class UsersService {
 
   private async selected(tx: AccountTx, accountId: string, companyIds: string[]) {
     if (!companyIds.length) return [];
-    const rows = await tx.select().from(companies).where(and(eq(companies.accountId, accountId), inArray(companies.id, companyIds))).orderBy(asc(companies.id)).for('update');
+    const rows = await tx.select({ id: companies.id, tradeName: companies.tradeName, status: companies.status }).from(companies).where(and(eq(companies.accountId, accountId), inArray(companies.id, companyIds))).orderBy(asc(companies.id)).for('update');
     if (rows.length !== companyIds.length || rows.some(c => c.status !== 'ACTIVE')) throw new NotFoundException('Empresas selecionadas não disponíveis nesta contratação');
     return rows;
   }

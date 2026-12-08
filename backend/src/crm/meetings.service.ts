@@ -17,6 +17,9 @@ type Access = CrmAccess & { actorType: 'USER' | 'NERO'; causeReference?: string 
 /** Situações que a reunião leva a QUALIFIED. WON não é reaberto e QUALIFIED já está no destino. */
 const qualifiableOnMeeting = new Set(['NEW', 'CONTACTING', 'LOST', 'DISQUALIFIED']);
 const publicMeeting = ({ commandNamespace: _namespace, idempotencyKey: _key, requestHash: _hash, creationResult: _result, ...rest }: Meeting) => rest;
+type PublicMeeting = ReturnType<typeof publicMeeting>;
+/** Reunião sobreposta do mesmo responsável, como devolvida por `conflictsFor`. */
+export type MeetingConflict = { id: string; startsAt: Date; endsAt: Date };
 
 @Injectable()
 export class MeetingsService {
@@ -97,43 +100,45 @@ export class MeetingsService {
     }
   }
 
-  async create(ctx: MeetingContext, input: CreateMeeting, key: string) {
+  create(ctx: MeetingContext, input: CreateMeeting, key: string) {
+    return this.database.db.transaction((tx) => this.createInTx(tx, ctx, input, key));
+  }
+  /** Fronteira de composição (ex.: ensaio do Nero): o chamador é dono da transação e já validou a entrada. */
+  async createInTx(tx: CrmTx, ctx: MeetingContext, input: CreateMeeting, key: string) {
     const hash = commandHash(input), namespace = `crm.meetings.create:${ctx.userId}:${ctx.actorType ?? 'USER'}`;
-    return this.database.db.transaction(async (tx) => {
-      const a = await this.access(ctx, tx);
-      await lockKeys(tx, [`${a.companyId}:${namespace}:${key}`]);
-      const [existing] = await tx.select().from(crmMeetings).where(and(eq(crmMeetings.companyId, a.companyId), eq(crmMeetings.commandNamespace, namespace), eq(crmMeetings.idempotencyKey, key))).limit(1);
-      if (existing) {
-        await this.policy.meeting(a, existing.id, tx);
-        if (existing.requestHash !== hash) throw new ConflictException('Idempotency-Key já utilizada com outro conteúdo');
-        return existing.creationResult;
-      }
-      const responsible = input.assignedUserId ?? a.userId;
-      await this.lockAgenda(tx, a, [responsible]);
-      const card = await this.links(a, input.contactId, input.opportunityId ?? null, tx);
-      const conflicts = await this.availability(tx, a, responsible, input.startsAt, input.endsAt, undefined, input.allowConflict);
-      const settings = await this.settings(a, tx);
-      const qualified = !!(card && settings.qualifyOpportunityOnMeeting && qualifiableOnMeeting.has(card.commercialStatus));
-      const [meeting] = await tx.insert(crmMeetings).values({ companyId: a.companyId, contactId: input.contactId, opportunityId: input.opportunityId ?? null,
-        assignedUserId: responsible, startsAt: input.startsAt, endsAt: input.endsAt, timezone: input.timezone ?? a.timezone,
-        meetingUrl: input.meetingUrl ?? null,
-        createdByUserId: a.userId, commandNamespace: namespace, idempotencyKey: key, requestHash: hash }).returning();
-      await this.replaceParticipants(tx, a, meeting.id, this.normalizeParticipants(input.participants));
-      const minutes = input.reminderMinutes ?? (settings.defaultReminderMinutes === null ? [] : [settings.defaultReminderMinutes]);
-      await this.reminders.setRules(tx, meeting, minutes);
-      await this.record(tx, a, meeting, 'CREATED', 'MEETING_CREATED', { meeting: publicMeeting(meeting), participants: input.participants, reminderMinutes: minutes, confirmedConflicts: conflicts });
-      if (qualified && card) {
-        // Reabrir perda ou desqualificação exige limpar encerramento e motivo (CHECKs da tabela); a atividade guarda os valores anteriores.
-        const patch = { commercialStatus: 'QUALIFIED', closedAt: null, reasonCode: null, reasonText: null };
-        await tx.update(crmOpportunities).set(patch).where(and(eq(crmOpportunities.companyId, a.companyId), eq(crmOpportunities.id, card.id)));
-        await tx.insert(crmActivities).values({ companyId: a.companyId, contactId: meeting.contactId, opportunityId: card.id, meetingId: meeting.id,
-          kind: 'STATUS_CHANGED', actorType: 'SYSTEM', ...statusChangeTimestamps(),
-          changes: changedFields(card, patch), causeReference: `meeting:${meeting.id}` });
-      }
-      const result = JSON.parse(JSON.stringify({ meetingId: meeting.id, conflicts, opportunityQualified: qualified })) as Record<string, unknown>;
-      await tx.update(crmMeetings).set({ creationResult: result }).where(eq(crmMeetings.id, meeting.id));
-      return result;
-    });
+    const a = await this.access(ctx, tx);
+    await lockKeys(tx, [`${a.companyId}:${namespace}:${key}`]);
+    const [existing] = await tx.select().from(crmMeetings).where(and(eq(crmMeetings.companyId, a.companyId), eq(crmMeetings.commandNamespace, namespace), eq(crmMeetings.idempotencyKey, key))).limit(1);
+    if (existing) {
+      await this.policy.meeting(a, existing.id, tx);
+      if (existing.requestHash !== hash) throw new ConflictException('Idempotency-Key já utilizada com outro conteúdo');
+      return existing.creationResult;
+    }
+    const responsible = input.assignedUserId ?? a.userId;
+    await this.lockAgenda(tx, a, [responsible]);
+    const card = await this.links(a, input.contactId, input.opportunityId ?? null, tx);
+    const conflicts = await this.availability(tx, a, responsible, input.startsAt, input.endsAt, undefined, input.allowConflict);
+    const settings = await this.settings(a, tx);
+    const qualified = !!(card && settings.qualifyOpportunityOnMeeting && qualifiableOnMeeting.has(card.commercialStatus));
+    const [meeting] = await tx.insert(crmMeetings).values({ companyId: a.companyId, contactId: input.contactId, opportunityId: input.opportunityId ?? null,
+      assignedUserId: responsible, startsAt: input.startsAt, endsAt: input.endsAt, timezone: input.timezone ?? a.timezone,
+      meetingUrl: input.meetingUrl ?? null,
+      createdByUserId: a.userId, commandNamespace: namespace, idempotencyKey: key, requestHash: hash }).returning();
+    await this.replaceParticipants(tx, a, meeting.id, this.normalizeParticipants(input.participants));
+    const minutes = input.reminderMinutes ?? (settings.defaultReminderMinutes === null ? [] : [settings.defaultReminderMinutes]);
+    await this.reminders.setRules(tx, meeting, minutes);
+    await this.record(tx, a, meeting, 'CREATED', 'MEETING_CREATED', { meeting: publicMeeting(meeting), participants: input.participants, reminderMinutes: minutes, confirmedConflicts: conflicts });
+    if (qualified && card) {
+      // Reabrir perda ou desqualificação exige limpar encerramento e motivo (CHECKs da tabela); a atividade guarda os valores anteriores.
+      const patch = { commercialStatus: 'QUALIFIED', closedAt: null, reasonCode: null, reasonText: null };
+      await tx.update(crmOpportunities).set(patch).where(and(eq(crmOpportunities.companyId, a.companyId), eq(crmOpportunities.id, card.id)));
+      await tx.insert(crmActivities).values({ companyId: a.companyId, contactId: meeting.contactId, opportunityId: card.id, meetingId: meeting.id,
+        kind: 'STATUS_CHANGED', actorType: 'SYSTEM', ...statusChangeTimestamps(),
+        changes: changedFields(card, patch), causeReference: `meeting:${meeting.id}` });
+    }
+    const result = JSON.parse(JSON.stringify({ meetingId: meeting.id, conflicts, opportunityQualified: qualified })) as Record<string, unknown>;
+    await tx.update(crmMeetings).set({ creationResult: result }).where(eq(crmMeetings.id, meeting.id));
+    return result;
   }
 
   async list(ctx: CrmContext, input: MeetingListInput) {
@@ -191,16 +196,17 @@ export class MeetingsService {
       .where(and(inCompanies(companyUsers.companyId, companyIds), eq(companyUsers.status, 'ACTIVE'), eq(users.status, 'ACTIVE'))).orderBy(asc(users.name), asc(users.id));
   }
 
-  private async mutate(ctx: MeetingContext, id: string, version: number, nextResponsible: string | undefined, apply: (tx: CrmTx, a: Access, old: Meeting) => Promise<Meeting>) {
-    return this.database.db.transaction(async (tx) => {
-      const a = await this.access(ctx, tx), initial = await this.policy.meeting(a, id, tx);
-      await this.lockAgenda(tx, a, [initial.assignedUserId, nextResponsible ?? initial.assignedUserId]);
-      await tx.select({ id: crmContacts.id }).from(crmContacts).where(and(eq(crmContacts.companyId, a.companyId), eq(crmContacts.id, initial.contactId))).for('update');
-      if (initial.opportunityId) await tx.select({ id: crmOpportunities.id }).from(crmOpportunities).where(and(eq(crmOpportunities.companyId, a.companyId), eq(crmOpportunities.id, initial.opportunityId))).for('update');
-      const old = await this.policy.meeting(a, id, tx, true); expectVersion(old.version, version);
-      // Se uma transferência venceu a corrida, a versão impede escrever usando os locks da leitura antiga.
-      return publicMeeting(await apply(tx, a, old));
-    });
+  private mutate(ctx: MeetingContext, id: string, version: number, nextResponsible: string | undefined, apply: (tx: CrmTx, a: Access, old: Meeting) => Promise<Meeting>) {
+    return this.database.db.transaction((tx) => this.mutateInTx(tx, ctx, id, version, nextResponsible, apply));
+  }
+  private async mutateInTx(tx: CrmTx, ctx: MeetingContext, id: string, version: number, nextResponsible: string | undefined, apply: (tx: CrmTx, a: Access, old: Meeting) => Promise<Meeting>): Promise<PublicMeeting> {
+    const a = await this.access(ctx, tx), initial = await this.policy.meeting(a, id, tx);
+    await this.lockAgenda(tx, a, [initial.assignedUserId, nextResponsible ?? initial.assignedUserId]);
+    await tx.select({ id: crmContacts.id }).from(crmContacts).where(and(eq(crmContacts.companyId, a.companyId), eq(crmContacts.id, initial.contactId))).for('update');
+    if (initial.opportunityId) await tx.select({ id: crmOpportunities.id }).from(crmOpportunities).where(and(eq(crmOpportunities.companyId, a.companyId), eq(crmOpportunities.id, initial.opportunityId))).for('update');
+    const old = await this.policy.meeting(a, id, tx, true); expectVersion(old.version, version);
+    // Se uma transferência venceu a corrida, a versão impede escrever usando os locks da leitura antiga.
+    return publicMeeting(await apply(tx, a, old));
   }
   update(ctx: MeetingContext, id: string, input: UpdateMeeting) {
     return this.mutate(ctx, id, input.expectedVersion, input.assignedUserId, async (tx, a, old) => {
@@ -224,21 +230,31 @@ export class MeetingsService {
     });
   }
   reschedule(ctx: MeetingContext, id: string, input: RescheduleMeeting) {
-    return this.mutate(ctx, id, input.expectedVersion, undefined, async (tx, a, old) => {
+    return this.database.db.transaction(async (tx) => (await this.rescheduleInTx(tx, ctx, id, input)).meeting);
+  }
+  /** Fronteira de composição: o chamador é dono da transação. Devolve também os conflitos aceitos. */
+  async rescheduleInTx(tx: CrmTx, ctx: MeetingContext, id: string, input: RescheduleMeeting): Promise<{ meeting: PublicMeeting; conflicts: MeetingConflict[] }> {
+    let conflicts: MeetingConflict[] = [];
+    const meeting = await this.mutateInTx(tx, ctx, id, input.expectedVersion, undefined, async (tx, a, old) => {
       if (old.status !== 'SCHEDULED') throw new BadRequestException('Somente reuniões agendadas podem ser reagendadas');
       const patch = { startsAt: input.startsAt, endsAt: input.endsAt, timezone: input.timezone ?? old.timezone }, changes = changedFields(old, patch);
       if (!Object.keys(changes).length) return old;
       await this.links(a, old.contactId, old.opportunityId, tx, true);
-      const conflicts = await this.availability(tx, a, old.assignedUserId, input.startsAt, input.endsAt, id, input.allowConflict);
+      conflicts = await this.availability(tx, a, old.assignedUserId, input.startsAt, input.endsAt, id, input.allowConflict);
       const [meeting] = await tx.update(crmMeetings).set({ ...patch, version: old.version + 1, scheduleRevision: old.scheduleRevision + 1, updatedAt: new Date() }).where(eq(crmMeetings.id, id)).returning();
       await this.reminders.refresh(tx, meeting);
       await this.record(tx, a, meeting, 'RESCHEDULED', 'MEETING_RESCHEDULED', { ...changes, confirmedConflicts: conflicts });
       return meeting;
     });
+    return { meeting, conflicts };
   }
-  async status(ctx: MeetingContext, id: string, input: MeetingStatusInput) {
+  status(ctx: MeetingContext, id: string, input: MeetingStatusInput) {
+    return this.database.db.transaction((tx) => this.statusInTx(tx, ctx, id, input));
+  }
+  /** Fronteira de composição: o chamador é dono da transação. */
+  async statusInTx(tx: CrmTx, ctx: MeetingContext, id: string, input: MeetingStatusInput) {
     if (input.status === 'SCHEDULED') throw new BadRequestException('Utilize a ação de reabertura para voltar a Agendada');
-    return this.mutate(ctx, id, input.expectedVersion, undefined, async (tx, a, old) => {
+    return this.mutateInTx(tx, ctx, id, input.expectedVersion, undefined, async (tx, a, old) => {
       const now = new Date();
       const patch = { status: input.status,
         completedAt: input.status === 'COMPLETED' ? (old.completedAt ?? now) : null,

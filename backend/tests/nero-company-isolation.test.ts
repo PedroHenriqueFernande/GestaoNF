@@ -17,6 +17,11 @@ import { NiloService } from '../src/assistant/nilo.service.js';
 import { createToolRegistry } from '../src/assistant/tools/index.js';
 import type { ToolRegistry } from '../src/assistant/tools/registry.js';
 import { CrmModule } from '../src/crm/crm.module.js';
+import { LeadCaptureService } from '../src/crm/lead-capture.service.js';
+import { LeadsService } from '../src/crm/leads.service.js';
+import { MeetingReminderService } from '../src/crm/meeting-reminder.service.js';
+import { MeetingsService } from '../src/crm/meetings.service.js';
+import { OpportunitiesService } from '../src/crm/opportunities.service.js';
 import { CustomersModule } from '../src/customers/customers.module.js';
 import { CustomersService } from '../src/customers/customers.service.js';
 import { DatabaseService } from '../src/database/database.module.js';
@@ -183,6 +188,8 @@ beforeAll(async () => {
     customers: app.get(CustomersService), services: app.get(ServicesService), sales: salesService, payments: app.get(SalesPaymentsService),
     finance: app.get(FinanceReadService), reports: app.get(ReportsReadService), financeDates: app.get(FinanceDatesService),
     pdfs: app.get(ReportsPdfService), delivery: new NeroDocumentDelivery(databaseService, new OfflineMeta(), staging), media,
+    leads: app.get(LeadsService), opportunities: app.get(OpportunitiesService), meetings: app.get(MeetingsService),
+      leadCapture: app.get(LeadCaptureService), reminders: app.get(MeetingReminderService),
   });
   actions = new ActionService(databaseService, registry);
   const connections = new WhatsAppConnectionService(databaseService);

@@ -1,5 +1,10 @@
 // backend/src/assistant/tools/index.ts
 import type { DatabaseService } from '../../database/database.module.js';
+import type { LeadCaptureService } from '../../crm/lead-capture.service.js';
+import type { LeadsService } from '../../crm/leads.service.js';
+import type { MeetingReminderService } from '../../crm/meeting-reminder.service.js';
+import type { MeetingsService } from '../../crm/meetings.service.js';
+import type { OpportunitiesService } from '../../crm/opportunities.service.js';
 import type { CustomersService } from '../../customers/customers.service.js';
 import type { FinanceDatesService } from '../../finance/finance-dates.service.js';
 import type { FinanceReadService } from '../../finance/finance-read.service.js';
@@ -12,7 +17,10 @@ import type { NeroDocumentDelivery } from '../documents/document-delivery.js';
 import type { ReceivedMediaService } from '../media/received-media.service.js';
 import { attachFilesOperation } from './attachment-operations.js';
 import { createCustomerSearchTool, createServiceSearchTool } from './catalog-tools.js';
+import { createAgendaTool, createLeadSearchTool, createResponsiblesTool } from './crm-read-tools.js';
 import { createCustomerOperation, updateCustomerOperation } from './customer-operations.js';
+import { createLeadOperation } from './lead-operations.js';
+import { cancelMeetingOperation, createMeetingOperation, meetingOutcomeOperation, rescheduleMeetingOperation } from './meeting-operations.js';
 import { datesOperation } from './date-operations.js';
 import { createReportPdfTool } from './document-tools.js';
 import { createReceivablesTool } from './finance-tools.js';
@@ -26,13 +34,18 @@ import { createReportTool } from './report-tools.js';
 import { createSaleDetailTool, createSalesListTool } from './sales-tools.js';
 import { newTopicTool, switchCompanyTool } from './session-tools.js';
 
-export type ReadServices = { customers: CustomersService; services: ServicesService; sales: SalesService; payments: SalesPaymentsService; finance: FinanceReadService; reports: ReportsReadService; financeDates: FinanceDatesService; pdfs: ReportsPdfService; delivery: NeroDocumentDelivery; media: ReceivedMediaService };
+export type ReadServices = { customers: CustomersService; services: ServicesService; sales: SalesService; payments: SalesPaymentsService; finance: FinanceReadService; reports: ReportsReadService; financeDates: FinanceDatesService; pdfs: ReportsPdfService; delivery: NeroDocumentDelivery; media: ReceivedMediaService;
+  leads: LeadsService; opportunities: OpportunitiesService; meetings: MeetingsService; leadCapture: LeadCaptureService; reminders: MeetingReminderService;
+};
 
 /** Registro padrão. Fases seguintes acrescentam operações WRITE aqui. */
 export function createToolRegistry(database: DatabaseService, readers: ReadServices) {
   return new ToolRegistry()
     .registerRead(createCustomerSearchTool(readers.customers))
     .registerRead(createServiceSearchTool(readers.services))
+    .registerRead(createLeadSearchTool(readers.leads, readers.opportunities))
+    .registerRead(createAgendaTool(database.db, readers.meetings))
+    .registerRead(createResponsiblesTool(readers.meetings))
     .registerRead(createSalesListTool(database.db, readers.sales))
     .registerRead(createSaleDetailTool(database.db, readers.sales))
     .registerRead(createReceivablesTool(readers.finance))
@@ -53,5 +66,10 @@ export function createToolRegistry(database: DatabaseService, readers: ReadServi
     .registerWrite(receiptOperation(readers.payments))
     .registerWrite(reverseOperation(readers.payments))
     .registerWrite(cancelSaleOperation(readers.sales))
-    .registerWrite(datesOperation(readers.financeDates));
+    .registerWrite(datesOperation(readers.financeDates))
+    .registerWrite(createLeadOperation(readers.leads, readers.leadCapture))
+    .registerWrite(createMeetingOperation(readers.meetings, readers.reminders))
+    .registerWrite(rescheduleMeetingOperation(readers.meetings))
+    .registerWrite(cancelMeetingOperation(readers.meetings))
+    .registerWrite(meetingOutcomeOperation(readers.meetings));
 }

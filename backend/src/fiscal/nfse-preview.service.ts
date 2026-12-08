@@ -51,10 +51,13 @@ export class NfsePreviewService {
     }
     const addressParts = [recipient.street, recipient.number, recipient.district, recipient.postalCode, recipient.cityIbgeCode];
     if (addressParts.some(Boolean) && !addressParts.every(Boolean)) add('CUSTOMER_ADDRESS', 'Complete logradouro, número, bairro, CEP e município do cliente, ou remova o endereço incompleto.', 'street', 'customer');
-    const compatible = seriesRows.filter(s => s.issuerTaxIdSnapshot === company.taxId && s.municipalityIbgeCode === company.cityIbgeCode);
+    // O Tipo de emissão da empresa escolhe o ambiente; só as séries dele concorrem.
+    const environmentName = company.nfseEnvironment === 'PRODUCTION' ? 'produção' : 'homologação';
+    if (company.nfseEnvironment === 'PRODUCTION') add('PRODUCTION_DISABLED', 'Emissão em produção ainda não disponível. Para testar, altere o Tipo de emissão da empresa para Homologação.', 'nfseEnvironment', 'company');
+    const compatible = seriesRows.filter(s => s.environment === company.nfseEnvironment && s.issuerTaxIdSnapshot === company.taxId && s.municipalityIbgeCode === company.cityIbgeCode);
     const defaults = compatible.filter(s => s.isDefault);
     const selected = defaults.length === 1 ? defaults[0] : defaults.length === 0 && compatible.length === 1 ? compatible[0] : null;
-    if (!selected) add('SERIES_REQUIRED', compatible.length ? 'Defina uma única série padrão para a empresa em Fiscal → Séries e numeração.' : 'Cadastre uma série compatível com o CNPJ e município da empresa.', 'series', 'series');
+    if (!selected) add('SERIES_REQUIRED', compatible.length ? `Defina uma única série padrão de ${environmentName} para a empresa em Fiscal → Séries e numeração.` : `Cadastre uma série de ${environmentName} compatível com o CNPJ e município da empresa.`, 'series', 'series');
     if (selected && selected.nextNumber > 999999999999999n) add('SERIES_EXHAUSTED', 'A numeração desta série está esgotada.', 'nextNumber', 'series');
     const today = new Intl.DateTimeFormat('sv-SE', { timeZone: company.timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
     const fiscal = await saleFiscalState(db, companyId, saleId);
@@ -142,7 +145,7 @@ export class NfsePreviewService {
   async emissionIssues(companyId: string, snapshot: NfseSnapshot): Promise<NfseIssue[]> {
     const result: NfseIssue[] = [];
     const add = (code: string, message: string) => result.push({ code, message, field: 'integration', target: 'integration', severity: 'ERROR' });
-    if (snapshot.environment === 'PRODUCTION') add('PRODUCTION_DISABLED', 'Emissão em produção ainda não disponível. Para testar, configure uma série padrão de homologação.');
+    if (snapshot.environment === 'PRODUCTION') add('PRODUCTION_DISABLED', 'Emissão em produção ainda não disponível. Para testar, altere o Tipo de emissão da empresa para Homologação.');
     if (process.env.NFSE_HOMOLOGATION_ENABLED !== 'true') add('HOMOLOGATION_DISABLED', 'O envio em homologação ainda não está habilitado no servidor.');
     if (process.env.NFSE_CONTRACT_CONFIRMED !== 'true' || !['RSA_SHA1', 'RSA_SHA256'].includes(process.env.NFSE_SIGNATURE_PROFILE ?? '')) add('CONTRACT_PENDING', 'A configuração de comunicação e assinatura do ambiente nacional precisa ser concluída no servidor.');
     try {

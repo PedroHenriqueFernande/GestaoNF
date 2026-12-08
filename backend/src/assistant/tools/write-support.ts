@@ -1,5 +1,6 @@
 // backend/src/assistant/tools/write-support.ts
 import { ConflictException } from '@nestjs/common';
+import type { z } from 'zod';
 import { money } from '../nero-format.js';
 import { label } from './read-support.js';
 
@@ -56,6 +57,9 @@ export function formatValue(field: string, value: unknown): string {
 export function providedFields(saved: Record<string, unknown>, supplied: Record<string, unknown>) {
   return Object.fromEntries(Object.entries(saved).filter(([key]) => Object.hasOwn(supplied, key)));
 }
+
+/** Campo opcional que também aceita `null` do modelo (o JSON dele repete o esquema inteiro) e o trata como "não informado". */
+export const optionalField = <T extends z.ZodType>(schema: T) => schema.nullish().transform((value) => value ?? undefined);
 
 export const VERSION_CONFLICT_MESSAGE = 'Os dados deste cadastro mudaram desde o resumo. Peça uma nova proposta para conferir antes de confirmar.';
 

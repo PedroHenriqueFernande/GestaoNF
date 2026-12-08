@@ -108,7 +108,9 @@ export class LeadCaptureService {
       .filter(([key]) => ['name', 'organizationName', 'email', 'phone', 'taxId', 'taxIdKind', 'notes'].includes(key))) : {};
     const primaryServiceId = input.interest.primaryServiceId ?? null;
     return this.persistInTx(tx, {
-      companyId: ctx.companyId, actor: { type: 'USER', userId: ctx.userId }, destination, contact,
+      companyId: ctx.companyId,
+      actor: source?.kind === 'NERO' ? { type: 'NERO', userId: ctx.userId, causeReference: `nero:${source.eventId}` } : { type: 'USER', userId: ctx.userId },
+      destination, contact,
       entry: {
         captureKind: source?.kind ?? 'MANUAL',
         ...input.capture, sourceNamespace: source?.namespace ?? null, sourceEventId: source?.eventId ?? null,

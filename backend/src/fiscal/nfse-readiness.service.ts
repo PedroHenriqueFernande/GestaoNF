@@ -47,21 +47,25 @@ export class NfseReadinessService {
         : add('COMPANY_IM', 'Inscrição municipal', 'WARNING', 'Se a empresa possui inscrição municipal, informe o número no cadastro da empresa.');
     }
 
-    const compatible = await this.compatibleSeries(companyId, company.taxId, company.cityIbgeCode);
+    // O Tipo de emissão da empresa define o ambiente conferido. Produção ainda não emite.
+    const environment = company.nfseEnvironment === 'PRODUCTION' ? 'PRODUCTION' as const : 'HOMOLOGATION' as const;
+    const environmentName = environment === 'PRODUCTION' ? 'produção' : 'homologação';
+    if (environment === 'PRODUCTION') add('ENVIRONMENT', 'Tipo de emissão', 'ERROR', 'Emissão em produção ainda não disponível. Para testar, altere o Tipo de emissão da empresa para Homologação.');
+    const compatible = await this.compatibleSeries(companyId, company.taxId, company.cityIbgeCode, environment);
     const selected = this.selectSeries(compatible);
-    selected ? add('SERIES', 'Série de homologação', 'OK', `Série ${selected.seriesNumber}, próximo número ${selected.nextNumber}.`)
-      : add('SERIES', 'Série de homologação', 'ERROR', compatible.length ? 'Defina uma única série padrão de homologação em Fiscal → Séries e numeração.' : 'Cadastre uma série de homologação compatível com o CNPJ e o município da empresa (número de 1 a 49999).');
+    selected ? add('SERIES', `Série de ${environmentName}`, 'OK', `Série ${selected.seriesNumber}, próximo número ${selected.nextNumber}.`)
+      : add('SERIES', `Série de ${environmentName}`, 'ERROR', compatible.length ? `Defina uma única série padrão de ${environmentName} em Fiscal → Séries e numeração.` : `Cadastre uma série de ${environmentName} compatível com o CNPJ e o município da empresa (número de 1 a 49999).`);
 
     company.simplesNationalOption === '2' ? add('CONVENIO', 'Convênio do município', 'OK', 'O MEI é dispensado da verificação de convênio do município.')
       : add('CONVENIO', 'Convênio do município', 'WARNING', 'Confirme no Portal Nacional da NFS-e se o município da empresa está habilitado para a emissão.');
-    return { environment: 'HOMOLOGATION' as const, ready: !checks.some(check => check.status === 'ERROR'), checks };
+    return { environment, ready: !checks.some(check => check.status === 'ERROR'), checks };
   }
 
   /** Read-only probe: asks for a DPS number that was never used. It proves URL, TLS, certificate and permission without consuming a number. */
   async connection(companyId: string, userId: string): Promise<ConnectionResult> {
     await requireMembershipPermission(this.database.db, userId, companyId, 'fiscal.series', 'POST /fiscal/nfse/readiness/connection');
     const [company] = await this.database.db.select({ taxId: companies.taxId, city: companies.cityIbgeCode }).from(companies).where(eq(companies.id, companyId)).limit(1);
-    const series = this.selectSeries(await this.compatibleSeries(companyId, company.taxId, company.city));
+    const series = this.selectSeries(await this.compatibleSeries(companyId, company.taxId, company.city, 'HOMOLOGATION'));
     if (!series) throw new UnprocessableEntityException({ code: 'SERIES_REQUIRED', message: 'Configure uma série padrão de homologação para fazer o teste de conexão.' });
     const probe = dpsLookupPath(dpsIdentifier(series.municipalityIbgeCode, series.issuerTaxIdSnapshot, series.seriesNumber, series.nextNumber.toString()));
     try {
@@ -78,8 +82,8 @@ export class NfseReadinessService {
     }
   }
 
-  private async compatibleSeries(companyId: string, taxId: string | null, city: string | null) {
-    const rows = await this.database.db.select().from(nfseSeries).where(and(eq(nfseSeries.companyId, companyId), eq(nfseSeries.environment, 'HOMOLOGATION'), eq(nfseSeries.status, 'ACTIVE')));
+  private async compatibleSeries(companyId: string, taxId: string | null, city: string | null, environment: 'HOMOLOGATION' | 'PRODUCTION') {
+    const rows = await this.database.db.select().from(nfseSeries).where(and(eq(nfseSeries.companyId, companyId), eq(nfseSeries.environment, environment), eq(nfseSeries.status, 'ACTIVE')));
     return rows.filter(row => row.issuerTaxIdSnapshot === taxId && row.municipalityIbgeCode === city);
   }
 

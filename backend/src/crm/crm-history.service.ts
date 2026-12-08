@@ -9,6 +9,8 @@ import type { CrmContext, PageInput } from './crm.schemas.js';
 
 export type HistoryActor =
   | { type: 'USER'; userId: string; causeReference?: string }
+  /** Gravação feita pelo Nero a pedido do usuário (o banco exige o usuário para NERO). */
+  | { type: 'NERO'; userId: string; causeReference: string }
   | { type: 'INTEGRATION'; userId: null; causeReference: string };
 
 type HistoryEntry = Omit<typeof crmActivities.$inferInsert, 'companyId' | 'actorType' | 'actorUserId'>;

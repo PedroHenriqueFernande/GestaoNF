@@ -268,6 +268,8 @@ export const companies = pgTable(
     simplesIbsCbsRegime: varchar('simples_ibs_cbs_regime', { length: 1 }),
     caepfCode: varchar('caepf_code', { length: 14 }),
     specialTaxRegime: varchar('special_tax_regime', { length: 1 }),
+    // Tipo de emissão: escolhe o ambiente (e, com ele, a série) usado pela prévia e pela emissão das vendas.
+    nfseEnvironment: varchar('nfse_environment', { length: 16 }).default('HOMOLOGATION').notNull(),
     timezone: varchar('timezone', { length: 64 }).default('America/Sao_Paulo').notNull(),
     locale: varchar('locale', { length: 16 }).default('pt-BR').notNull(),
     status: varchar('status', { length: 16 }).default('ACTIVE').notNull(),
@@ -288,6 +290,7 @@ export const companies = pgTable(
     check('companies_simples_taxation_chk', sql`${table.simplesTaxationRegime} IS NULL OR ${table.simplesTaxationRegime} IN ('1','2','3')`),
     check('companies_special_tax_regime_chk', sql`${table.specialTaxRegime} IS NULL OR ${table.specialTaxRegime} IN ('0','1','2','3','4','5','6','9')`),
     check('companies_simples_ibs_cbs_chk', sql`${table.simplesIbsCbsRegime} IS NULL OR ${table.simplesIbsCbsRegime} IN ('1','2','3')`),
+    check('companies_nfse_environment_chk', sql`${table.nfseEnvironment} IN ('HOMOLOGATION','PRODUCTION')`),
     check('companies_caepf_chk', sql`${table.caepfCode} IS NULL OR (${table.kind} = 'PF' AND ${table.caepfCode} ~ '^[0-9]{14}$')`),
     check('companies_status_chk', sql`${table.status} IN ('ACTIVE', 'INACTIVE')`),
     foreignKey({ name: 'companies_logo_owner_fk', columns: [table.id, table.logoId], foreignColumns: [companyLogoFiles.companyId, companyLogoFiles.id] }).onDelete('restrict'),

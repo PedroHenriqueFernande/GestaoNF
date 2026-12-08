@@ -13,6 +13,11 @@ import { FinanceModule } from '../src/finance/finance.module.js';
 import { FinanceDatesService } from '../src/finance/finance-dates.service.js';
 import { FinanceReadService } from '../src/finance/finance-read.service.js';
 import { CrmModule } from '../src/crm/crm.module.js';
+import { LeadCaptureService } from '../src/crm/lead-capture.service.js';
+import { LeadsService } from '../src/crm/leads.service.js';
+import { MeetingReminderService } from '../src/crm/meeting-reminder.service.js';
+import { MeetingsService } from '../src/crm/meetings.service.js';
+import { OpportunitiesService } from '../src/crm/opportunities.service.js';
 import { ProposalsService } from '../src/crm/proposals.service.js';
 import { createProposalSchema } from '../src/crm/proposal.schemas.js';
 import { CustomersModule } from '../src/customers/customers.module.js';
@@ -123,6 +128,8 @@ export async function setupNeroSales(prefix: string) {
       finance: app.get(FinanceReadService), reports: app.get(ReportsReadService), financeDates: dates,
       pdfs: app.get(ReportsPdfService), delivery: new NeroDocumentDelivery(databaseService, new OfflineMeta(), new WahaPdfStagingService(databaseService)),
       media: new ReceivedMediaService(databaseService, new OfflineMedia(), app.get(FilesService)),
+      leads: app.get(LeadsService), opportunities: app.get(OpportunitiesService), meetings: app.get(MeetingsService),
+      leadCapture: app.get(LeadCaptureService), reminders: app.get(MeetingReminderService),
     });
     return { registry, actions: new ActionService(databaseService, registry) };
   }

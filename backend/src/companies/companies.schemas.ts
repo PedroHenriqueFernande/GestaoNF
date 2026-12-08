@@ -24,6 +24,8 @@ const fields = {
   // simplesTaxationRegime e specialTaxRegime são definidos pelo backend (ver fiscal/simples-regime.ts).
   simplesNationalOption: z.enum(['1', '2', '3', '4']).nullable(),
   simplesIbsCbsRegime: z.enum(['1', '2', '3']).nullable(),
+  // Tipo de emissão das NFS-e das vendas. Produção pode ser escolhida, mas a emissão fica bloqueada até ser implementada.
+  nfseEnvironment: z.enum(['HOMOLOGATION', 'PRODUCTION']),
 };
 
 export const createCompanySchema = z.strictObject({ ...fields, accountId: z.uuid() }).partial().required({ tradeName: true });

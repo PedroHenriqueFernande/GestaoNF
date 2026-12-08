@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
+import { sql } from 'drizzle-orm';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import * as s from '@gestaonf/database/schema';
 import type { PermissionKey } from '@gestaonf/permissions';
@@ -69,7 +70,8 @@ export async function seedCompany(db: TestDb, tradeName = 'Empresa de teste') {
     requestHash: '0'.repeat(64),
   }).returning();
   await db.insert(s.accountSubscriptions).values({ accountId: account.id, status: 'ACTIVE', source: 'LEGACY_DEV' });
-  const [company] = await db.insert(s.companies).values({ accountId: account.id, tradeName }).returning();
+  // SQL explícito: o Drizzle listaria todas as colunas atuais de companies, e há testes que param o banco numa migration antiga.
+  const [company] = await db.execute<{ id: string }>(sql`INSERT INTO companies (account_id, trade_name) VALUES (${account.id}, ${tradeName}) RETURNING id`);
   await db.insert(s.companyUsers).values({ companyId: company.id, userId: user.id, role: 'OWNER' });
   return { ownerId: user.id, accountId: account.id, companyId: company.id };
 }
