@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { LogController, type FastifyInstance, type FastifyRequest } from 'fastify';
+import { baseSecurityHeaders, securityHeadersOptions } from './security-headers.js';
 
 export const PUBLIC_BODY_LIMIT = 64 * 1024;
 const knownMethods = new Set(['GET', 'POST', 'HEAD', 'OPTIONS', 'PUT', 'PATCH', 'DELETE']);
@@ -74,7 +75,7 @@ function respondToRouterError(
       });
     });
   }
-  reply.writeHead(statusCode, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) });
+  reply.writeHead(statusCode, { ...baseSecurityHeaders(securityHeadersOptions()), 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) });
   reply.end(body);
 }
 

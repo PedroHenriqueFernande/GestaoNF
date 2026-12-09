@@ -8,3 +8,12 @@ export function allowedWebOrigins(): string[] {
   ];
   return [...new Set([...configured, ...local])];
 }
+
+/** CORS da API: só as origens de `allowedWebOrigins`, com credenciais (cookies). Usado pelo main.ts e pelos testes. */
+export function webCorsOptions() {
+  return {
+    origin: allowedWebOrigins(),
+    credentials: true,
+    methods: ['GET', 'HEAD', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+  };
+}

@@ -3,15 +3,16 @@ import { config } from 'dotenv';
 import { fileURLToPath } from 'node:url';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
 import { AppModule } from './app.module.js';
-import { allowedWebOrigins } from './common/origins.js';
+import { webCorsOptions } from './common/origins.js';
 import { localHttpsOptions } from './common/local-https.js';
 import { PublicRequestExceptionFilter } from './common/public-request-exception.filter.js';
 import { createPublicLogController, publicRouterOptions, registerPublicRequestHandling, registerPublicRouteLimits } from './common/public-routes.js';
-import { trustProxySetting } from './common/trust-proxy.js';
+import { registerTrustProxyMismatchWarning, trustProxySetting } from './common/trust-proxy.js';
+import { registerSecurityHeaders, securityHeadersOptions } from './common/security-headers.js';
+import { setupApiDocs } from './common/api-docs.js';
 import { registerWebhookTransport } from './whatsapp/webhook-transport.js';
 
 config({ path: fileURLToPath(new URL('../../.env', import.meta.url)) });
@@ -20,26 +21,22 @@ async function bootstrap() {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL não configurada');
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('JWT_SECRET deve ter pelo menos 32 caracteres');
   const https = localHttpsOptions();
+  const trustProxy = trustProxySetting();
   const adapter = new FastifyAdapter({
     logger: true, logController: createPublicLogController(), requestIdHeader: false, routerOptions: publicRouterOptions,
-    trustProxy: trustProxySetting(), ...(https ? { https } : {}),
+    trustProxy, ...(https ? { https } : {}),
   });
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter);
   registerPublicRouteLimits(adapter.getInstance());
   registerPublicRequestHandling(adapter.getInstance());
+  registerTrustProxyMismatchWarning(adapter.getInstance(), trustProxy);
+  registerSecurityHeaders(adapter.getInstance(), securityHeadersOptions());
   app.useGlobalFilters(new PublicRequestExceptionFilter(adapter));
   await app.register(cookie);
   await app.register(multipart, { limits: { fileSize: 2 * 1024 * 1024, fieldSize: 1024, files: 1, fields: 1, parts: 2 } });
   await registerWebhookTransport(app);
-  app.enableCors({
-    origin: allowedWebOrigins(),
-    credentials: true,
-    methods: ['GET', 'HEAD', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
-  });
-  const document = SwaggerModule.createDocument(app, new DocumentBuilder()
-    .setTitle('GestãoNF API').setVersion('0.1.0').setOpenAPIVersion('3.1.0')
-    .addBearerAuth().addCookieAuth('access_token').build());
-  SwaggerModule.setup('docs', app, document, { jsonDocumentUrl: 'docs-json' });
+  app.enableCors(webCorsOptions());
+  setupApiDocs(app);
   await app.listen(Number(process.env.API_PORT ?? '4030'), '0.0.0.0');
 }
 
