@@ -1,3 +1,4 @@
+import './zod-csp';
 import '@fontsource-variable/ibm-plex-sans';
 import '@fontsource-variable/space-grotesk';
 import { lazy, StrictMode, Suspense, useEffect } from 'react';
@@ -34,6 +35,7 @@ const NoAccessPage = lazy(() => import('./features/permissions/NoAccessPage').th
 const UsersPage = lazy(() => import('./features/users/UsersPage').then((module) => ({ default: module.UsersPage })));
 const ProfilePage = lazy(() => import('./features/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })));
 const AcceptInvitationPage = lazy(() => import('./features/users/AcceptInvitationPage').then((module) => ({ default: module.AcceptInvitationPage })));
+const ResetPasswordPage = lazy(() => import('./features/auth/ResetPasswordPage').then((module) => ({ default: module.ResetPasswordPage })));
 
 /** Spec 8.3: negação de acesso recarrega as permissões efetivas; a tela se reajusta pelo SessionGate/WorkspaceLayout. */
 const refreshAccess = (error: unknown) => {
@@ -103,6 +105,7 @@ const router = createBrowserRouter(createRoutesFromElements(
     <Route path="/nero" element={<SessionGate page="nero" />} />
     <Route path="/usuarios" element={<SessionGate page="users" />} />
     <Route path="/aceitar-convite" element={<Suspense fallback={<div className="startup"><Brand /><div className="loading-line" /></div>}><AcceptInvitationPage /></Suspense>} />
+    <Route path="/redefinir-senha" element={<Suspense fallback={<div className="startup"><Brand /><div className="loading-line" /></div>}><ResetPasswordPage /></Suspense>} />
     <Route path="/f/:slug" element={<Suspense fallback={<main className="startup" role="status" style={{ fontFamily: 'system-ui, sans-serif' }}>Carregando formulário…</main>}><PublicFormPage /></Suspense>} />
     <Route path="/nilo" element={<NiloRedirect />} />
     <Route path="*" element={<SessionGate page="home" />} />

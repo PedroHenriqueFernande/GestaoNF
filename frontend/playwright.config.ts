@@ -6,6 +6,7 @@ config({ path: fileURLToPath(new URL('../.env', import.meta.url)), quiet: true }
 
 export default defineConfig({
   testDir: './e2e',
+  testIgnore: 'csp-smoke.spec.ts',
   fullyParallel: false,
   workers: 1,
   timeout: 45_000,

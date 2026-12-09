@@ -1,0 +1,2 @@
+# Scripts de shell rodam no Alpine: CRLF quebra o interpretador (/bin/sh^M).
+*.sh text eol=lf
