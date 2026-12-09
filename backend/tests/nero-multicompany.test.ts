@@ -262,7 +262,7 @@ describe('canSend', () => {
     // Par empresa/vínculo trocado.
     expect(await kit.links.canSend({ ...outgoing(conversation.id), companyId: C.companyId, companyLinkId: B.companyLinkId })).toBe(false);
     // Conversa que existe no mesmo vínculo, mas é de outro usuário: o filtro por usuário a recusa.
-    const [stranger] = await kit.db.insert(s.users).values({ name: 'Outro', email: `${randomUUID()}@example.test` }).returning();
+    const [stranger] = await kit.db.insert(s.users).values({ name: 'Outro', email: `${randomUUID()}@example.test`, emailVerifiedAt: new Date() }).returning();
     const [foreign] = await insertConversation({ userId: stranger.id, status: 'CLOSED', closedAt: new Date(), closedReason: 'IDLE', companyScope: scopeOf(A, B) });
     expect(await kit.links.canSend(outgoing(foreign.id))).toBe(false);
     expect(await kit.links.canSend(outgoing(conversation.id))).toBe(true);

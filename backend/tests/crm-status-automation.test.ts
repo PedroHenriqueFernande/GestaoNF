@@ -144,7 +144,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   // Cada teste usa empresa nova: configurações do CRM e contadores começam do padrão.
-  const [user] = await db.insert(s.users).values({ name: 'Gestora', email: `${randomUUID()}@example.test` }).returning();
+  const [user] = await db.insert(s.users).values({ name: 'Gestora', email: `${randomUUID()}@example.test`, emailVerifiedAt: new Date() }).returning();
   owner = user.id;
   const [account] = await db.insert(s.accounts).values({ ownerUserId: owner, name: 'Conta de teste', status: 'ACTIVE', requestKey: randomUUID(), requestHash: '0'.repeat(64) }).returning();
   await db.insert(s.accountSubscriptions).values({ accountId: account.id, status: 'ACTIVE', source: 'LEGACY_DEV' });

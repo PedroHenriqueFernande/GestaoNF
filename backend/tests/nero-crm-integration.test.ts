@@ -149,7 +149,7 @@ describe('auditoria e logs (seção 13, critério 15)', () => {
 describe('duas empresas: responsáveis e leitura de agenda sem vazamento', () => {
   it('listar_responsaveis e consultar_agenda mostram só a empresa da conversa, mesmo com o titular nas duas', async () => {
     const other = await f.secondCompany('Filial Dois');
-    const [stranger] = await f.db.insert(s.users).values({ name: 'Só da Filial', email: `${Math.random()}@example.test` }).returning();
+    const [stranger] = await f.db.insert(s.users).values({ name: 'Só da Filial', email: `${Math.random()}@example.test`, emailVerifiedAt: new Date() }).returning();
     await f.db.insert(s.companyUsers).values({ companyId: other, userId: stranger.id, role: 'COLLABORATOR' });
     const there = await f.lead('Ubirajara Filial', { email: 'ubi@filial.test', companyId: other });
     const theirs = await f.meeting(there.leadId, '2041-03-12T10:00:00-03:00', '2041-03-12T11:00:00-03:00', { opportunityId: null, companyId: other });

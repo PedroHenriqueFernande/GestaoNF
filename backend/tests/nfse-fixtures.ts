@@ -49,7 +49,7 @@ export function salesService(db: TestDb) {
 
 /** Company, owner, customer, service and active homologation series. */
 export async function createWorld(db: TestDb, environment: 'HOMOLOGATION' | 'PRODUCTION' = 'HOMOLOGATION') {
-  const [owner, other] = (await db.insert(s.users).values(['Owner', 'Other'].map(name => ({ name, email: `${randomUUID()}@example.test` }))).returning()).map(u => u.id);
+  const [owner, other] = (await db.insert(s.users).values(['Owner', 'Other'].map(name => ({ name, email: `${randomUUID()}@example.test`, emailVerifiedAt: new Date() }))).returning()).map(u => u.id);
   const issuerTaxId = newCnpj();
   const [account] = await db.insert(s.accounts).values({ ownerUserId: owner, name: 'Conta de teste', status: 'ACTIVE', requestKey: randomUUID(), requestHash: '0'.repeat(64) }).returning();
   await db.insert(s.accountSubscriptions).values({ accountId: account.id, status: 'ACTIVE', source: 'LEGACY_DEV' });

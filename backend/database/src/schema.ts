@@ -365,7 +365,8 @@ export const users = pgTable(
     avatarId: uuid('avatar_id'),
     profileVersion: integer('profile_version').default(1).notNull(),
     email: varchar('email', { length: 254 }).notNull(),
-    emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
+    /** Spec Endurecimento E5.1: todo usuário tem e-mail verificado (cadastro por código, aceite de convite ou backfill da 0079). */
+    emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }).notNull(),
     status: varchar('status', { length: 16 }).default('ACTIVE').notNull(),
     authVersion: integer('auth_version').default(1).notNull(),
     ...timestamps,
@@ -498,6 +499,34 @@ export const passwordResetTokens = pgTable('password_reset_tokens', {
 }, (t) => [
   uniqueIndex('password_reset_tokens_active_user_uq').on(t.userId).where(sql`${t.consumedAt} IS NULL AND ${t.supersededAt} IS NULL`),
   index('password_reset_tokens_expires_idx').on(t.expiresAt),
+]);
+
+/**
+ * Spec Endurecimento E5.1: cadastro à espera do código. A conta só nasce no `verify`.
+ * Só o HMAC do código é guardado (`common/one-time-code.ts`); o hash da senha some ao consumir.
+ */
+export const signupRequests = pgTable('signup_requests', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  emailNormalized: varchar('email_normalized', { length: 254 }).notNull(),
+  name: varchar('name', { length: 200 }).notNull(),
+  passwordHash: text('password_hash'),
+  codeHash: char('code_hash', { length: 64 }).notNull(),
+  /** Spec Endurecimento E5.3 (C-E5.1): sha256 do comprovante devolvido pelo cadastro; muda só no upsert do cadastro. */
+  ticketHash: char('ticket_hash', { length: 64 }).notNull(),
+  codeVersion: integer('code_version').default(1).notNull(),
+  attempts: integer('attempts').default(0).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  consumedAt: timestamp('consumed_at', { withTimezone: true }),
+  ...timestamps,
+}, (t) => [
+  check('signup_requests_email_normalized_chk', sql`${t.emailNormalized} = lower(btrim(${t.emailNormalized}))`),
+  check('signup_requests_name_nonblank_chk', sql`length(btrim(${t.name})) > 0`),
+  check('signup_requests_name_trimmed_chk', sql`${t.name} = btrim(${t.name})`),
+  check('signup_requests_code_version_chk', sql`${t.codeVersion} > 0`),
+  check('signup_requests_attempts_chk', sql`${t.attempts} BETWEEN 0 AND 5`),
+  check('signup_requests_password_chk', sql`(${t.consumedAt} IS NULL) = (${t.passwordHash} IS NOT NULL)`),
+  uniqueIndex('signup_requests_active_email_uq').on(t.emailNormalized).where(sql`${t.consumedAt} IS NULL`),
+  index('signup_requests_expires_idx').on(t.expiresAt),
 ]);
 
 export const companyUsers = pgTable(

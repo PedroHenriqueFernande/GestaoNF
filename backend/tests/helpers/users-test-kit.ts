@@ -31,7 +31,7 @@ export async function seedPerson(db: TestDb, seed: Seed, input: {
   name: string; email: string; companyIds: string[]; inactiveIn?: string[]; roleLabel?: 'MANAGER' | 'COLLABORATOR'; permissions?: PermissionKey[];
 }) {
   const roleLabel = input.roleLabel ?? 'COLLABORATOR';
-  const [user] = await db.insert(s.users).values({ name: input.name, email: input.email }).returning();
+  const [user] = await db.insert(s.users).values({ name: input.name, email: input.email, emailVerifiedAt: new Date() }).returning();
   for (const companyId of input.companyIds) {
     await db.insert(s.companyUsers).values({ companyId, userId: user.id, role: roleLabel, ...(input.inactiveIn?.includes(companyId) ? { status: 'INACTIVE' } : {}) });
   }

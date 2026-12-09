@@ -308,7 +308,7 @@ describe('UsersService.companyRoster', () => {
     // Titular desta conta também é membro de uma empresa da outra.
     await db.insert(s.companyUsers).values({ companyId: other.companyId, userId: seed.ownerId, role: 'COLLABORATOR' });
     // Zeca: vínculo em A sem linha de acesso nesta conta (cai no padrão COLLABORATOR) e MANAGER na outra conta.
-    const [zeca] = await db.insert(s.users).values({ name: 'Zeca', email: `zeca.${randomUUID()}@example.test` }).returning();
+    const [zeca] = await db.insert(s.users).values({ name: 'Zeca', email: `zeca.${randomUUID()}@example.test`, emailVerifiedAt: new Date() }).returning();
     await db.insert(s.companyUsers).values([{ companyId: seed.companyA, userId: zeca.id, role: 'COLLABORATOR' }, { companyId: other.companyId, userId: zeca.id, role: 'MANAGER' }]);
     await db.insert(s.accountMembers).values({ accountId: other.accountId, userId: zeca.id, roleLabel: 'MANAGER', permissions: ['nero.use'] });
 

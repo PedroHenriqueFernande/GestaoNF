@@ -24,7 +24,7 @@ const violates = (constraint: string) => ({ cause: { constraint_name: constraint
 
 describe('migration 0072', () => {
   it('aceita a chave fiscal.xml_export nas permissões', async () => {
-    const [user] = await env.db.insert(s.users).values({ name: 'Membro', email: `${randomUUID()}@example.test` }).returning();
+    const [user] = await env.db.insert(s.users).values({ name: 'Membro', email: `${randomUUID()}@example.test`, emailVerifiedAt: new Date() }).returning();
     const [account] = await env.db.select().from(s.accounts).limit(1);
     await expect(env.db.insert(s.accountMembers).values({ accountId: account.id, userId: user.id, roleLabel: 'COLLABORATOR', permissions: ['fiscal.xml_export'] })).resolves.toBeDefined();
   });
