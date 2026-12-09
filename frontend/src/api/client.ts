@@ -4,6 +4,10 @@ import type { NfseCancelInput, NfseCancellation, NfseEmission, NfsePreview, Nfse
 const API_URL = (import.meta.env.VITE_API_URL ?? `${window.location.protocol}//${window.location.hostname}:4030`).replace(/\/$/, '');
 
 export type User = { id: string; name: string; email: string; avatarId: string | null; profileVersion: number };
+/** Spec Endurecimento E5.3-E5.4: resposta única do cadastro e do reenvio. */
+export type SignupCodeSent = { status: 'CODE_SENT'; resendAfterSeconds: number };
+/** C-E5.1: o cadastro devolve também o comprovante que a confirmação exige; fica só em memória. */
+export type SignupStarted = SignupCodeSent & { signupTicket: string };
 export type AvatarUpload = { file: { id: string; status: string }; upload: { url: string; method: 'PUT'; headers: Record<string, string>; expiresAt: string } | null };
 export type AvatarCompletion = { file: { id: string; status: string; mimeType: string; width: number; height: number; sizeBytes: number }; expiresAt: string | null };
 export type AvatarAccess = { avatarId: string; url: string; expiresAt: string };
@@ -326,13 +330,21 @@ async function readError(response: Response): Promise<ApiError> {
     nested ? { ...data, ...nested } : data ?? undefined);
 }
 
+// X1: um refresh pendurado seguraria o lock de todas as abas.
+const REFRESH_TIMEOUT_MS = 15_000;
+
+/** Spec Endurecimento X1: um refresh por vez entre abas. Quem espera o lock renova com o cookie já rotacionado pela outra aba. */
 async function refreshSession(): Promise<void> {
   if (!refreshPromise) {
-    refreshPromise = fetch(`${API_URL}/auth/refresh`, {
+    const run = () => fetch(`${API_URL}/auth/refresh`, {
       method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
     }).then(async (response) => {
       if (!response.ok) throw await readError(response);
-    }).finally(() => { refreshPromise = null; });
+    });
+    // Sem Web Locks (navegador antigo ou contexto inseguro), mantém o comportamento anterior: um refresh por aba.
+    const exclusive = 'locks' in navigator ? navigator.locks.request('gestaonf-auth-refresh', run) : run();
+    refreshPromise = exclusive.finally(() => { refreshPromise = null; });
   }
   return refreshPromise;
 }
@@ -518,8 +530,21 @@ export const api = {
   updateProfile: (input: { expectedVersion: number; name?: string; avatarId?: string | null }) => request<User>('/profile/me', { method: 'PATCH', body: json(input) }),
   avatarAccess: () => request<AvatarAccess>('/profile/avatar/access'),
   login: (email: string, password: string) => request('/auth/login', { method: 'POST', body: json({ email, password, client: 'web' }) }, { retryAuth: false }),
-  register: (name: string, email: string, password: string) => request('/auth/register', { method: 'POST', body: json({ name, email, password, client: 'web' }) }, { retryAuth: false }),
+  /** Spec Endurecimento E5.3: 202 igual para e-mail novo e existente; a conta só nasce no `verifySignup`. */
+  register: (name: string, email: string, password: string) => request<SignupStarted>('/auth/register', { method: 'POST', body: json({ name, email, password }) }, { retryAuth: false }),
+  /** Spec Endurecimento E5.4. */
+  resendSignupCode: (email: string) => request<SignupCodeSent>('/auth/register/resend', { method: 'POST', body: json({ email }) }, { retryAuth: false }),
+  /** Spec Endurecimento E5.5: cria a conta e inicia a sessão por cookie. */
+  verifySignup: (email: string, code: string, signupTicket: string) => request<{ user: User; expiresIn: number }>('/auth/register/verify', { method: 'POST', body: json({ email, code, signupTicket, client: 'web' }) }, { retryAuth: false }),
   logout: () => request<void>('/auth/logout', { method: 'POST', body: '{}' }, { retryAuth: false }),
+  /** Spec Endurecimento E3.3. 400 com `code` para erros de campo; os cookies novos chegam na resposta. */
+  changePassword: (currentPassword: string, newPassword: string) => request<{ status: 'PASSWORD_CHANGED' }>('/auth/password', { method: 'POST', body: json({ currentPassword, newPassword, client: 'web' }) }),
+  /** Spec Endurecimento E3.4. */
+  revokeOtherSessions: () => request<{ status: 'SESSIONS_REVOKED' }>('/auth/sessions/revoke-others', { method: 'POST', body: json({ client: 'web' }) }),
+  /** Spec Endurecimento E4.3: 202 igual para qualquer e-mail. */
+  requestPasswordReset: (email: string) => request<{ status: 'REQUESTED' }>('/auth/password-reset/request', { method: 'POST', body: json({ email }) }, { retryAuth: false }),
+  /** Spec Endurecimento E4.4: define a senha nova; não inicia sessão. */
+  confirmPasswordReset: (token: string, password: string) => request<{ status: 'PASSWORD_RESET' }>('/auth/password-reset/confirm', { method: 'POST', body: json({ token, password }) }, { retryAuth: false }),
   accounts: () => request<Account[]>('/accounts'),
   managedUsers: (accountId: string, search: string, offset = 0, limit = 25) => request<ManagedUsersList>(`/accounts/${accountId}/users?${new URLSearchParams({ search, offset: String(offset), limit: String(limit) })}`),
   userCapacity: (accountId: string) => request<UserCapacity[]>(`/accounts/${accountId}/users/capacity`),
