@@ -370,3 +370,12 @@ describe('prompt: empresa e fiscal', () => {
     expect(NERO_PROMPT_VERSION).toMatch(/^\d{4}-\d{2}-\d{2}\.\d+$/);
   });
 });
+
+describe('catálogo do Nero: ferramentas fiscais no registro de produção (Nero NFS-e T12)', () => {
+  it('createToolRegistry registra as operações fiscais', async () => {
+    const ctx = await createNeroContext(db, { userId: seed.ownerId, companyId: seed.companyId, companyName: 'Empresa Fiscal' });
+    const registry = createTestNeroRegistry(app);
+    const names = [...registry.writeOperations(ctx), ...registry.readTools(ctx)].map((tool) => tool.name);
+    expect(names).toEqual(expect.arrayContaining(['emitir_nfse', 'corrigir_nfse', 'cancelar_nfse', 'enviar_nota']));
+  });
+});

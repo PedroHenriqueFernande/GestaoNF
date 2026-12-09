@@ -17,6 +17,8 @@ import type { ConversationService } from '../conversation.service.js';
 import type { CertificateService } from '../../fiscal/certificate.service.js';
 import type { FiscalService } from '../../fiscal/fiscal.service.js';
 import type { NfseReadinessService } from '../../fiscal/nfse-readiness.service.js';
+import type { NfseIssuanceService } from '../../fiscal/nfse-issuance.service.js';
+import type { NfseDocumentActionsService } from '../../fiscal/nfse-document-actions.service.js';
 import type { FinanceDatesService } from '../../finance/finance-dates.service.js';
 import type { FinanceReadService } from '../../finance/finance-read.service.js';
 import type { ReportsPdfService } from '../../reports/reports-pdf.service.js';
@@ -37,6 +39,7 @@ import { cancelMeetingOperation, createMeetingOperation, meetingOutcomeOperation
 import { datesOperation } from './date-operations.js';
 import { createReportPdfTool } from './document-tools.js';
 import { accountingEmailOperation } from './company-operations.js';
+import { createNfseFileTool } from './nfse-tools.js';
 import { createXmlWhatsappTool, sendXmlToAccountantOperation } from './xml-tools.js';
 import { createFormEntriesTool, createFormListTool } from './form-tools.js';
 import { createSeriesTool, createTaxProfilesTool } from './fiscal-tools.js';
@@ -52,6 +55,7 @@ import { ToolRegistry } from './registry.js';
 import { createReportTool } from './report-tools.js';
 import { createSaleDetailTool, createSalesListTool } from './sales-tools.js';
 import { newTopicTool } from './session-tools.js';
+import { cancelNfseOperation, correctNfseOperation, emitNfseOperation } from './nfse-operations.js';
 import { removeMemberOperation, resendInvitationOperation, revokeInvitationOperation } from './user-operations.js';
 import { createUsersTool } from './user-tools.js';
 
@@ -61,6 +65,9 @@ export type ReadServices = { customers: CustomersService; services: ServicesServ
   users: UsersService;
   proposals: ProposalsService; proposalReads: ProposalReadService; proposalDocuments: ProposalDocumentService; forms: FormsService;
   xmlExports: NfseXmlExportService; accountantXml: AccountantXmlDeliveryService; conversations: ConversationService;
+  /** Serviços fiscais do núcleo (Spec Nero NFS-e D13): o Nero chama os mesmos núcleos que o site. */
+  issuance: NfseIssuanceService;
+  nfseActions: NfseDocumentActionsService;
 };
 
 /** Registro padrão. Fases seguintes acrescentam operações WRITE aqui. */
@@ -72,7 +79,7 @@ export function createToolRegistry(database: DatabaseService, readers: ReadServi
     .registerRead(createAgendaTool(database.db, readers.meetings))
     .registerRead(createResponsiblesTool(readers.meetings))
     .registerRead(createSalesListTool(database.db, readers.sales))
-    .registerRead(createSaleDetailTool(database.db, readers.sales))
+    .registerRead(createSaleDetailTool(database.db, readers.sales, readers.issuance))
     .registerRead(createReceivablesTool(readers.finance))
     .registerRead(createReportTool(readers.reports))
     .registerRead(createReportPdfTool(readers.reports, readers.pdfs, readers.delivery))
@@ -80,6 +87,7 @@ export function createToolRegistry(database: DatabaseService, readers: ReadServi
     .registerRead(createSeriesTool(readers.fiscal, readers.companies))
     .registerRead(createTaxProfilesTool(readers.fiscal, readers.companies))
     .registerRead(createXmlWhatsappTool(readers.xmlExports, readers.delivery))
+    .registerRead(createNfseFileTool(database, readers.delivery))
     .registerRead(createUsersTool(readers.users))
     .registerRead(createProposalSearchTool(readers.proposalReads))
     .registerRead(createProposalDetailTool(database.db, readers.proposals))
@@ -100,6 +108,9 @@ export function createToolRegistry(database: DatabaseService, readers: ReadServi
     .registerWrite(receiptOperation(readers.payments))
     .registerWrite(reverseOperation(readers.payments))
     .registerWrite(cancelSaleOperation(readers.sales))
+    .registerWrite(emitNfseOperation(readers.issuance))
+    .registerWrite(correctNfseOperation(readers.nfseActions))
+    .registerWrite(cancelNfseOperation(readers.nfseActions))
     .registerWrite(datesOperation(readers.financeDates))
     .registerWrite(createLeadOperation(readers.leads, readers.leadCapture))
     .registerWrite(createMeetingOperation(readers.meetings, readers.reminders))

@@ -7,7 +7,7 @@ import { associateWahaStaging } from './waha-pdf-staging.js';
 
 type Executor = Pick<DatabaseService['db'], 'insert' | 'select' | 'update'>;
 /** Tipos de documento que o Nero envia (Spec Nero XMLs D11), com a extensão exigida no nome do arquivo. */
-export const OUTBOUND_DOCUMENT_TYPES = { 'application/pdf': '.pdf', 'application/zip': '.zip' } as const;
+export const OUTBOUND_DOCUMENT_TYPES = { 'application/pdf': '.pdf', 'application/zip': '.zip', 'application/xml': '.xml' } as const;
 export type OutboundMimeType = keyof typeof OUTBOUND_DOCUMENT_TYPES;
 const isOutboundMimeType = (value: string): value is OutboundMimeType => Object.keys(OUTBOUND_DOCUMENT_TYPES).includes(value);
 /** Meta: `media_id` já enviado. WAHA: arquivo preparado no banco (`stagingId`), criptografado e de vida curta; sem `mimeType` é PDF. */

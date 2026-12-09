@@ -55,3 +55,16 @@ describe('stagingMaxFileBytes (Spec Nero XMLs RN9)', () => {
     expect(stagingMaxFileBytes()).toBe(25 * 1024 * 1024);
   });
 });
+
+describe('XML único (Spec Nero NFS-e RN30)', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const service = new WhatsAppOutboundService({ db: {} } as unknown as DatabaseService);
+
+  it('application/xml passa com .xml e é recusado com outra extensão', async () => {
+    const spy = vi.spyOn(WhatsAppOutboundService.prototype as unknown as { enqueue: (...args: unknown[]) => Promise<unknown> }, 'enqueue').mockResolvedValue({ id: 'saida' });
+    expect(documentMimeType(staged('nfse-123.xml', 'application/xml'))).toBe('application/xml');
+    await service.enqueueDocument(input(staged('nfse-123.xml', 'application/xml')));
+    await expect(service.enqueueDocument(input(staged('nfse-123.pdf', 'application/xml')))).rejects.toThrow('Documento inválido');
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+});

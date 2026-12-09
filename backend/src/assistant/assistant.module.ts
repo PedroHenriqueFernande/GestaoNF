@@ -5,6 +5,8 @@ import { CertificateService } from '../fiscal/certificate.service.js';
 import { FiscalModule } from '../fiscal/fiscal.module.js';
 import { FiscalService } from '../fiscal/fiscal.service.js';
 import { NfseReadinessService } from '../fiscal/nfse-readiness.service.js';
+import { NfseIssuanceService } from '../fiscal/nfse-issuance.service.js';
+import { NfseDocumentActionsService } from '../fiscal/nfse-document-actions.service.js';
 import { AccountantXmlDeliveryService } from '../fiscal/accountant-xml-delivery.service.js';
 import { NfseXmlExportService } from '../fiscal/nfse-xml-export.service.js';
 import { CustomersModule } from '../customers/customers.module.js';
@@ -45,6 +47,7 @@ import { ProposalReadService } from '../crm/proposal-read.service.js';
 import { ProposalsService } from '../crm/proposals.service.js';
 import { NERO_MODEL, OpenAINeroModel } from './model/nero-model.js';
 import { NeroRetentionService } from './nero-retention.service.js';
+import { NeroNfseFollowupService } from './fiscal/nfse-followup.service.js';
 import { NiloService } from './nilo.service.js';
 import { createToolRegistry } from './tools/index.js';
 import { ToolRegistry } from './tools/registry.js';
@@ -58,21 +61,23 @@ import { ToolRegistry } from './tools/registry.js';
         leads: LeadsService, opportunities: OpportunitiesService, meetings: MeetingsService, leadCapture: LeadCaptureService, reminders: MeetingReminderService,
         companies: CompaniesService, certificates: CertificateService, readiness: NfseReadinessService, fiscal: FiscalService, users: UsersService,
         proposals: ProposalsService, proposalReads: ProposalReadService, proposalDocuments: ProposalDocumentService, forms: FormsService,
-        xmlExports: NfseXmlExportService, accountantXml: AccountantXmlDeliveryService, conversations: ConversationService) =>
-        createToolRegistry(database, { customers, services, sales, payments, finance, reports, financeDates, pdfs, delivery, media, leads, opportunities, meetings, leadCapture, reminders, companies, certificates, readiness, fiscal, users, proposals, proposalReads, proposalDocuments, forms, xmlExports, accountantXml, conversations }),
+        xmlExports: NfseXmlExportService, accountantXml: AccountantXmlDeliveryService, conversations: ConversationService,
+        issuance: NfseIssuanceService, nfseActions: NfseDocumentActionsService) =>
+        createToolRegistry(database, { customers, services, sales, payments, finance, reports, financeDates, pdfs, delivery, media, leads, opportunities, meetings, leadCapture, reminders, companies, certificates, readiness, fiscal, users, proposals, proposalReads, proposalDocuments, forms, xmlExports, accountantXml, conversations, issuance, nfseActions }),
       inject: [DatabaseService, CustomersService, ServicesService, SalesService, SalesPaymentsService, FinanceReadService, ReportsReadService, FinanceDatesService, ReportsPdfService, NeroDocumentDelivery, ReceivedMediaService,
         LeadsService, OpportunitiesService, MeetingsService, LeadCaptureService, MeetingReminderService,
         CompaniesService, CertificateService, NfseReadinessService, FiscalService, UsersService,
         ProposalsService, ProposalReadService, ProposalDocumentService, FormsService,
-        NfseXmlExportService, AccountantXmlDeliveryService, ConversationService],
+        NfseXmlExportService, AccountantXmlDeliveryService, ConversationService,
+        NfseIssuanceService, NfseDocumentActionsService],
     },
     { provide: NERO_MODEL, useFactory: () => new OpenAINeroModel() },
     { provide: NERO_TRANSCRIBER, useFactory: () => new OpenAITranscriber() },
     AudioTranscriptionService,
     NeroDocumentDelivery,
     ReceivedMediaService,
-    ConversationService, NeroRetentionService, ActionService, DecisionClassifier, AgentOrchestrator, NiloService,
+    ConversationService, NeroRetentionService, NeroNfseFollowupService, ActionService, DecisionClassifier, AgentOrchestrator, NiloService,
   ],
-  exports: [NiloService, ConversationService, NeroRetentionService],
+  exports: [NiloService, ConversationService, NeroRetentionService, NeroNfseFollowupService],
 })
 export class AssistantModule {}

@@ -21,6 +21,7 @@ import type { Tx } from './db-types.js';
 import { splitReply } from './documents/document-delivery.js';
 import { isMediaEvent, MEDIA_REPLIES, ReceivedMediaService, type MediaRejection } from './media/received-media.service.js';
 import { bold, buttonReplyId } from './nero-format.js';
+import { NFSE_TEXT } from './nfse-texts.js';
 import { NERO_RETENTION_DAYS } from './nero-retention.service.js';
 import { NERO_PROMPT_VERSION } from './prompt.js';
 
@@ -767,11 +768,13 @@ export class NiloService {
     if (!ctx) { await this.conversations.close(conversation.id, 'LINK_REVOKED'); return this.plain(event, TEXT.revoked, 'nero-revoked', link.id); }
     // Toda saída desta confirmação leva a empresa da ação (D11).
     const out = { company: { companyId: ctx.companyId, companyLinkId: ctx.companyLinkId } };
-    const result = await this.actions.confirm(actionId, ctx);
+    // D18: só a confirmação WAHA leva a entrada de origem; é ela que permite o acompanhamento fiscal responder no mesmo endereço.
+    const result = await this.actions.confirm(actionId, isWahaEvent(event) ? { ...ctx, replyTo: { inboxEventId: event.id } } : ctx);
     await this.database.db.update(assistantRuns).set({ status: 'COMPLETED', finishedAt: new Date() }).where(eq(assistantRuns.id, ctx.runId));
     if (result.status === 'EXECUTED') {
       await this.conversations.append(conversation.id, [{ role: 'TOOL', content: `Proposta confirmada e gravada: ${result.labels.join('; ')}.`, source: 'SYSTEM' }]);
-      return this.say(event, link, conversation, [`✅ Pronto! Gravei na ${bold(ctx.companyName)}:`, ...result.labels.map((label) => `• ${label}`)].join('\n'), key, out);
+      const lines = [`✅ Pronto! Gravei na ${bold(ctx.companyName)}:`, ...result.labels.map((label) => `• ${label}`), ...(result.followups ? ['', NFSE_TEXT.followupPromise] : [])];
+      return this.say(event, link, conversation, lines.join('\n'), key, out);
     }
     if (result.status === 'ALREADY_EXECUTED') return this.say(event, link, conversation, TEXT.already, key, out);
     if ('current' in result) return this.say(event, link, conversation, result.current === 'EXPIRED' ? TEXT.expired : TEXT.stale, key, out);

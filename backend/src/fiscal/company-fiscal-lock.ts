@@ -1,6 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { and, eq, sql, type AnyColumn, type SQL } from 'drizzle-orm';
-import { nfseDocumentEvents, nfseDps } from '@gestaonf/database/schema';
+import { companies, nfseDocumentEvents, nfseDps } from '@gestaonf/database/schema';
 import type { DatabaseService } from '../database/database.module.js';
 import { NFSE_MESSAGES } from './nfse-messages.js';
 import { DPS_IN_PROGRESS, EVENT_IN_PROGRESS } from './sale-fiscal-state.js';
@@ -36,6 +36,14 @@ export async function companyHasPendingFiscalWork(db: Db, companyId: string) {
   if (dps) return true;
   const [event] = await pendingEventQuery(db, companyId);
   return !!event;
+}
+
+/**
+ * D8 e D23 do Nero: trava exclusiva da empresa para trabalho fiscal. NO KEY UPDATE não bloqueia inserts com FK para a empresa.
+ * Ordem única em todo caminho fiscal: empresa → venda → série → cadastros. Reentrante na mesma transação.
+ */
+export async function lockCompanyForFiscalWork(db: Db, companyId: string) {
+  await db.select({ id: companies.id }).from(companies).where(eq(companies.id, companyId)).for('no key update');
 }
 
 export const companyLockedError = () => new ConflictException({ code: 'NFSE_COMPANY_LOCKED', message: NFSE_MESSAGES.NFSE_COMPANY_LOCKED });

@@ -25,7 +25,7 @@ Para remover, clique em **Desconectar nesta empresa**. Isso remove o vínculo so
 - Peça os XMLs das notas de um mês: o Nero envia a pasta aqui no WhatsApp ou, com confirmação, para o e-mail da contabilidade. Você precisa de **Envio de XML ao contador**.
 - Para trocar o e-mail da contabilidade, digite o novo e-mail na conversa. O Nero pede confirmação e exige **Alterar dados da empresa**. E-mail falado em áudio não é aceito.
 - Envie uma foto JPG ou PNG, ou um PDF, e diga em qual pedido quer anexar. O Nero identifica os arquivos por número e pede confirmação. Você precisa de **Ver anexos das vendas** e também de **Criar vendas** para anexar a um rascunho ou **Editar venda** para anexar a um pedido confirmado.
-- Arquivos guardados que ainda não foram anexados vencem em 24 horas. Para obter o PDF da nota fiscal, acesse o pedido no GestãoNF.
+- Arquivos guardados que ainda não foram anexados vencem em 24 horas. Peça para emitir, corrigir ou cancelar a nota de um pedido: o Nero mostra o resumo com a pergunta (com 'de homologação' quando for teste) e grava quando você responde *sim*. O resultado da SEFIN chega aqui sozinho, com o PDF quando a nota é autorizada. Peça o PDF ou o XML da nota de um pedido quando quiser. Você precisa de **Emitir NFS-e**, **Corrigir NFS-e** ou **Cancelar NFS-e**, conforme a ação.
 - O conteúdo das conversas é guardado por 30 dias. Das gravações confirmadas fica um registro com o resumo e o que foi gravado.
 
 ## Problemas comuns

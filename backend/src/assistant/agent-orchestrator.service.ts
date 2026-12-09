@@ -16,6 +16,10 @@ import type { OutgoingDocument, ReadTool, ToolResult, WriteOperation } from './t
 export const PROPOSE_TOOL_NAME = 'propor_operacoes';
 const MAX_STEPS = 6;
 
+/** D21: a ferramenta que envia documentos só roda se couber no limite do turno, pelo custo declarado (padrão 1). */
+export const documentSlotsExceeded = (used: number, tool: Pick<ReadTool, 'sendsDocument' | 'documentCost'>, args: unknown, max: number) =>
+  Boolean(tool.sendsDocument) && used + (tool.documentCost?.(args) ?? 1) > max;
+
 /** O limite por turno protege a geração de PDFs e o lock do remetente. */
 export function documentsPerTurn() {
   const value = Number(process.env.NERO_DOCUMENTS_PER_TURN ?? '3');
@@ -190,7 +194,7 @@ export class AgentOrchestrator {
       const ctx = await scope.context(company);
       if (!ctx) return out({ erro: UNAVAILABLE });
       if (!toolAllowed(ctx.actor, tool.permission)) return out({ erro: NOT_ALLOWED_GUIDANCE });
-      if (tool.sendsDocument && state.documents.length >= maxDocuments) return out({ erro: `Posso enviar até ${maxDocuments} arquivos por mensagem. Peça os demais em seguida.` });
+      if (documentSlotsExceeded(state.documents.length, tool, args, maxDocuments)) return out({ erro: `Posso enviar até ${maxDocuments} arquivos por mensagem. Peça os demais em seguida.` });
       let result: ToolResult;
       try {
         result = await tool.run(ctx, args);

@@ -10,14 +10,26 @@ export type ActionVerb = typeof VERBS[number];
 export type ConfirmationStyle = 'BUTTONS' | 'TEXT';
 
 /**
+ * Pergunta que abre o resumo (Spec Nero NFS-e RN20 e D16, adaptadas à confirmação por texto): lista fechada. Com operação fiscal no
+ * lote ela diz o efeito irreversível ("Emitir nota de homologação?"); sem, fica a de hoje. O usuário responde a ela ("sim").
+ */
+export const PROPOSAL_QUESTIONS = [
+  'Posso gravar?',
+  'Emitir nota?', 'Emitir nota de homologação?', 'Emitir notas?', 'Emitir notas de homologação?',
+  'Substituir nota?', 'Substituir nota de homologação?',
+  'Cancelar nota?', 'Cancelar nota de homologação?', 'Cancelar notas?', 'Cancelar notas de homologação?',
+] as const;
+export type ProposalQuestion = typeof PROPOSAL_QUESTIONS[number];
+
+/**
  * Resumo determinístico: é exatamente o que será gravado. Nunca gerado pela IA. Em `TEXT` o resumo é a própria pergunta e o
  * usuário responde escrevendo ("sim", "não", "mete bronca"): é este texto que fica no histórico, na memória do modelo e em `summaryText`.
  */
-export function buildSummary(companyName: string, lines: string[], ttlMinutes: number, style: ConfirmationStyle = 'BUTTONS') {
+export function buildSummary(companyName: string, lines: string[], ttlMinutes: number, style: ConfirmationStyle = 'BUTTONS', question: ProposalQuestion = 'Posso gravar?') {
   const closing = style === 'TEXT'
     ? `Responda *sim* para gravar ou me diga o que mudar. Vale por ${ttlMinutes} minutos.`
     : `Toque em *Confirmar* para gravar. Vale por ${ttlMinutes} minutos.`;
-  return [`Posso gravar na ${bold(companyName)}?`, '', ...lines.map((line, index) => `${index + 1}. ${line}`), '', closing].join('\n');
+  return [`${question.slice(0, -1)} na ${bold(companyName)}?`, '', ...lines.map((line, index) => `${index + 1}. ${line}`), '', closing].join('\n');
 }
 
 export function actionButtons(actionId: string): OutboundButton[] {

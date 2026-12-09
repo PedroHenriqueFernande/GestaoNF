@@ -3,9 +3,12 @@ import { NotFoundException } from '@nestjs/common';
 import { sales } from '@gestaonf/database/schema';
 import { and, count, eq, gte, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import type { NfseIssuanceService } from '../../fiscal/nfse-issuance.service.js';
+import { saleNoteFiles } from '../../fiscal/nfse-sale-notes.js';
 import { presentSale, type SalesService } from '../../sales/sales.service.js';
 import type { Db } from '../db-types.js';
 import { money } from '../nero-format.js';
+import { AMBIENTE, NOTE_SITUATION } from '../nfse-texts.js';
 import { compact, compactList, label, optionalSearch, orderCodeFrom, parseToolArgs, PERIOD_VALUES, periodProperties, resolvePeriod } from './read-support.js';
 import type { ReadTool } from './types.js';
 
@@ -64,7 +67,21 @@ export function createSalesListTool(db: Db, salesService: SalesService): ReadToo
   };
 }
 
-export function createSaleDetailTool(db: Db, salesService: SalesService): ReadTool {
+/** 8.5: situação fiscal em texto, sem arquivo (D19). `state` é a mesma tela de emissão do site; `saleNoteFiles`, a precedência da RN29. */
+async function fiscalBlock(db: Db, issuance: NfseIssuanceService, companyId: string, saleId: string) {
+  const [state, files] = await Promise.all([issuance.state(companyId, saleId), saleNoteFiles(db, companyId, saleId)]);
+  return {
+    situacao: files.situation,
+    notas: files.notes.map((note) => ({ numero: note.number, ambiente: AMBIENTE[note.environment], situacao: NOTE_SITUATION[note.status], autorizadaEm: note.authorizedAt.toISOString() })),
+    emAndamento: state.inProgress,
+    servicosSemNota: state.uncoveredItems,
+    substituicaoAberta: Boolean(state.substitution),
+    recusa: files.rejection,
+    empresaTravada: state.companyLocked,
+  };
+}
+
+export function createSaleDetailTool(db: Db, salesService: SalesService, issuance: NfseIssuanceService): ReadTool {
   const schema = z.object({
     numero_pedido: z.preprocess((value) => (typeof value === 'string' ? (orderCodeFrom(value) ?? value) : value), z.string().regex(/^\d{5}$/, 'deve ter 5 dígitos')),
   }).strict();
@@ -83,13 +100,15 @@ export function createSaleDetailTool(db: Db, salesService: SalesService): ReadTo
           : [];
         return { sale, pending };
       }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
-      const output = compact({
+      const notaFiscal = sale.status === 'CONFIRMED' ? await fiscalBlock(db, issuance, ctx.companyId, sale.id) : null;
+      const detail = compact({
         pedido: sale.orderCode, situacao: label(sale.status), cliente: sale.customerNameSnapshot, data: sale.soldOn, os: sale.workOrderNumber, total: sale.totalAmount,
         quantidadeItens: sale.items.length, quantidadeParcelas: sale.installments.length,
         itens: sale.items.map((item) => ({ numero: item.position, servico: item.serviceNameSnapshot, descricao: item.descriptionSnapshot, quantidade: item.quantity, total: item.totalAmount })),
         pendencias: pending.length ? pending : undefined,
         parcelas: sale.installments.map((part) => ({ numero: part.number, forma: label(part.paymentMethod), valor: part.amount, vencimento: part.dueOn, recebidaEm: part.initialReceivedOn, recebido: part.paidAmount, restante: part.remainingAmount, situacao: label(part.paymentStatus) })),
       }) as Record<string, unknown>;
+      const output = { ...detail, notaFiscal };
       return {
         output,
         memory: `Pedido ${sale.orderCode}: ${sale.customerNameSnapshot}, ${money(sale.totalAmount)}, ${label(sale.status)}.${pending.length ? ` Falta para confirmar: ${pending.join(' ')}` : ''}`,

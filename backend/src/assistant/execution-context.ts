@@ -10,6 +10,8 @@ export type ExecutionContext = {
   channel: 'WHATSAPP';
   /** Como o usuário decide uma proposta. Ausente = botões (Meta); `TEXT` = resposta escrita ao resumo (WAHA). Nunca enquete. */
   confirmation?: 'BUTTONS' | 'TEXT';
+  /** Só na confirmação WAHA (Spec Nero NFS-e D18): a entrada que confirmou. O aviso de desfecho responde no endereço dela. */
+  replyTo?: { inboxEventId: string };
   userId: string;
   companyId: string;
   companyLinkId: string;

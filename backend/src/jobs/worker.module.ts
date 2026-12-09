@@ -23,10 +23,11 @@ import { PublicLimitsCleanupWorkerService } from './public-limits-cleanup-worker
 import { WahaPdfStagingWorkerService } from './waha-pdf-staging-worker.service.js';
 import { AccountantXmlWorkerService } from './accountant-xml-worker.service.js';
 import { SalesModule } from '../sales/sales.module.js';
+import { NeroNfseFollowupWorkerService } from './nero-nfse-followup-worker.service.js';
 
 @Module({
   imports: [DatabaseModule, WhatsAppModule, AssistantModule, CrmModule, FilesModule, EmailsModule, UsersModule, FiscalModule, ProfileModule, CompaniesModule, SalesModule],
-  providers: [OutboxDispatcherService, WhatsAppWorkersService, MeetingReminderWorkerService, ProfileAvatarCleanupWorkerService, CompanyLogoCleanupWorkerService, EmailWorkerService, InvitationExpiryWorkerService, NfseWorkerService, NeroRetentionWorkerService, PublicLimitsCleanupWorkerService, WahaPdfStagingWorkerService, AccountantXmlWorkerService],
+  providers: [OutboxDispatcherService, WhatsAppWorkersService, MeetingReminderWorkerService, ProfileAvatarCleanupWorkerService, CompanyLogoCleanupWorkerService, EmailWorkerService, InvitationExpiryWorkerService, NfseWorkerService, NeroRetentionWorkerService, PublicLimitsCleanupWorkerService, WahaPdfStagingWorkerService, AccountantXmlWorkerService, NeroNfseFollowupWorkerService],
 })
 export class WorkerModule {}
 

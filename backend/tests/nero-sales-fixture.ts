@@ -2,6 +2,8 @@
 import { CompaniesService } from '../src/companies/companies.service.js';
 import { CertificateService } from '../src/fiscal/certificate.service.js';
 import { NfseXmlExportService } from '../src/fiscal/nfse-xml-export.service.js';
+import { NfseIssuanceService } from '../src/fiscal/nfse-issuance.service.js';
+import { NfseDocumentActionsService } from '../src/fiscal/nfse-document-actions.service.js';
 import { AccountantXmlDeliveryService } from '../src/fiscal/accountant-xml-delivery.service.js';
 import { ConversationService } from '../src/assistant/conversation.service.js';
 import { FiscalService } from '../src/fiscal/fiscal.service.js';
@@ -145,6 +147,7 @@ export async function setupNeroSales(prefix: string) {
       companies: app.get(CompaniesService), certificates: app.get(CertificateService), readiness: app.get(NfseReadinessService), fiscal: app.get(FiscalService), users: app.get(UsersService),
       proposals: app.get(ProposalsService), proposalReads: app.get(ProposalReadService), proposalDocuments: app.get(ProposalDocumentService), forms: app.get(FormsService),
     xmlExports: app.get(NfseXmlExportService), accountantXml: app.get(AccountantXmlDeliveryService), conversations: new ConversationService(databaseService),
+    issuance: app.get(NfseIssuanceService), nfseActions: app.get(NfseDocumentActionsService),
     });
     return { registry, actions: new ActionService(databaseService, registry) };
   }

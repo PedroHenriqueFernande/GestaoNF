@@ -1712,7 +1712,7 @@ export const whatsappOutboundMessages = pgTable(
     conversationId: uuid('conversation_id').references(() => neroConversations.id, { onDelete: 'restrict' }),
     interactive: jsonb('interactive').$type<{ buttons: { id: string; title: string }[] }>(),
     // Meta guarda `{ mediaId, fileName }`; WAHA guarda a referência do PDF preparado (bytes só em `whatsapp_waha_pdf_staging`).
-    document: jsonb('document').$type<{ mediaId: string; fileName: string } | { kind: 'WAHA_STAGED'; stagingId: string; fileName: string; mimeType?: 'application/pdf' | 'application/zip' }>(),
+    document: jsonb('document').$type<{ mediaId: string; fileName: string } | { kind: 'WAHA_STAGED'; stagingId: string; fileName: string; mimeType?: 'application/pdf' | 'application/zip' | 'application/xml' }>(),
     recipientId: varchar('recipient_id', { length: 80 }).notNull(),
     // Endereço de resposta do transporte (WAHA) e geração da ativação em que a saída nasceu.
     chatId: varchar('chat_id', { length: 120 }),
@@ -1920,6 +1920,42 @@ export const assistantActions = pgTable(
     check('assistant_actions_status_chk', sql`${table.status} IN ('REQUESTED', 'AWAITING_CONFIRMATION', 'CONFIRMED', 'EXECUTED', 'REJECTED', 'FAILED', 'EXPIRED', 'SUPERSEDED')`),
   ],
 );
+
+/**
+ * Acompanhamento de uma operação fiscal confirmada pelo Nero (Spec Nero NFS-e D17). Gravado no commit da confirmação; o varredor do
+ * worker lê o desfecho, avisa no WhatsApp e encerra. Sem telefone nem chat: o endereço vem da entrada de origem (D18).
+ */
+export const neroNfseFollowups = pgTable('nero_nfse_followups', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  companyId: uuid('company_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  assistantActionId: uuid('assistant_action_id').notNull().references(() => assistantActions.id, { onDelete: 'cascade' }),
+  linkId: uuid('link_id').notNull(),
+  companyLinkId: uuid('company_link_id').notNull(),
+  conversationId: uuid('conversation_id').notNull(),
+  originInboxEventId: uuid('origin_inbox_event_id').notNull().references(() => whatsappInboxEvents.id, { onDelete: 'cascade' }),
+  kind: varchar('kind', { length: 16 }).notNull(),
+  emissionRequestId: uuid('emission_request_id'),
+  documentEventId: uuid('document_event_id'),
+  status: varchar('status', { length: 16 }).default('PENDING').notNull(),
+  outcome: varchar('outcome', { length: 24 }),
+  waitingNoticeAt: timestamp('waiting_notice_at', { withTimezone: true }),
+  closedAt: timestamp('closed_at', { withTimezone: true }),
+  failures: smallint('failures').default(0).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [
+  foreignKey({ name: 'nero_nfse_followups_emission_fk', columns: [t.companyId, t.emissionRequestId], foreignColumns: [nfseEmissionRequests.companyId, nfseEmissionRequests.id] }).onDelete('restrict'),
+  foreignKey({ name: 'nero_nfse_followups_event_fk', columns: [t.companyId, t.documentEventId], foreignColumns: [nfseDocumentEvents.companyId, nfseDocumentEvents.id] }).onDelete('restrict'),
+  unique('nero_nfse_followups_emission_uq').on(t.emissionRequestId),
+  unique('nero_nfse_followups_event_uq').on(t.documentEventId),
+  index('nero_nfse_followups_pending_idx').on(t.createdAt).where(sql`${t.status} = 'PENDING'`),
+  check('nero_nfse_followups_kind_chk', sql`${t.kind} IN ('ISSUE', 'SUBSTITUTION', 'CANCELLATION')`),
+  check('nero_nfse_followups_target_chk', sql`(${t.kind} = 'CANCELLATION' AND ${t.documentEventId} IS NOT NULL AND ${t.emissionRequestId} IS NULL) OR (${t.kind} IN ('ISSUE', 'SUBSTITUTION') AND ${t.emissionRequestId} IS NOT NULL AND ${t.documentEventId} IS NULL)`),
+  check('nero_nfse_followups_status_chk', sql`${t.status} IN ('PENDING', 'DONE', 'EXPIRED', 'CANCELED')`),
+  check('nero_nfse_followups_closed_chk', sql`(${t.status} = 'PENDING') = (${t.closedAt} IS NULL)`),
+  check('nero_nfse_followups_outcome_chk', sql`${t.outcome} IS NULL OR ${t.outcome} IN ('AUTHORIZED', 'PARTIAL', 'REJECTED', 'CANCELLED', 'CANCEL_REJECTED', 'EXPIRED', 'ACCESS_REVOKED', 'FAILED')`),
+  check('nero_nfse_followups_failures_chk', sql`${t.failures} >= 0`),
+]);
 
 export const crmContacts = pgTable('crm_contacts', {
   id: uuid('id').defaultRandom().primaryKey(),

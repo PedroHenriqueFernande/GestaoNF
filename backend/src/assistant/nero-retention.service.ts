@@ -24,6 +24,7 @@ export type RetentionReport = {
   readActions: number;
   writeActions: number;
   stuckOutbound: number;
+  nfseFollowups: number;
 };
 
 @Injectable()
@@ -153,6 +154,17 @@ export class NeroRetentionService {
       RETURNING id
     `, maxBatches);
 
-    return { messages, inboxEvents, requests, outbound, runs, readActions, writeActions, stuckOutbound: stuck?.count ?? 0 };
+    // Acompanhamentos fiscais encerrados (Spec Nero NFS-e 8.6): sem dado pessoal, mas sem uso depois do aviso. Pendentes nunca saem daqui.
+    const nfseFollowups = await this.countUpdated(sql`
+      DELETE FROM nero_nfse_followups
+      WHERE id IN (
+        SELECT id FROM nero_nfse_followups
+        WHERE status <> 'PENDING' AND closed_at < ${cutoff}
+        ORDER BY closed_at LIMIT ${BATCH} FOR UPDATE SKIP LOCKED
+      )
+      RETURNING id
+    `, maxBatches);
+
+    return { messages, inboxEvents, requests, outbound, runs, readActions, writeActions, stuckOutbound: stuck?.count ?? 0, nfseFollowups };
   }
 }

@@ -4,6 +4,7 @@ import type { DbExecutor } from '../db-types.js';
 import type { ToolPermission } from '../../permissions/actor.js';
 import type { ExecutionContext } from '../execution-context.js';
 import type { OutboundDocument } from '../../whatsapp/whatsapp-outbound.service.js';
+import type { NfseEnvironment } from '../../fiscal/nfse-environments.js';
 
 export type ToolControl = { kind: 'NEW_TOPIC' };
 
@@ -25,10 +26,19 @@ export type ReadTool = {
   scope?: 'CONVERSATION';
   /** O orquestrador aplica o limite de documentos do turno antes de executar a ferramenta. */
   sendsDocument?: true;
+  /** Quantos documentos a chamada pode gerar (padrão 1). O orquestrador recusa antes de rodar se passar do limite do turno (D21). */
+  documentCost?(args: unknown): number;
   run(ctx: ExecutionContext, args: unknown): Promise<ToolResult>;
 };
 
-export type OperationOptions = { idempotencyKey: string; dryRun: boolean; expectedVersion?: string };
+export type OperationOptions = {
+  idempotencyKey: string; dryRun: boolean; expectedVersion?: string;
+  /** Ação do lote. No ensaio é um id provisório que não existe no banco: só use fora do ensaio. */
+  actionId?: string;
+};
+
+/** Operação fiscal do resultado (Spec Nero NFS-e 8.7): regras do lote, pergunta do resumo e aviso de acompanhamento. */
+export type FiscalOperation = { kind: 'ISSUE' | 'SUBSTITUTION' | 'CANCELLATION'; environment: NfseEnvironment; notes?: number };
 
 /** Evento do domínio emitido na confirmação, depois que a transação é commitada. */
 export type OperationLog = { event: string } & Record<string, unknown>;
@@ -42,6 +52,7 @@ export type OperationResult = {
   versionKey?: string;
   /** Condição do resultado que precisa coincidir com o ensaio, além da versão do registro. */
   confirmationKey?: string;
+  fiscal?: FiscalOperation;
   logs?: OperationLog[];
 };
 
@@ -59,6 +70,8 @@ export type WriteOperation<A = any> = {
   versionKey?(args: A): string;
   /** Permissão exigida (Spec 9). Conferida ao propor e de novo ao confirmar, em `ActionService.runOperations`. */
   permission: ToolPermission;
+  /** D23: a operação trava a empresa para trabalho fiscal; o lote que a contém trava a empresa antes da primeira operação. */
+  lockCompanyFirst?: true;
   /** Uma linha em português, sem IDs. args ainda pode conter {"$ref": n}; labels são os rótulos das operações do lote. */
   summarize(args: Record<string, unknown>, labels: string[]): string;
   /**

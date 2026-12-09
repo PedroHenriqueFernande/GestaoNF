@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import forge from 'node-forge';
-import { and, eq, lt } from 'drizzle-orm';
+import { and, eq, lt, sql } from 'drizzle-orm';
 import * as s from '@gestaonf/database/schema';
 import { ALL_PERMISSIONS } from '@gestaonf/permissions';
 import { createTestDatabase, type TestDb } from './helpers/crm-test-env.js';
@@ -9,6 +9,7 @@ import { SalesService } from '../src/sales/sales.service.js';
 import type { DatabaseService } from '../src/database/database.module.js';
 import { resolveActor } from '../src/permissions/permission-resolver.js';
 import type { NfseSnapshot } from '../src/fiscal/nfse.types.js';
+import { lockCompanyForFiscalWork } from '../src/fiscal/company-fiscal-lock.js';
 import { NfsePreviewService } from '../src/fiscal/nfse-preview.service.js';
 import { NfseIssuanceService } from '../src/fiscal/nfse-issuance.service.js';
 import { NationalNfseClient } from '../src/fiscal/nfse-national.client.js';
@@ -290,4 +291,37 @@ export function paymentsService(db: TestDb) {
 }
 export function saleCancellationService(db: TestDb) {
   return new SaleNfseCancellationService({ db } as unknown as DatabaseService, salesService(db), paymentsService(db));
+}
+
+/** Segura a trava fiscal da empresa noutra conexão, como uma emissão do site no meio da transação (Spec Nero NFS-e D23). */
+export async function holdCompanyLock(db: TestDb, companyId: string) {
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => { open = resolve; });
+  let ready!: () => void;
+  const locked = new Promise<void>((resolve) => { ready = resolve; });
+  const done = db.transaction(async (tx) => { await lockCompanyForFiscalWork(tx as never, companyId); ready(); await gate; });
+  await locked;
+  return { release: async () => { open(); await done; } };
+}
+
+/** Espera alguma conexão deste banco ficar parada numa trava. Condição consultada no banco, com limite de 2 s; não é espera cega. */
+export async function waitForLockWait(db: TestDb) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const rows = await db.execute<{ n: number }>(sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`);
+    if (rows[0].n > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error('Nenhuma transação ficou esperando a trava');
+}
+
+/** A venda não tem trava de linha de outra transação: FOR UPDATE NOWAIT passa (55P03 = ocupada). */
+export async function saleRowIsFree(db: TestDb, saleId: string) {
+  try {
+    await db.transaction(async (tx) => { await tx.execute(sql`select id from sales where id = ${saleId} for update nowait`); });
+    return true;
+  } catch (error) {
+    const code = (error as { code?: string }).code ?? (error as { cause?: { code?: string } }).cause?.code;
+    if (code === '55P03') return false;
+    throw error;
+  }
 }

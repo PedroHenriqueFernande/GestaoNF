@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { assistantActions, neroConversations, whatsappOutboundMessages, type NeroProposedOperation } from '@gestaonf/database/schema';
 import { and, asc, desc, eq, gt, inArray, isNull, like, not, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { derivedKey } from '../../common/derived-key.js';
 import { DatabaseService } from '../../database/database.module.js';
 import type { DbExecutor } from '../db-types.js';
 import type { ExecutionContext } from '../execution-context.js';
@@ -12,6 +13,8 @@ import { ToolRegistry } from '../tools/registry.js';
 import type { OperationLog, OperationResult } from '../tools/types.js';
 import { VERSION_CONFLICT_MESSAGE } from '../tools/write-support.js';
 import { buildSummary } from './action-summary.js';
+import { lockCompanyForFiscalWork } from '../../fiscal/company-fiscal-lock.js';
+import { environmentViolation, fiscalBatchViolation, proposalQuestion } from '../tools/nfse-batch.js';
 import { translateError, type FailureCause } from './error-translator.js';
 import { assertPolicy, toolPolicy } from '../../permissions/actor.js';
 import { messageKeyId } from '../../whatsapp/waha.client.js';
@@ -22,12 +25,15 @@ export type DecisionScope = { connectionId: string; activationId: string; linkId
 export type TypedDecisionCheck = 'OK' | 'NOT_PENDING' | 'NOT_SEEN' | 'NOT_LAST' | 'QUOTE_MISMATCH';
 export type ProposeResult = { ok: true; actionId: string; summary: string } | { ok: false; cause: FailureCause };
 export type ConfirmResult =
-  | { status: 'EXECUTED' | 'ALREADY_EXECUTED'; labels: string[] }
+  /** `followups`: só presente quando verdadeiro; a confirmação WAHA criou acompanhamento fiscal e a resposta promete o aviso (9.2). */
+  | { status: 'EXECUTED'; labels: string[]; followups?: true }
+  | { status: 'ALREADY_EXECUTED'; labels: string[] }
   /** `fixedReply`: a causa é um aviso pronto para o usuário (arquivo indisponível), sem passar pelo modelo. */
   | { status: 'FAILED' | 'RETRYABLE'; cause: FailureCause; fixedReply?: true }
   | { status: 'NOT_PENDING'; current: string };
 
 const MAX_OPERATIONS = 10;
+const batchFailure = (message: string): FailureCause => ({ kind: 'VALIDATION', operationIndex: null, operation: null, message, fields: [] });
 const ttlMinutes = () => { const value = Number(process.env.NERO_ACTION_TTL_MIN ?? '10'); return Number.isFinite(value) && value > 0 ? value : 10; };
 const isUuid = (value: string) => z.uuid().safeParse(value).success;
 
@@ -38,8 +44,7 @@ class OperationError extends Error {
 
 /** UUID determinístico por ação e operação: chave de idempotência para os serviços de domínio. */
 export function operationKey(actionId: string, index: number) {
-  const hex = createHash('sha256').update(`${actionId}:${index}`).digest('hex');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+  return derivedKey(`${actionId}:${index}`);
 }
 
 function resolveRefs(value: unknown, results: { entityId: string | null }[]): unknown {
@@ -73,6 +78,8 @@ export class ActionService {
     versions?: OperationVersion[], confirmationKeys?: unknown[]) {
     const results: OperationResult[] = [];
     const touched = new Set<string>();
+    // D23: lote com operação fiscal trava a empresa antes da primeira operação (ensaio e confirmação), na ordem do site.
+    if (operations.some((operation) => this.registry.write(operation.tool)?.lockCompanyFirst)) await lockCompanyForFiscalWork(tx, ctx.companyId);
     for (const [index, operation] of operations.entries()) {
       const handler = this.registry.write(operation.tool);
       try {
@@ -87,7 +94,7 @@ export class ActionService {
           if (!key || !version || version.entityId !== key || typeof version.updatedAt !== 'string') throw new ConflictException(VERSION_CONFLICT_MESSAGE);
           expectedVersion = version.updatedAt;
         }
-        const result = await handler.execute(tx, ctx, args, { idempotencyKey: operationKey(actionId, index), dryRun, expectedVersion });
+        const result = await handler.execute(tx, ctx, args, { idempotencyKey: operationKey(actionId, index), dryRun, expectedVersion, actionId });
         if (!dryRun && (result.confirmationKey ?? null) !== (confirmationKeys?.[index] ?? null)) {
           throw new ConflictException('O resultado desta operação mudou desde o resumo. Peça uma nova proposta para conferir antes de confirmar.');
         }
@@ -105,6 +112,9 @@ export class ActionService {
     if (!operations.length || operations.length > MAX_OPERATIONS) {
       return { ok: false, cause: { kind: 'VALIDATION', operationIndex: null, operation: null, message: `Envie de 1 a ${MAX_OPERATIONS} operações por confirmação`, fields: [] } };
     }
+    // RN15 a RN17: composição do lote fiscal, antes de qualquer ensaio (nada é reservado nem travado).
+    const batch = fiscalBatchViolation(operations);
+    if (batch) return { ok: false, cause: batchFailure(batch) };
     let dryResults: OperationResult[] = [];
     try {
       await this.database.db.transaction(async (tx) => {
@@ -114,9 +124,12 @@ export class ActionService {
     } catch (error) {
       if (!(error instanceof RollbackSignal)) return { ok: false, cause: failureOf(error) };
     }
+    // RN18: o ambiente de cada operação fiscal só é conhecido depois do ensaio.
+    const environments = environmentViolation(dryResults);
+    if (environments) return { ok: false, cause: batchFailure(environments) };
     const labels = dryResults.map((result) => result.label);
     const lines = operations.map((operation, index) => dryResults[index]?.summary ?? this.registry.write(operation.tool)!.summarize(operation.args, labels));
-    const summary = buildSummary(ctx.companyName, lines, ttlMinutes(), ctx.confirmation === 'TEXT' ? 'TEXT' : 'BUTTONS');
+    const summary = buildSummary(ctx.companyName, lines, ttlMinutes(), ctx.confirmation === 'TEXT' ? 'TEXT' : 'BUTTONS', proposalQuestion(dryResults));
     if (summary.length > 1024) {
       return { ok: false, cause: { kind: 'VALIDATION', operationIndex: null, operation: null, message: 'O resumo ficou grande demais para uma confirmação. Divida em partes menores.', fields: [] } };
     }
@@ -292,16 +305,22 @@ export class ActionService {
           await tx.update(assistantActions).set({ status: 'EXPIRED', updatedAt: new Date() }).where(eq(assistantActions.id, action.id));
           return { result: { status: 'NOT_PENDING', current: 'EXPIRED' }, logs: [] };
         }
+        // Defesa em profundidade: o lote gravado passa de novo pelas regras RN15 a RN17.
+        const batch = fiscalBatchViolation(action.operations ?? []);
+        if (batch) throw new BadRequestException(batch);
         const storedVersions = action.arguments.operationVersions;
         const storedKeys = action.arguments.operationConfirmationKeys;
         const results = await this.runOperations(tx, ctx, action.operations ?? [], action.id, false,
           Array.isArray(storedVersions) ? storedVersions as OperationVersion[] : undefined,
           Array.isArray(storedKeys) ? storedKeys : undefined);
+        const environments = environmentViolation(results);
+        if (environments) throw new BadRequestException(environments);
+        const followups = Boolean(ctx.replyTo) && results.some((result) => result.fiscal);
         const labels = results.map((result) => result.label);
         const now = new Date();
         await tx.update(assistantActions).set({ status: 'EXECUTED', confirmedAt: now, executedAt: now, result: { labels, entityIds: results.map((result) => result.entityId) }, updatedAt: now })
           .where(eq(assistantActions.id, action.id));
-        return { result: { status: 'EXECUTED', labels }, logs: results.flatMap((entry) => entry.logs ?? []) };
+        return { result: { status: 'EXECUTED', labels, ...(followups ? { followups: true as const } : {}) }, logs: results.flatMap((entry) => entry.logs ?? []) };
       });
       for (const log of logs) {
         try {

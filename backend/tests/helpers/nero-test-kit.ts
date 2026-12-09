@@ -18,6 +18,8 @@ import { AccountantXmlDeliveryService } from '../../src/fiscal/accountant-xml-de
 import { ConversationService } from '../../src/assistant/conversation.service.js';
 import { FiscalService } from '../../src/fiscal/fiscal.service.js';
 import { NfseReadinessService } from '../../src/fiscal/nfse-readiness.service.js';
+import { NfseIssuanceService } from '../../src/fiscal/nfse-issuance.service.js';
+import { NfseDocumentActionsService } from '../../src/fiscal/nfse-document-actions.service.js';
 import { ReportsPdfService } from '../../src/reports/reports-pdf.service.js';
 import { ReportsReadService } from '../../src/reports/reports-read.service.js';
 import { SalesPaymentsService } from '../../src/sales/sales-payments.service.js';
@@ -76,6 +78,7 @@ export function testReadServices(app: INestApplicationContext, overrides: Partia
     users: app.get(UsersService),
     proposals: app.get(ProposalsService), proposalReads: app.get(ProposalReadService), proposalDocuments: app.get(ProposalDocumentService), forms: app.get(FormsService),
     xmlExports: app.get(NfseXmlExportService), accountantXml: app.get(AccountantXmlDeliveryService), conversations: new ConversationService(database),
+    issuance: app.get(NfseIssuanceService), nfseActions: app.get(NfseDocumentActionsService),
     ...overrides,
   };
 }

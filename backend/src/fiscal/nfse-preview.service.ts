@@ -156,7 +156,7 @@ export class NfsePreviewService {
     return snapshot;
   }
 
-  async emissionIssues(companyId: string, snapshot: NfseSnapshot): Promise<NfseIssue[]> {
+  async emissionIssues(companyId: string, snapshot: NfseSnapshot, db: Db = this.database.db): Promise<NfseIssue[]> {
     const result: NfseIssue[] = [];
     const add = (code: string, message: string) => result.push({ code, message, field: 'integration', target: 'integration', severity: 'ERROR' });
     // Prévias anteriores a esta versão podem ter environment nulo (sem série); elas já trazem erro de série.
@@ -167,7 +167,7 @@ export class NfsePreviewService {
     if (process.env.NFSE_CONTRACT_CONFIRMED !== 'true' || !['RSA_SHA1', 'RSA_SHA256'].includes(process.env.NFSE_SIGNATURE_PROFILE ?? '')) add('CONTRACT_PENDING', 'A configuração de comunicação e assinatura do ambiente nacional precisa ser concluída no servidor.');
     if (environment === 'HOMOLOGATION' && !config.baseUrl) add('SEFIN_URL_PENDING', 'Configure a URL oficial da SEFIN de homologação no servidor.');
     // Calculada a cada leitura da prévia (não fica no snapshot): a trava some assim que a pendência se resolve.
-    if (await companyHasPendingFiscalWork(this.database.db, companyId)) add('NFSE_COMPANY_LOCKED', NFSE_MESSAGES.NFSE_COMPANY_LOCKED);
+    if (await companyHasPendingFiscalWork(db, companyId)) add('NFSE_COMPANY_LOCKED', NFSE_MESSAGES.NFSE_COMPANY_LOCKED);
     if (!snapshot.certificate || snapshot.certificate.status !== 'ACTIVE') add('CERTIFICATE_REQUIRED', 'É necessário um certificado A1 válido da empresa para emitir.');
     else {
       try { await this.certificates.withSigningCredential(companyId, async () => undefined); }
@@ -189,12 +189,34 @@ export class NfsePreviewService {
     return this.get(companyId, row.id);
   }
 
+  /**
+   * Prévia gravada na transação do chamador (Nero, D12). Mesma regra de chave do `create`: mesma chave e mesma entrada devolvem a
+   * prévia existente; outra entrada, conflito. Sem retentativa por conflito: quem chama já serializa a chave (a ação do Nero está travada).
+   */
+  async createInTx(tx: Db, companyId: string, userId: string, saleId: string, key: string, input: NfsePreviewInput): Promise<NfsePreview> {
+    const requestHash = hash(JSON.stringify({ saleId, input }));
+    const [existing] = await tx.select().from(nfsePreviews).where(and(eq(nfsePreviews.companyId, companyId), eq(nfsePreviews.requestKey, key))).limit(1);
+    if (existing) {
+      if (existing.requestHash !== requestHash) throw new ConflictException('Chave de prévia já usada com outros dados.');
+      return this.getInTx(tx, companyId, existing.id);
+    }
+    const snapshot = await this.build(companyId, saleId, input, tx);
+    const [row] = await tx.insert(nfsePreviews).values({ companyId, saleId, saleVersion: snapshot.saleVersion, requestKey: key, requestHash,
+      snapshotHash: snapshotHash(snapshot), snapshot: snapshot as unknown as Record<string, unknown>, createdByUserId: userId }).returning({ id: nfsePreviews.id });
+    return this.getInTx(tx, companyId, row.id);
+  }
+
   async get(companyId: string, id: string): Promise<NfsePreview> {
-    const [row] = await this.database.db.select().from(nfsePreviews).where(and(eq(nfsePreviews.companyId, companyId), eq(nfsePreviews.id, id))).limit(1);
+    return this.getInTx(this.database.db, companyId, id);
+  }
+
+  /** Prévia lida com o executor do chamador: dentro de uma transação, enxerga o que ela já gravou (venda do mesmo lote, pendências). */
+  async getInTx(db: Db, companyId: string, id: string): Promise<NfsePreview> {
+    const [row] = await db.select().from(nfsePreviews).where(and(eq(nfsePreviews.companyId, companyId), eq(nfsePreviews.id, id))).limit(1);
     if (!row) throw new NotFoundException('Prévia não encontrada.');
     const snapshot = row.snapshot as unknown as NfseSnapshot;
-    const [sale] = await this.database.db.select({ version: sales.version }).from(sales).where(and(eq(sales.companyId, companyId), eq(sales.id, row.saleId))).limit(1);
-    const emissionIssues = await this.emissionIssues(companyId, snapshot);
+    const [sale] = await db.select({ version: sales.version }).from(sales).where(and(eq(sales.companyId, companyId), eq(sales.id, row.saleId))).limit(1);
+    const emissionIssues = await this.emissionIssues(companyId, snapshot, db);
     const stale = sale?.version !== row.saleVersion;
     return { ...snapshot, id: row.id, hash: row.snapshotHash, stale, emissionIssues, canEmit: !stale && ![...snapshot.issues, ...emissionIssues].some(i => i.severity === 'ERROR') };
   }

@@ -5,12 +5,13 @@ import { createServer } from 'node:https';
 import { createServer as createTcpServer } from 'node:net';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import { createTestDatabase } from './helpers/crm-test-env.js';
+import { createTestDatabase, seedMember } from './helpers/crm-test-env.js';
 import * as s from '@gestaonf/database/schema';
 import { companyHasPendingFiscalWork, pendingDpsQuery, pendingEventQuery } from '../src/fiscal/company-fiscal-lock.js';
 import { FiscalService } from '../src/fiscal/fiscal.service.js';
 import type { DatabaseService } from '../src/database/database.module.js';
 import { NfseWorkerService, type OperatorAlert } from '../src/jobs/nfse-worker.service.js';
+import { emissionDocuments, saleNoteFiles } from '../src/fiscal/nfse-sale-notes.js';
 import { NfseRejectionsService } from '../src/fiscal/nfse-rejections.service.js';
 import { NationalNfseClient, NationalTransportError, classifyTransportFailure, nationalErrorCodes, transmit } from '../src/fiscal/nfse-national.client.js';
 import { ACCESS_KEY_PATTERN, SIMPLES_TOTAL_TAX_CONTRACT_ERROR, SUPPORTED_COMPETENCE_UNTIL, buildDps, competenceSupported, signXml, validateFiscalXml } from '../src/fiscal/nfse-contract.js';
@@ -21,7 +22,7 @@ import { danfseContent, danfseFlow, danfseMeasure, nfseDocumentPdf } from '../sr
 import { DANFSE, DANFSE_BLOCKS, DANFSE_HEADER } from '../src/fiscal/danfse-layout.js';
 import { NFSE_MESSAGES, withSefinDetail } from '../src/fiscal/nfse-messages.js';
 import { NFSE_ENVIRONMENTS, asNfseEnvironment, environmentConfig } from '../src/fiscal/nfse-environments.js';
-import { ALT_SCHEMA_DIR, CITY, enableHomologation, HOMOLOGATION_BASE_URL, PRODUCTION_BASE_URL, TEST_PRODUCTION_HOST, COMPETENCE, emitAndAuthorize, officialNfseResponse, sefinStub, type SefinRequest, accessKey, addSeries, createConfirmedSale, createIsolatedDatabase, createWorld, enableProduction, lookupStub, salesService, seedCancellationEvent, type NationalCall, testCredential, testPfx, fiscalServices, newCnpj, type World, type Sale, previewAndEmit, seedEmission, setCompanyEnvironment, setMeEpp, preserveFiscalEnv, saleCancellationService, restoreProduction, withoutProductionPackage, type TestDb } from './nfse-fixtures.js';
+import { ALT_SCHEMA_DIR, CITY, enableHomologation, HOMOLOGATION_BASE_URL, PRODUCTION_BASE_URL, TEST_PRODUCTION_HOST, COMPETENCE, emitAndAuthorize, officialNfseResponse, sefinStub, type SefinRequest, accessKey, addSeries, createConfirmedSale, createIsolatedDatabase, createWorld, enableProduction, lookupStub, salesService, seedCancellationEvent, type NationalCall, testCredential, testPfx, fiscalServices, newCnpj, type World, type Sale, previewAndEmit, seedEmission, setCompanyEnvironment, setMeEpp, preserveFiscalEnv, saleCancellationService, restoreProduction, withoutProductionPackage, holdCompanyLock, waitForLockWait, saleRowIsFree, type TestDb } from './nfse-fixtures.js';
 
 let database: Awaited<ReturnType<typeof createIsolatedDatabase>>;
 let db: TestDb;
@@ -833,7 +834,7 @@ describe('migração 0069 (Spec §10)', () => {
   it('limpa sales.fiscal_series_id e cria os índices parciais da trava', async () => {
     const t = await createTestDatabase('nfse_migration');
     try {
-      await t.migrate(t.pending() - 6); // para na 0068 (pendentes: 0069 a 0074)
+      await t.migrate(t.pending() - 7); // para na 0068 (pendentes: 0069 a 0075)
       // createWorld usa o schema atual (colunas da 0072 e da 0074, permissão da 0072). Para semear no estado da 0068, cria as colunas e afrouxa o CHECK de permissões.
       // As colunas saem antes de migrar e o CHECK é recriado pela 0072 com o nome original.
       await t.db.execute(sql`ALTER TABLE companies ADD COLUMN accounting_email varchar(254)`);
@@ -1538,4 +1539,279 @@ describe('leiaute por ambiente (D16)', () => {
     const [series] = await db.select().from(s.nfseSeries).where(eq(s.nfseSeries.id, world.series.id));
     expect(series.nextNumber).toBe(1n);
   }, 30_000); // emissão real; sob a suíte inteira em paralelo passa dos 5 s padrão
+});
+
+describe('caracterização dos núcleos InTx (Spec Nero NFS-e T1)', () => {
+  const refusal = (promise: Promise<unknown>) => promise.then(() => null, (error: { getStatus?: () => number; getResponse?: () => unknown }) =>
+    ({ status: error.getStatus?.(), body: error.getResponse?.() }));
+
+  it('create: mesma chave devolve a mesma prévia; outra entrada com a mesma chave é recusada', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const services = fiscalServices(db, world);
+    const key = randomUUID();
+    const first = await services.previews.create(world.company, world.owner, sale.id, key, {});
+    expect((await services.previews.create(world.company, world.owner, sale.id, key, {})).id).toBe(first.id);
+    expect(first).toMatchObject({ canEmit: true, stale: false, environment: 'HOMOLOGATION' });
+    expect(await refusal(services.previews.create(world.company, world.owner, sale.id, key, { competence: '2026-11-01' })))
+      .toMatchObject({ status: 409, body: { message: 'Chave de prévia já usada com outros dados.' } });
+  });
+
+  it('emit: idempotente pela chave; chave com outra prévia; venda em andamento; prévia vencida', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const services = fiscalServices(db, world);
+    const preview = await services.previews.create(world.company, world.owner, sale.id, randomUUID(), {});
+    const key = randomUUID();
+    const emission = await services.issuance.emit(world.company, world.owner, sale.id, preview.id, key);
+    expect(emission).toMatchObject({ kind: 'ISSUE', environment: 'HOMOLOGATION', status: 'PROCESSING' });
+    expect((await services.issuance.emit(world.company, world.owner, sale.id, preview.id, key)).id).toBe(emission.id);
+    const other = await services.previews.create(world.company, world.owner, sale.id, randomUUID(), {});
+    expect(await refusal(services.issuance.emit(world.company, world.owner, sale.id, other.id, key)))
+      .toMatchObject({ status: 409, body: { message: 'Esta chave de emissão foi usada com outros dados.' } });
+    expect(await refusal(services.issuance.emit(world.company, world.owner, sale.id, other.id, randomUUID())))
+      .toMatchObject({ status: 409, body: { code: 'NFSE_IN_PROGRESS' } });
+    await db.update(s.nfseDps).set({ status: 'AUTHORIZED' }).where(eq(s.nfseDps.emissionId, emission.id));
+    const second = await createConfirmedSale(db, world);
+    const old = await services.previews.create(world.company, world.owner, second.id, randomUUID(), {});
+    const past = new Date(Date.now() - 6 * 60000).toISOString();
+    await db.execute(sql`UPDATE nfse_previews SET snapshot = jsonb_set(snapshot, '{generatedAt}', to_jsonb(${past}::text)) WHERE id = ${old.id}`);
+    expect(await refusal(services.issuance.emit(world.company, world.owner, second.id, old.id, randomUUID())))
+      .toMatchObject({ status: 409, body: { message: 'A prévia expirou. Atualize os dados antes de emitir.' } });
+  });
+
+  it('emit: pendência da prévia vira NFSE_NOT_READY com a mensagem do domínio', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const services = fiscalServices(db, world);
+    await db.update(s.customers).set({ taxId: null, kind: null }).where(eq(s.customers.id, world.customer.id));
+    const preview = await services.previews.create(world.company, world.owner, sale.id, randomUUID(), {});
+    expect(await refusal(services.issuance.emit(world.company, world.owner, sale.id, preview.id, randomUUID())))
+      .toMatchObject({ status: 422, body: { code: 'NFSE_NOT_READY', message: expect.stringContaining('Informe CPF/CNPJ válido de um cliente brasileiro.') } });
+  });
+
+  it('requestCancellation: retrato da chave, idempotência, chave com outros dados e pedido em andamento', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const services = fiscalServices(db, world, sefinStub([]));
+    const { document } = await emitAndAuthorize(services, world, sale.id);
+    const key = randomUUID();
+    const input = { reasonCode: '1' as const, reasonText: 'Erro de digitação no valor', cancelSale: false };
+    expect(await refusal(services.actions.requestCancellation(world.company, world.owner, document.id, randomUUID(), { ...input, cancelSale: true })))
+      .toMatchObject({ status: 409, body: { code: 'SALE_CANCEL_SETTING_CHANGED' } });
+    const event = await services.actions.requestCancellation(world.company, world.owner, document.id, key, input);
+    expect(event).toMatchObject({ status: 'PENDING', reasonCode: '1', cancelSale: false });
+    expect((await services.actions.requestCancellation(world.company, world.owner, document.id, key, input)).id).toBe(event.id);
+    expect(await refusal(services.actions.requestCancellation(world.company, world.owner, document.id, key, { ...input, reasonText: 'Outro texto de motivo' })))
+      .toMatchObject({ status: 409, body: { message: 'Esta chave foi usada com outros dados de cancelamento.' } });
+    expect(await refusal(services.actions.requestCancellation(world.company, world.owner, document.id, randomUUID(), input)))
+      .toMatchObject({ status: 409, body: { code: 'NFSE_IN_PROGRESS' } });
+  });
+
+  it('openSubstitution e discardSubstitution: abre, recusa a segunda abertura, desiste e recusa desistir de novo', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const services = fiscalServices(db, world, sefinStub([]));
+    const { document } = await emitAndAuthorize(services, world, sale.id);
+    expect(await services.actions.openSubstitution(world.company, world.owner, document.id, { reasonCode: '99', reasonText: ' Descrição do serviço errada ' }))
+      .toMatchObject({ documentId: document.id, reasonCode: '99', reasonText: 'Descrição do serviço errada' });
+    expect(await refusal(services.actions.openSubstitution(world.company, world.owner, document.id, { reasonCode: '01' })))
+      .toMatchObject({ status: 409, body: { code: 'SUBSTITUTION_ALREADY_OPEN' } });
+    await services.actions.discardSubstitution(world.company, world.owner, document.id);
+    const [row] = await db.select().from(s.nfseDocuments).where(eq(s.nfseDocuments.id, document.id));
+    expect(row.substitutionReasonCode).toBeNull();
+    expect(await refusal(services.actions.discardSubstitution(world.company, world.owner, document.id)))
+      .toMatchObject({ status: 409, body: { code: 'SUBSTITUTION_NOT_OPEN' } });
+  });
+});
+
+/** Roda o trabalho numa transação que sempre é revertida e devolve o resultado (falhas de expectativa dentro dela sobem normalmente). */
+class Rollback extends Error {}
+async function withRollback<T>(work: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<T>): Promise<T> {
+  let result!: T;
+  await db.transaction(async tx => { result = await work(tx); throw new Rollback(); }).catch(error => { if (!(error instanceof Rollback)) throw error; });
+  return result;
+}
+
+describe('prévia na transação do chamador (Spec Nero NFS-e D12)', () => {
+  it('createInTx grava na transação, é idempotente pela chave e some no rollback', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const services = fiscalServices(db, world);
+    const key = randomUUID();
+    const ids = await withRollback(async tx => {
+      const preview = await services.previews.createInTx(tx, world.company, world.owner, sale.id, key, {});
+      expect(preview).toMatchObject({ canEmit: true, saleId: sale.id, environment: 'HOMOLOGATION' });
+      const again = await services.previews.createInTx(tx, world.company, world.owner, sale.id, key, {});
+      return [preview.id, again.id];
+    });
+    expect(ids[1]).toBe(ids[0]);
+    expect(await db.select().from(s.nfsePreviews).where(eq(s.nfsePreviews.requestKey, key))).toHaveLength(0);
+  });
+
+  it('emissionIssues lê a trava com o executor recebido', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const services = fiscalServices(db, world);
+    const preview = await services.previews.create(world.company, world.owner, sale.id, randomUUID(), {});
+    const codes = await withRollback(async tx => {
+      await seedEmission(tx as never, world, sale, { dpsStatus: 'UNKNOWN', number: 7 });
+      return {
+        inside: (await services.previews.emissionIssues(world.company, preview, tx)).map(issue => issue.code),
+        outside: (await services.previews.emissionIssues(world.company, preview)).map(issue => issue.code),
+      };
+    });
+    expect(codes.inside).toContain('NFSE_COMPANY_LOCKED');
+    expect(codes.outside).not.toContain('NFSE_COMPANY_LOCKED');
+  });
+});
+
+describe('emissão na transação do chamador (Spec Nero NFS-e D12)', () => {
+  const refusal = (promise: Promise<unknown>) => promise.then(() => null, (error: { getStatus?: () => number; getResponse?: () => unknown }) =>
+    ({ status: error.getStatus?.(), body: error.getResponse?.() }));
+  const counts = async (companyId: string) => ({
+    previews: (await db.select().from(s.nfsePreviews).where(eq(s.nfsePreviews.companyId, companyId))).length,
+    emissions: (await db.select().from(s.nfseEmissionRequests).where(eq(s.nfseEmissionRequests.companyId, companyId))).length,
+    dps: (await db.select().from(s.nfseDps).where(eq(s.nfseDps.companyId, companyId))).length,
+    nextNumber: (await db.select().from(s.nfseSeries).where(eq(s.nfseSeries.companyId, companyId)))[0].nextNumber,
+  });
+
+  it('reserva com a chave recebida e o usuário; o rollback não deixa prévia, solicitação, DPS nem série alterada', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const services = fiscalServices(db, world);
+    const before = await counts(world.company);
+    const key = randomUUID();
+    const seen = await withRollback(async tx => {
+      const result = await services.issuance.emitInTx(tx, world.company, world.owner, sale.id, key);
+      const [row] = await tx.select().from(s.nfseEmissionRequests).where(eq(s.nfseEmissionRequests.id, result.emissionId));
+      return { result, row };
+    });
+    expect(seen.result).toMatchObject({ kind: 'ISSUE', environment: 'HOMOLOGATION', substitutesDocumentId: null });
+    expect(seen.row).toMatchObject({ requestKey: key, createdByUserId: world.owner, saleId: sale.id, kind: 'ISSUE' });
+    expect(await counts(world.company)).toEqual(before);
+  });
+
+  it('ME/EPP: sem alíquota no cadastro é NFSE_NOT_READY com a mensagem do site; com alíquota, reserva', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const services = fiscalServices(db, world);
+    await setMeEpp(db, world, null);
+    expect(await withRollback(tx => refusal(services.issuance.emitInTx(tx, world.company, world.owner, sale.id, randomUUID()))))
+      .toMatchObject({ status: 422, body: { code: 'NFSE_NOT_READY', message: expect.stringContaining('Informe a Alíquota do Simples Nacional (tributos aproximados) no cadastro da empresa') } });
+    await setMeEpp(db, world, '6.0000');
+    expect((await withRollback(tx => services.issuance.emitInTx(tx, world.company, world.owner, sale.id, randomUUID()))).kind).toBe('ISSUE');
+  });
+
+  it('trava da empresa vira NFSE_NOT_READY com "Nota travada, aguarde."', async () => {
+    const world = await createWorld(db);
+    const other = await createConfirmedSale(db, world);
+    const sale = await createConfirmedSale(db, world);
+    await seedEmission(db, world, other, { dpsStatus: 'RESERVED', number: 1 });
+    const services = fiscalServices(db, world);
+    expect(await withRollback(tx => refusal(services.issuance.emitInTx(tx, world.company, world.owner, sale.id, randomUUID()))))
+      .toMatchObject({ status: 422, body: { code: 'NFSE_NOT_READY', message: expect.stringContaining('Nota travada, aguarde.') } });
+  });
+
+  it('o modo decide a permissão: com substituição aberta, quem só tem Emitir NFS-e é recusado', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const services = fiscalServices(db, world, sefinStub([]));
+    const { document } = await emitAndAuthorize(services, world, sale.id);
+    await services.actions.openSubstitution(world.company, world.owner, document.id, { reasonCode: '99', reasonText: 'Descrição do serviço errada' });
+    const member = await seedMember(db, { accountId: world.actor.accountId, companyId: world.company }, 'COLLABORATOR', ['sales.access', 'sales.nfse_issue']);
+    expect(await withRollback(tx => refusal(services.issuance.emitInTx(tx, world.company, member, sale.id, randomUUID())))).toMatchObject({ status: 403 });
+    expect(await withRollback(tx => services.issuance.emitInTx(tx, world.company, world.owner, sale.id, randomUUID())))
+      .toMatchObject({ kind: 'SUBSTITUTION', substitutesDocumentId: document.id });
+  });
+});
+
+describe('ordem de locks da emissão do Nero (Spec Nero NFS-e D23)', () => {
+  it('emitInTx trava a empresa antes de tocar na venda: com a empresa ocupada, a venda segue livre', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const services = fiscalServices(db, world);
+    const site = await holdCompanyLock(db, world.company);
+    const nero = db.transaction((tx) => services.issuance.emitInTx(tx, world.company, world.owner, sale.id, randomUUID()));
+    await waitForLockWait(db);
+    expect(await saleRowIsFree(db, sale.id)).toBe(true);
+    await site.release();
+    await expect(nero).resolves.toMatchObject({ kind: 'ISSUE' });
+  });
+});
+
+describe('cancelamento e substituição na transação do chamador (Spec Nero NFS-e D13)', () => {
+  it('requestCancellationInTx grava evento e outbox só na transação, com a chave e o retrato recebidos', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const services = fiscalServices(db, world, sefinStub([]));
+    const { document } = await emitAndAuthorize(services, world, sale.id);
+    const key = randomUUID();
+    const event = await withRollback(tx => services.actions.requestCancellationInTx(tx, world.company, world.owner, document.id, key,
+      { reasonCode: '2', reasonText: '  Serviço não foi prestado  ', cancelSale: false }));
+    expect(event).toMatchObject({ requestKey: key, reasonCode: '2', reasonText: 'Serviço não foi prestado', status: 'PENDING', cancelSale: false, createdByUserId: world.owner });
+    expect(await db.select().from(s.nfseDocumentEvents).where(eq(s.nfseDocumentEvents.documentId, document.id))).toHaveLength(0);
+  });
+
+  it('openSubstitutionInTx abre só na transação', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const services = fiscalServices(db, world, sefinStub([]));
+    const { document } = await emitAndAuthorize(services, world, sale.id);
+    const inside = await withRollback(async tx => {
+      await services.actions.openSubstitutionInTx(tx, world.company, world.owner, document.id, { reasonCode: '01', reasonText: 'Desenquadramento retroativo' });
+      return (await tx.select().from(s.nfseDocuments).where(eq(s.nfseDocuments.id, document.id)))[0].substitutionReasonCode;
+    });
+    expect(inside).toBe('01');
+    expect((await db.select().from(s.nfseDocuments).where(eq(s.nfseDocuments.id, document.id)))[0].substitutionReasonCode).toBeNull();
+  });
+});
+
+describe('notas e arquivos da venda (Spec Nero NFS-e RN29)', () => {
+  const files = (world: Awaited<ReturnType<typeof createWorld>>, saleId: string) => saleNoteFiles(db, world.company, saleId);
+
+  it('sem nota; emissão em andamento; vigente com cancelamento em andamento', async () => {
+    const world = await createWorld(db);
+    const none = await createConfirmedSale(db, world);
+    expect(await files(world, none.id)).toMatchObject({ situation: 'SEM_NOTA', notes: [] });
+    const running = await createConfirmedSale(db, world);
+    await seedEmission(db, world, running, { dpsStatus: 'SENDING', number: 1 });
+    expect(await files(world, running.id)).toMatchObject({ situation: 'AGUARDANDO_SEFIN', notes: [] });
+    const active = await createConfirmedSale(db, world);
+    const { document } = await seedEmission(db, world, active, { dpsStatus: 'AUTHORIZED', number: 2 });
+    await seedCancellationEvent(db, world, document!.id, 'PENDING');
+    expect(await files(world, active.id)).toMatchObject({ situation: 'AUTORIZADA', cancellationInProgress: true, cancellationRejected: null, notes: [{ id: document!.id, number: '2', status: 'AUTHORIZED' }] });
+  });
+
+  it('recusa como desfecho mais recente com a original vigente; cancelamento recusado; nota cancelada; notas da solicitação', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const original = await seedEmission(db, world, sale, { dpsStatus: 'AUTHORIZED', number: 1 });
+    const rejected = await seedEmission(db, world, sale, { dpsStatus: 'REJECTED', number: 2, kind: 'SUBSTITUTION', substitutesDocumentId: original.document!.id });
+    await db.update(s.nfseDps).set({ lastError: 'E0310 Recusa de teste.' }).where(eq(s.nfseDps.id, rejected.dps.id));
+    expect(await files(world, sale.id)).toMatchObject({ situation: 'RECUSADA', rejection: 'E0310 Recusa de teste.', notes: [{ id: original.document!.id }] });
+
+    const other = await createConfirmedSale(db, world);
+    const authorized = await seedEmission(db, world, other, { dpsStatus: 'AUTHORIZED', number: 3 });
+    const event = await seedCancellationEvent(db, world, authorized.document!.id, 'REJECTED');
+    await db.update(s.nfseDocumentEvents).set({ lastError: 'E1235 Cancelamento recusado.' }).where(eq(s.nfseDocumentEvents.id, event.id));
+    expect(await files(world, other.id)).toMatchObject({ situation: 'AUTORIZADA', cancellationRejected: 'E1235 Cancelamento recusado.' });
+
+    const cancelled = await createConfirmedSale(db, world);
+    const gone = await seedEmission(db, world, cancelled, { dpsStatus: 'AUTHORIZED', number: 4, documentStatus: 'CANCELLED' });
+    expect(await files(world, cancelled.id)).toMatchObject({ situation: 'CANCELADA', notes: [{ id: gone.document!.id, status: 'CANCELLED' }] });
+    expect((await emissionDocuments(db, world.company, gone.emission.id)).map(note => note.id)).toEqual([gone.document!.id]);
+  });
+
+  it('emissionDocuments devolve as notas da solicitação na ordem da numeração, mesmo com a de número maior autorizada primeiro', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const first = await seedEmission(db, world, sale, { dpsStatus: 'AUTHORIZED', number: 1 });
+    const { id: _dpsId, updatedAt: _dpsUpdated, ...dpsBase } = first.dps;
+    const [dps2] = await db.insert(s.nfseDps).values({ ...dpsBase, dpsNumber: 2n, groupKey: 'g2', requestKey: randomUUID(), identifier: `${dpsBase.identifier!.slice(0, -1)}2` }).returning();
+    const { id: _docId, createdAt: _docCreated, ...docBase } = first.document!;
+    const [doc2] = await db.insert(s.nfseDocuments).values({ ...docBase, dpsId: dps2.id, number: '2', accessKey: accessKey(world.issuerTaxId, 2), authorizedAt: new Date(Date.now() - 60_000) }).returning();
+    await db.update(s.nfseDocuments).set({ authorizedAt: new Date() }).where(eq(s.nfseDocuments.id, first.document!.id));
+    expect((await emissionDocuments(db, world.company, first.emission.id)).map(note => note.id)).toEqual([first.document!.id, doc2.id]);
+  });
 });
