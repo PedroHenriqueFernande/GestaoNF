@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import * as s from '@gestaonf/database/schema';
-import { AuthService } from '../src/auth/auth.service.js';
 import { resolveMemberships } from '../src/permissions/permission-resolver.js';
 import { UsersModule } from '../src/users/users.module.js';
 import { createHttpApp, createTestDatabase, seedCompany, seedMember } from './helpers/crm-test-env.js';
+import { issueTokensAtCurrentVersion } from './helpers/auth-test-kit.js';
 
 const formKeys = ['forms.access', 'forms.create', 'forms.edit', 'forms.delete'] as const;
 const ownerLabelPermissions = ['reports.access', 'crm.access', 'customers.access'] as const;
@@ -122,9 +122,12 @@ describe('backfill de permissões', () => {
 
   it('salva pela API as permissões de Formulários lidas de um gestor sem CRM', async () => {
     vi.stubEnv('JWT_SECRET', 'crm-forms-isolated-test-secret-with-32-characters');
+    // issueTokens usa a versão de autenticação (0077); este banco para na 0055, então a coluna entra provisória só para emitir o token.
+    await env.db.execute(sql`ALTER TABLE users ADD COLUMN auth_version integer DEFAULT 1 NOT NULL`);
+    await env.db.execute(sql`ALTER TABLE auth_sessions ADD COLUMN auth_version integer DEFAULT 1 NOT NULL`);
     const app = await createHttpApp(env.db, UsersModule);
     try {
-      const { accessToken } = await app.get(AuthService).issueTokens(seed.ownerId);
+      const { accessToken } = await issueTokensAtCurrentVersion(app, seed.ownerId);
       const headers = { authorization: `Bearer ${accessToken}` };
       const url = `/accounts/${seed.accountId}/users`;
       const list = await app.inject({ method: 'GET', url, headers });

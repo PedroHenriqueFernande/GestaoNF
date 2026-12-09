@@ -540,6 +540,13 @@
       "when": 1796823624808,
       "tag": "0076_drop_invitation_request_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1796828363239,
+      "tag": "0077_auth_version",
+      "breakpoints": true
     }
   ]
 }

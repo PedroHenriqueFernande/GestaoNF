@@ -3,10 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as s from '@gestaonf/database/schema';
-import { AuthService } from '../src/auth/auth.service.js';
 import { UsersModule } from '../src/users/users.module.js';
 import { createHttpApp, createTestDatabase, seedCompany, seedMember, type TestDb } from './helpers/crm-test-env.js';
 import { linkNero, seedInvitation, seedNeroBacklog, seedPerson, stubInvitationEmailEnv } from './helpers/users-test-kit.js';
+import { issueTokensAtCurrentVersion } from './helpers/auth-test-kit.js';
 
 /** T0 (Spec C1): comportamento das rotas de usuários do site. Verde antes e depois da refatoração de `command`. */
 let db: TestDb;
@@ -36,7 +36,7 @@ afterAll(async () => {
 type Owner = { accountId: string; ownerId: string };
 async function http(method: 'GET' | 'POST' | 'PUT' | 'PATCH', path: string, payload?: object, options: { userId?: string; key?: string; owner?: Owner } = {}) {
   const owner = options.owner ?? seed;
-  const { accessToken } = await app.get(AuthService).issueTokens(options.userId ?? owner.ownerId);
+  const { accessToken } = await issueTokensAtCurrentVersion(app, options.userId ?? owner.ownerId);
   return app.inject({ method, url: `/accounts/${owner.accountId}${path}`, payload,
     headers: { authorization: `Bearer ${accessToken}`, 'idempotency-key': options.key ?? randomUUID() } });
 }

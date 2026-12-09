@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { randomUUID } from 'node:crypto';
-import { AuthService } from '../src/auth/auth.service.js';
 import { CrmModule } from '../src/crm/crm.module.js';
 import { FormsService } from '../src/crm/forms.service.js';
 import { FormSubmissionService } from '../src/crm/form-submission.service.js';
@@ -10,6 +9,7 @@ import { LeadCaptureService } from '../src/crm/lead-capture.service.js';
 import { createFormSchema } from '../src/crm/form.schemas.js';
 import { createLeadSchema, listSchema } from '../src/crm/crm.schemas.js';
 import { createHttpApp, createTestDatabase, seedCompany, seedMember } from './helpers/crm-test-env.js';
+import { issueTokensAtCurrentVersion } from './helpers/auth-test-kit.js';
 
 let env: Awaited<ReturnType<typeof createTestDatabase>>, app: NestFastifyApplication;
 let forms: FormsService, subs: FormSubmissionService, opps: OpportunitiesService, capture: LeadCaptureService;
@@ -34,7 +34,7 @@ afterAll(async () => {
 beforeEach(async () => { seed = await seedCompany(env.db, 'Acme'); });
 
 async function getAs(userId: string) {
-  const { accessToken } = await app.get(AuthService).issueTokens(userId);
+  const { accessToken } = await issueTokensAtCurrentVersion(app, userId);
   const headers = { authorization: `Bearer ${accessToken}`, 'x-company-id': seed.companyId };
   return (url: string) => app.inject({ method: 'GET', url, headers });
 }

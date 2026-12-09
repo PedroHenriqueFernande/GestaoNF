@@ -43,7 +43,6 @@ import { ReportsPdfService } from '../src/reports/reports-pdf.service.js';
 import { ReportsReadService } from '../src/reports/reports-read.service.js';
 import { resolveActor } from '../src/permissions/permission-resolver.js';
 import type { Actor } from '../src/permissions/actor.js';
-import { AuthService } from '../src/auth/auth.service.js';
 import { DatabaseService } from '../src/database/database.module.js';
 import { FilesService } from '../src/files/files.service.js';
 import { ActionService } from '../src/assistant/actions/action.service.js';
@@ -55,6 +54,7 @@ import { loadExecutionContext, type ExecutionContext } from '../src/assistant/ex
 import type { CreateSaleInput } from '../src/sales/sales.schemas.js';
 import { MetaCloudClient } from '../src/whatsapp/meta-cloud.client.js';
 import { WhatsAppMediaService } from '../src/whatsapp/whatsapp-media.service.js';
+import { issueTokensAtCurrentVersion } from './helpers/auth-test-kit.js';
 
 class OfflineMeta extends MetaCloudClient {
   override async uploadMedia(): Promise<{ mediaId: string }> { throw new Error('Upload indisponível no teste de vendas'); }
@@ -132,7 +132,7 @@ export async function setupNeroSales(prefix: string) {
     return ctx;
   }
   async function request(method: 'PATCH' | 'POST' | 'GET', url: string, payload: object | undefined, userId = seed.ownerId) {
-    const { accessToken } = await app.get(AuthService).issueTokens(userId);
+    const { accessToken } = await issueTokensAtCurrentVersion(app, userId);
     return app.inject({ method, url, payload, headers: { authorization: `Bearer ${accessToken}`, 'x-company-id': seed.companyId } });
   }
   function nero() {

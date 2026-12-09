@@ -3,7 +3,6 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { randomUUID } from 'node:crypto';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import * as s from '@gestaonf/database/schema';
-import { AuthService } from '../src/auth/auth.service.js';
 import { CrmModule } from '../src/crm/crm.module.js';
 import { createEntrySchema, createLeadSchema } from '../src/crm/crm.schemas.js';
 import { FormSubmissionService } from '../src/crm/form-submission.service.js';
@@ -12,6 +11,7 @@ import { FormsService } from '../src/crm/forms.service.js';
 import { LeadCaptureService } from '../src/crm/lead-capture.service.js';
 import { LeadsService } from '../src/crm/leads.service.js';
 import { createHttpApp, createTestDatabase, seedCompany } from './helpers/crm-test-env.js';
+import { issueTokensAtCurrentVersion } from './helpers/auth-test-kit.js';
 
 const fixed = [
   { id: 'name', system: true, label: 'Nome' }, { id: 'phone', system: true, label: 'Telefone' }, { id: 'email', system: true, label: 'E-mail' },
@@ -156,7 +156,7 @@ describe('concorrência de captação de formulários', () => {
     const initial = await capture.create(ctx(), createLeadSchema.parse({
       lead: { name: 'Lia anterior', email: 'lia@example.test', phone: '11988881111' },
     }), randomUUID());
-    const { accessToken } = await app.get(AuthService).issueTokens(seed.ownerId);
+    const { accessToken } = await issueTokensAtCurrentVersion(app, seed.ownerId);
     const connection = await env.client.reserve();
     const lock = `crm:pipeline:${seed.companyId}`;
     let sending: ReturnType<typeof send> | undefined;

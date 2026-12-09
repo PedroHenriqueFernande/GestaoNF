@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { randomUUID } from 'node:crypto';
-import { AuthService } from '../src/auth/auth.service.js';
 import { CrmModule } from '../src/crm/crm.module.js';
 import { CrmOverviewController } from '../src/crm/crm-overview.controller.js';
 import { FormsController } from '../src/crm/forms.controller.js';
 import { policyOf } from '../src/permissions/permission.decorators.js';
 import { createHttpApp, createTestDatabase, seedCompany, seedMember } from './helpers/crm-test-env.js';
+import { issueTokensAtCurrentVersion } from './helpers/auth-test-kit.js';
 
 const prototype = FormsController.prototype;
 
@@ -46,7 +46,7 @@ describe('permissões de Formulários e CRM na API', () => {
     vi.stubEnv('JWT_SECRET', 'forms-routes-isolated-test-secret-with-32-characters');
     app = await createHttpApp(env.db, CrmModule);
     async function headersFor(userId: string) {
-      const { accessToken } = await app.get(AuthService).issueTokens(userId);
+      const { accessToken } = await issueTokensAtCurrentVersion(app, userId);
       return { authorization: `Bearer ${accessToken}`, 'x-company-id': seed.companyId };
     }
     [formsHeaders, crmHeaders, editHeaders] = await Promise.all([headersFor(formsUser), headersFor(crmUser), headersFor(editUser)]);

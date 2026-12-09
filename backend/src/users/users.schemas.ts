@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ROLE_LABELS } from '@gestaonf/permissions';
+import { newPasswordSchema } from '../auth/password-policy.js';
 const roleLabelSchema = z.enum(ROLE_LABELS);
 const MAX_EMAIL_LENGTH = 254;
 const invitationNameSchema = z.string().trim().min(1).max(200);
@@ -17,4 +18,4 @@ export type MemberAccessInput = z.output<typeof memberAccessSchema>;
 export const userListSchema = z.strictObject({ search: z.string().trim().max(MAX_EMAIL_LENGTH).default(''), limit: z.coerce.number().int().min(1).max(100).default(25), offset: z.coerce.number().int().min(0).max(100000).default(0) });
 export const tokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 export const previewSchema = z.strictObject({ token: tokenSchema });
-export const acceptNewSchema = previewSchema.extend({ password: z.string().min(12).max(128), passwordConfirmation: z.string(), client: z.enum(['web', 'mobile']).default('web') }).refine(v => v.password === v.passwordConfirmation, 'As senhas precisam ser iguais');
+export const acceptNewSchema = previewSchema.extend({ password: newPasswordSchema, passwordConfirmation: z.string(), client: z.enum(['web', 'mobile']).default('web') }).refine(v => v.password === v.passwordConfirmation, 'As senhas precisam ser iguais');

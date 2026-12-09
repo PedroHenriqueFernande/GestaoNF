@@ -6,6 +6,7 @@ import { api, ApiError, type AvatarUpload, type Company, type User } from '../..
 import { WorkspaceLayout } from '../../components/WorkspaceLayout';
 import { UserAvatar } from '../../components/UserAvatar';
 import { putSignedUpload } from '../../api/signed-upload';
+import { SecuritySection } from './SecuritySection';
 import './profile.css';
 
 type Selection = { file: File; key: string; preview: string };
@@ -155,6 +156,7 @@ export function ProfilePage({ user, companies }: { user: User; companies?: Compa
         {success && <p className="profile-message profile-message--success" role="status">{success}</p>}
         <footer className="profile-actions"><button type="button" className="button" disabled={busy || !changed} onClick={cancel}><RotateCcw size={16} />Cancelar alterações</button><button type="submit" className="button button--primary" disabled={busy || !changed || !valid || conflict || uncertain}>Salvar alterações</button></footer>
       </form>
+      <SecuritySection />
     </main>
   </WorkspaceLayout>;
 }

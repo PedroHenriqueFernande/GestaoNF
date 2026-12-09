@@ -359,6 +359,7 @@ export const users = pgTable(
     email: varchar('email', { length: 254 }).notNull(),
     emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
     status: varchar('status', { length: 16 }).default('ACTIVE').notNull(),
+    authVersion: integer('auth_version').default(1).notNull(),
     ...timestamps,
   },
   (table) => [
@@ -368,6 +369,7 @@ export const users = pgTable(
     foreignKey({ name: 'users_avatar_owner_fk', columns: [table.id, table.avatarId], foreignColumns: [userAvatarFiles.userId, userAvatarFiles.id] }).onDelete('restrict'),
     check('users_email_normalized_chk', sql`${table.email} = lower(btrim(${table.email}))`),
     check('users_status_chk', sql`${table.status} IN ('ACTIVE', 'INACTIVE')`),
+    check('users_auth_version_chk', sql`${table.authVersion} > 0`),
     uniqueIndex('users_email_lower_uq').on(sql`lower(${table.email})`),
   ],
 );
@@ -458,6 +460,7 @@ export const companyLogoFiles = pgTable('company_logo_files', {
 export const userCredentials = pgTable('user_credentials', {
   userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
   passwordHash: text('password_hash').notNull(),
+  passwordChangedAt: timestamp('password_changed_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -469,6 +472,7 @@ export const authSessions = pgTable(
     tokenHash: varchar('token_hash', { length: 64 }).notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    authVersion: integer('auth_version').default(1).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [uniqueIndex('auth_sessions_token_hash_uq').on(table.tokenHash), index('auth_sessions_user_id_idx').on(table.userId)],

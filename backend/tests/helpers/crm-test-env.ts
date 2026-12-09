@@ -35,7 +35,8 @@ export async function createTestDatabase(prefix: string) {
     throw error;
   }
 
-  const client = postgres(url.toString(), { max: 20, onnotice: () => {} });
+  // 10 por banco: a suíte roda arquivos em paralelo contra um Postgres com max_connections=100; o excedente espera na fila do driver.
+  const client = postgres(url.toString(), { max: 10, onnotice: () => {} });
   const db = drizzle(client, { schema: s });
   let applied = 0;
   return {
@@ -61,7 +62,8 @@ export async function createTestDatabase(prefix: string) {
 }
 
 export async function seedCompany(db: TestDb, tradeName = 'Empresa de teste') {
-  const [user] = await db.insert(s.users).values({ name: 'Titular', email: `${randomUUID()}@example.test` }).returning();
+  // SQL explícito, como em companies: o Drizzle listaria colunas que não existem nas migrations antigas usadas por alguns testes.
+  const [user] = await db.execute<{ id: string }>(sql`INSERT INTO users (name, email, email_verified_at) VALUES ('Titular', ${`${randomUUID()}@example.test`}, now()) RETURNING id`);
   const [account] = await db.insert(s.accounts).values({
     ownerUserId: user.id,
     name: 'Conta',
@@ -82,7 +84,7 @@ export async function seedMember(
   roleLabel: 'MANAGER' | 'COLLABORATOR',
   permissions: PermissionKey[],
 ) {
-  const [user] = await db.insert(s.users).values({ name: 'Membro', email: `${randomUUID()}@example.test` }).returning();
+  const [user] = await db.execute<{ id: string }>(sql`INSERT INTO users (name, email, email_verified_at) VALUES ('Membro', ${`${randomUUID()}@example.test`}, now()) RETURNING id`);
   await db.insert(s.companyUsers).values({ companyId: seed.companyId, userId: user.id, role: roleLabel });
   await db.insert(s.accountMembers).values({ accountId: seed.accountId, userId: user.id, roleLabel, permissions });
   return user.id;

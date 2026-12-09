@@ -11,13 +11,14 @@ import { maskEmail, NfseXmlExportService, XmlPackageTooLargeError } from '../src
 import { createIsolatedDatabase } from './nfse-fixtures.js';
 import { productionWorld, seedDocument } from './accountant-xml-fixtures.js';
 import { AuthModule } from '../src/auth/auth.module.js';
-import { AuthService } from '../src/auth/auth.service.js';
+import { ThrottleModule } from '../src/common/throttle.module.js';
 import { policyOf } from '../src/permissions/permission.decorators.js';
 import { AccountantXmlDeliveryService } from '../src/fiscal/accountant-xml-delivery.service.js';
 import { NfseXmlExportController } from '../src/fiscal/nfse-xml-export.controller.js';
 import { xmlPeriodSchema } from '../src/fiscal/nfse.schemas.js';
 import { createHttpApp } from './helpers/crm-test-env.js';
 import { seedMember } from './helpers/crm-test-env.js';
+import { issueTokensAtCurrentVersion } from './helpers/auth-test-kit.js';
 
 let env: Awaited<ReturnType<typeof createIsolatedDatabase>>;
 let service: NfseXmlExportService;
@@ -190,7 +191,7 @@ describe('rotas', () => {
 });
 
 describe('rotas HTTP de resumo e download', () => {
-  @Module({ imports: [AuthModule], controllers: [NfseXmlExportController], providers: [NfseXmlExportService, { provide: AccountantXmlDeliveryService, useValue: {} }] })
+  @Module({ imports: [AuthModule, ThrottleModule], controllers: [NfseXmlExportController], providers: [NfseXmlExportService, { provide: AccountantXmlDeliveryService, useValue: {} }] })
   class XmlExportFeature {}
   let app: NestFastifyApplication;
   let allowed: Record<string, string>, denied: Record<string, string>, documentKey: string;
@@ -203,7 +204,7 @@ describe('rotas HTTP de resumo e download', () => {
     const allowedUser = await seedMember(env.db, seed, 'COLLABORATOR', ['fiscal.xml_export']);
     const deniedUser = await seedMember(env.db, seed, 'COLLABORATOR', ['fiscal.series']);
     app = await createHttpApp(env.db, XmlExportFeature);
-    const headersFor = async (userId: string) => ({ authorization: `Bearer ${(await app.get(AuthService).issueTokens(userId)).accessToken}`, 'x-company-id': world.company });
+    const headersFor = async (userId: string) => ({ authorization: `Bearer ${(await issueTokensAtCurrentVersion(app, userId)).accessToken}`, 'x-company-id': world.company });
     [allowed, denied] = await Promise.all([headersFor(allowedUser), headersFor(deniedUser)]);
   });
   afterAll(async () => { await app?.close(); vi.unstubAllEnvs(); });
