@@ -1,7 +1,7 @@
 import type { AccountDb } from '../accounts/account-policy.js';
-import { BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { companies, emailAttachments, emailEvents, emailMessages } from '@gestaonf/database/schema';
-import { and, count, desc, eq, gte, inArray, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { DatabaseService } from '../database/database.module.js';
@@ -9,7 +9,7 @@ import { AccountOwnerRequiredException } from '../permissions/actor.js';
 import { resolveMemberships } from '../permissions/permission-resolver.js';
 import { parseInput } from '../common/validate.js';
 import { webOrigin } from '../common/web-origin.js';
-import { allowedTestRecipient } from './emails.config.js';
+import { allowedTestRecipient, emailAddress } from './emails.config.js';
 import { emailKeySchema, emailWebhookSchema, sendEmailSchema } from './emails.schemas.js';
 import { renderEmail } from './email-template.js';
 import { ResendProviderService } from './resend-provider.service.js';
@@ -26,9 +26,26 @@ export function emailErrorCode(error: unknown): string | undefined {
   return typeof response === 'object' && response !== null && 'code' in response && typeof response.code === 'string' ? response.code : undefined;
 }
 
+/** Spec Endurecimento E4.1: corpo único do 503 de e-mail de conta (teto, chave ou origem). */
+export const accountEmailUnavailable = () => new ServiceUnavailableException({ code: 'EMAIL_TEMPORARILY_UNAVAILABLE', message: 'Não foi possível enviar o e-mail agora. Tente novamente mais tarde.' });
+
 export type EmailContext = { companyId: string; userId: string };
 export type EmailTransaction = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
 export type EmailRow = typeof emailMessages.$inferSelect;
+/** Finalidades sem empresa (Spec Endurecimento E4.1); o CHECK `email_messages_account_purpose_chk` usa a mesma lista. */
+export type AccountEmailPurpose = 'SIGNUP_CODE' | 'SIGNUP_EXISTING_ACCOUNT' | 'PASSWORD_RESET' | 'PASSWORD_CHANGED';
+export type AccountEmailInput = {
+  purpose: AccountEmailPurpose;
+  to: string;
+  key: string;
+  subject: string;
+  text: string;
+  html: string;
+  /** Presente quando o conteúdo carrega segredo (link ou código): vai cifrado, com AAD = sensitiveRef. */
+  sensitiveRef?: string;
+  /** Mostrado no log só com AUTH_DEV_LOG_SECRETS=true, fora de produção. */
+  devSecret?: string;
+};
 export const DELIVERY_PRIORITY: Record<string, number> = { PENDING: 0, SENT: 1, DELAYED: 2, FAILED: 3, SUPPRESSED: 4, DELIVERED: 5, BOUNCED: 6, COMPLAINED: 7 };
 export const EVENT_STATUS: Record<string, string> = { 'email.sent': 'SENT', 'email.delivery_delayed': 'DELAYED', 'email.delivered': 'DELIVERED', 'email.failed': 'FAILED', 'email.suppressed': 'SUPPRESSED', 'email.bounced': 'BOUNCED', 'email.complained': 'COMPLAINED' };
 export function publicEmail(row: EmailRow) {
@@ -37,6 +54,7 @@ export function publicEmail(row: EmailRow) {
 
 @Injectable()
 export class EmailsService {
+  private readonly logger = new Logger(EmailsService.name);
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(ResendProviderService) readonly provider: ResendProviderService, @Inject(EmailPayloadService) private readonly payloads: EmailPayloadService) {}
   async member(ctx: EmailContext, tx: AccountDb = this.database.db) {
     const [membership] = await resolveMemberships(tx, ctx.userId, [ctx.companyId]);
@@ -101,6 +119,52 @@ export class EmailsService {
     const content = renderEmail(invite.accountName, subject, message);
     content.html = content.html.replace('</h1>', `</h1><p><a href="${escapeEmailHtml(link.href)}" style="display:inline-block;background:#126b82;color:white;padding:12px 20px;text-decoration:none;border-radius:4px">Aceitar convite</a></p>`);
     return this.enqueueInTx(tx, ctx, { to: invite.email, subject, message }, `user-invitation/${invite.id}/${invite.version}`, 'USER_INVITATION', { id: invite.id, version: invite.version, ...content });
+  }
+  /** Spec Endurecimento E4.1 (C-E4.1): 503 igual para todos os ramos, conferido antes de consultar a pessoa. */
+  async assertAccountEmailAvailable(db: Pick<DatabaseService['db'], 'select'> = this.database.db) {
+    const c = this.provider.config;
+    if (!c.enabled && c.production) throw new ServiceUnavailableException({ code: 'EMAIL_DISABLED', message: 'Envio de e-mails ainda não ativado' });
+    if (!webOrigin()) {
+      this.logger.error({ event: 'account_email_misconfigured', reason: 'web_origin' });
+      throw accountEmailUnavailable();
+    }
+    if (c.enabled || c.production) {
+      try { this.payloads.requireKey(); } catch {
+        this.logger.error({ event: 'account_email_misconfigured', reason: 'payload_key' });
+        throw accountEmailUnavailable();
+      }
+    }
+    const dayStart = new Date(); dayStart.setUTCHours(0, 0, 0, 0);
+    const [usage] = await db.select({ value: count() }).from(emailMessages).where(and(isNull(emailMessages.companyId), gte(emailMessages.createdAt, dayStart)));
+    if (usage.value >= c.accountDailyLimit) throw accountEmailUnavailable();
+  }
+
+  /**
+   * Spec Endurecimento E4.1: e-mail de conta (sem empresa), na transação do fluxo que o origina.
+   * Devolve null quando o envio é pulado fora de produção (modo teste ou Resend desligado); quem chama responde igual.
+   */
+  async enqueueAccountEmailInTx(tx: EmailTransaction, input: AccountEmailInput) {
+    const c = this.provider.config;
+    const to = parseInput(emailAddress, input.to);
+    const key = parseInput(emailKeySchema, input.key);
+    if (c.devLogSecrets && input.devSecret) this.logger.log({ event: 'account_email_dev_secret_logged', purpose: input.purpose, to, secret: input.devSecret });
+    if (!c.enabled && !c.production) { this.logger.log({ event: 'account_email_skipped_disabled', purpose: input.purpose }); return null; }
+    if (c.enabled && c.testMode && !allowedTestRecipient(to, c)) { this.logger.log({ event: 'account_email_skipped_test_mode', purpose: input.purpose }); return null; }
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('emails-admission:account',0))`);
+    const hash = createHash('sha256').update(JSON.stringify({ to, subject: input.subject, purpose: input.purpose, sensitiveRef: input.sensitiveRef ?? null, body: input.sensitiveRef ? null : input.text })).digest('hex');
+    const [existing] = await tx.select().from(emailMessages).where(and(isNull(emailMessages.companyId), eq(emailMessages.requestKey, key))).limit(1);
+    if (existing) {
+      if (existing.requestHash !== hash) throw new ConflictException({ code: 'EMAIL_KEY_REUSED', message: 'Chave de envio já usada em outra solicitação' });
+      return publicEmail(existing);
+    }
+    await this.assertAccountEmailAvailable(tx);
+    const encrypted = input.sensitiveRef ? this.payloads.encrypt({ text: input.text, html: input.html }, input.sensitiveRef) : {};
+    const [row] = await tx.insert(emailMessages).values({
+      companyId: null, createdByUserId: null, requestKey: key, requestHash: hash, purpose: input.purpose, fromAddress: c.from, toAddress: to, replyTo: c.replyTo,
+      subject: input.subject, textBody: input.sensitiveRef ? null : input.text, htmlBody: input.sensitiveRef ? null : input.html, testMode: c.testMode,
+      sensitiveRef: input.sensitiveRef ?? null, ...encrypted,
+    }).returning();
+    return publicEmail(row);
   }
   async list(ctx: EmailContext, input: { limit: number; offset: number }) {
     const member = await this.member(ctx);

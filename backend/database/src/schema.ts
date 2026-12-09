@@ -45,8 +45,9 @@ const crmMaintenance = {
 
 export const emailMessages = pgTable('email_messages', {
   id: uuid('id').defaultRandom().primaryKey(),
-  companyId: uuid('company_id').notNull().references(() => companies.id, { onDelete: 'restrict' }),
-  createdByUserId: uuid('created_by_user_id').notNull(),
+  /** Nulo só nas mensagens de conta (Spec Endurecimento E4.1); a FK composta não se aplica com nulos (MATCH SIMPLE). */
+  companyId: uuid('company_id').references(() => companies.id, { onDelete: 'restrict' }),
+  createdByUserId: uuid('created_by_user_id'),
   requestKey: varchar('request_key', { length: 200 }).notNull(),
   requestHash: char('request_hash', { length: 64 }).notNull(),
   purpose: varchar('purpose', { length: 64 }).notNull(),
@@ -60,6 +61,8 @@ export const emailMessages = pgTable('email_messages', {
   encryptionKeyId: varchar('encryption_key_id', { length: 40 }),
   invitationId: uuid('invitation_id').references(() => userInvitations.id, { onDelete: 'restrict' }),
   invitationVersion: integer('invitation_version'),
+  /** AAD do payload cifrado das mensagens de conta (`password-reset:<id>`, `signup:<id>:<versão>`). Sem FK: a limpeza dos tokens não pode travar. */
+  sensitiveRef: varchar('sensitive_ref', { length: 120 }),
   testMode: boolean('test_mode').notNull(),
   sendStatus: varchar('send_status', { length: 16 }).default('QUEUED').notNull(),
   deliveryStatus: varchar('delivery_status', { length: 16 }).default('PENDING').notNull(),
@@ -83,11 +86,16 @@ export const emailMessages = pgTable('email_messages', {
   index('email_messages_last_attempt_idx').on(t.lastAttemptAt.desc()),
   index('email_messages_recipient_idx').on(t.companyId, t.toAddress),
   check('email_messages_send_status_chk', sql`${t.sendStatus} IN ('QUEUED','SENDING','RETRYING','ACCEPTED','FAILED','UNKNOWN','CANCELED')`),
-  check('email_messages_content_chk', sql`(${t.invitationId} IS NULL AND ${t.textBody} IS NOT NULL AND ${t.htmlBody} IS NOT NULL AND ${t.encryptedPayload} IS NULL) OR (${t.invitationId} IS NOT NULL AND ${t.textBody} IS NULL AND ${t.htmlBody} IS NULL AND ((${t.encryptedPayload} IS NOT NULL AND ${t.encryptionKeyId} IS NOT NULL) OR ${t.sendStatus} IN ('ACCEPTED','FAILED','UNKNOWN','CANCELED')))`),
+  check('email_messages_content_chk', sql`(${t.invitationId} IS NULL AND ${t.sensitiveRef} IS NULL AND ${t.textBody} IS NOT NULL AND ${t.htmlBody} IS NOT NULL AND ${t.encryptedPayload} IS NULL) OR ((${t.invitationId} IS NOT NULL OR ${t.sensitiveRef} IS NOT NULL) AND ${t.textBody} IS NULL AND ${t.htmlBody} IS NULL AND ((${t.encryptedPayload} IS NOT NULL AND ${t.encryptionKeyId} IS NOT NULL) OR ${t.sendStatus} IN ('ACCEPTED','FAILED','UNKNOWN','CANCELED')))`),
   check('email_messages_invitation_chk', sql`(${t.invitationId} IS NULL) = (${t.invitationVersion} IS NULL)`),
   check('email_messages_delivery_status_chk', sql`${t.deliveryStatus} IN ('PENDING','SENT','DELAYED','DELIVERED','FAILED','SUPPRESSED','BOUNCED','COMPLAINED')`),
   check('email_messages_attempts_chk', sql`${t.attempts} >= 0`),
   check('email_messages_accepted_chk', sql`${t.sendStatus} <> 'ACCEPTED' OR (${t.providerEmailId} IS NOT NULL AND ${t.acceptedAt} IS NOT NULL)`),
+  check('email_messages_account_purpose_chk', sql`(${t.companyId} IS NULL) = (${t.purpose} IN ('SIGNUP_CODE','SIGNUP_EXISTING_ACCOUNT','PASSWORD_RESET','PASSWORD_CHANGED'))`),
+  check('email_messages_account_author_chk', sql`(${t.companyId} IS NULL) = (${t.createdByUserId} IS NULL)`),
+  check('email_messages_sensitive_source_chk', sql`${t.invitationId} IS NULL OR ${t.sensitiveRef} IS NULL`),
+  uniqueIndex('email_messages_account_request_uq').on(t.requestKey).where(sql`${t.companyId} IS NULL`),
+  index('email_messages_account_created_idx').on(t.createdAt).where(sql`${t.companyId} IS NULL`),
 ]);
 
 /** Anexos congelados de um e-mail. Ficam fora de email_messages porque o despachante lê aquela linha a cada segundo. */
@@ -477,6 +485,20 @@ export const authSessions = pgTable(
   },
   (table) => [uniqueIndex('auth_sessions_token_hash_uq').on(table.tokenHash), index('auth_sessions_user_id_idx').on(table.userId)],
 );
+
+/** Spec Endurecimento E4.2: token de redefinição de senha. Só o sha256 é guardado; no máximo um ativo por usuário. */
+export const passwordResetTokens = pgTable('password_reset_tokens', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  tokenHash: char('token_hash', { length: 64 }).notNull().unique('password_reset_tokens_token_hash_uq'),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  consumedAt: timestamp('consumed_at', { withTimezone: true }),
+  supersededAt: timestamp('superseded_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex('password_reset_tokens_active_user_uq').on(t.userId).where(sql`${t.consumedAt} IS NULL AND ${t.supersededAt} IS NULL`),
+  index('password_reset_tokens_expires_idx').on(t.expiresAt),
+]);
 
 export const companyUsers = pgTable(
   'company_users',

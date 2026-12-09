@@ -1,7 +1,8 @@
 import { ConflictException, ForbiddenException, GoneException, HttpException, Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { accountMembers, accounts, accountSubscriptions, companies, companyUsers, emailMessages, userCredentials, userInvitations, userInvitationCompanies, userManagementCommands, userManagementEvents, users, whatsappLinkCompanies, whatsappRequests, whatsappOutboundMessages, whatsappLinkChallenges, whatsappConsentEvents } from '@gestaonf/database/schema';
 import { and, asc, desc, eq, inArray, lte, ne, sql } from 'drizzle-orm';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { createOpaqueToken, hashOpaqueToken } from '../common/opaque-token.js';
 import { ALL_PERMISSIONS, validate, type PermissionKey, type RoleLabel } from '@gestaonf/permissions';
 import { z } from 'zod';
 import { DatabaseService } from '../database/database.module.js';
@@ -179,8 +180,8 @@ export class UsersService {
       const [pending] = await tx.select().from(userInvitations).where(and(eq(userInvitations.accountId, accountId), eq(userInvitations.emailNormalized, input.email), eq(userInvitations.status, 'PENDING')));
       if (pending) throw conflict('INVITATION_ALREADY_PENDING');
       await this.checkSpace(tx, accountId, input.companyIds, input.email);
-      const token = randomBytes(32).toString('base64url');
-      const [invite] = await tx.insert(userInvitations).values({ accountId, createdByUserId: actor, invitedName: input.name, emailNormalized: input.email, tokenHash: hash(token), expiresAt: new Date(Date.now() + 86400_000), lastSentAt: new Date(), ...access }).returning();
+      const { token, hash: tokenHash } = createOpaqueToken();
+      const [invite] = await tx.insert(userInvitations).values({ accountId, createdByUserId: actor, invitedName: input.name, emailNormalized: input.email, tokenHash, expiresAt: new Date(Date.now() + 86400_000), lastSentAt: new Date(), ...access }).returning();
       await tx.insert(userInvitationCompanies).values(destinations.map(c => ({ invitationId: invite.id, accountId, companyId: c.id })));
       await this.send(tx, invite, account.name, destinations, token);
       await this.event(tx, accountId, actor, 'INVITATION_CREATED', { invitationId: invite.id, changes: { companyIds: input.companyIds, ...accessChanges(null, access) } });
@@ -208,8 +209,8 @@ export class UsersService {
       await tx.delete(userInvitationCompanies).where(eq(userInvitationCompanies.invitationId, invite.id));
       await tx.insert(userInvitationCompanies).values(destinations.map(c => ({ invitationId: invite.id, accountId, companyId: c.id })));
     }
-    const token = randomBytes(32).toString('base64url');
-    const [updated] = await tx.update(userInvitations).set({ tokenHash: hash(token), version: invite.version + 1, expiresAt: new Date(Date.now() + 86400_000), lastSentAt: new Date(),
+    const { token, hash: tokenHash } = createOpaqueToken();
+    const [updated] = await tx.update(userInvitations).set({ tokenHash, version: invite.version + 1, expiresAt: new Date(Date.now() + 86400_000), lastSentAt: new Date(),
       resendCount: count + 1, resendDay: today, ...changes, updatedAt: new Date() }).where(eq(userInvitations.id, invite.id)).returning();
     await this.send(tx, updated, accountName, destinations, token);
     return updated;
@@ -254,13 +255,13 @@ export class UsersService {
     }, false);
   }
   private async lookup(token: string) {
-    const [invite] = await this.database.db.select().from(userInvitations).where(eq(userInvitations.tokenHash, hash(token))).limit(1);
+    const [invite] = await this.database.db.select().from(userInvitations).where(eq(userInvitations.tokenHash, hashOpaqueToken(token))).limit(1);
     if (!invite) throw new GoneException('Convite inválido ou expirado');
     return invite;
   }
   private async lockToken(tx: AccountTx, original: Invitation, token: string) {
     await tx.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, original.accountId)).for('update');
-    const [invite] = await tx.select().from(userInvitations).where(and(eq(userInvitations.id, original.id), eq(userInvitations.tokenHash, hash(token)))).for('update');
+    const [invite] = await tx.select().from(userInvitations).where(and(eq(userInvitations.id, original.id), eq(userInvitations.tokenHash, hashOpaqueToken(token)))).for('update');
     if (!invite) throw new GoneException('Convite inválido ou expirado');
     return invite;
   }
@@ -293,7 +294,7 @@ export class UsersService {
       if (!created) throw conflict('LOGIN_REQUIRED');
       await tx.insert(userCredentials).values({ userId: created.id, passwordHash });
       await this.grant(tx, invite, created.id, destinations.map(c => c.id));
-      return { user: { id: created.id, name: created.name, email: created.email, avatarId: created.avatarId, profileVersion: created.profileVersion }, companies: destinations.map(c => ({ id: c.id, tradeName: c.tradeName })), ...(await this.auth.issueTokens(created.id, tx)) };
+      return { user: { id: created.id, name: created.name, email: created.email, avatarId: created.avatarId, profileVersion: created.profileVersion }, companies: destinations.map(c => ({ id: c.id, tradeName: c.tradeName })), ...(await this.auth.issueTokens(created.id, created.authVersion, tx)) };
     });
   }
   async acceptExisting(token: string, userId: string) {

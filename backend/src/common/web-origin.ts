@@ -2,14 +2,14 @@
  * Regra única de WEB_ORIGIN válido (convites e links públicos): https, ou http em localhost/127.0.0.1 fora de produção;
  * sem usuário e senha. Sem a variável, vale o frontend local (mesmo padrão de `common/origins.ts`).
  */
-export function webOrigin(): URL | null {
+export function webOrigin(env: NodeJS.ProcessEnv = process.env): URL | null {
   let base: URL;
   try {
-    base = new URL(process.env.WEB_ORIGIN ?? 'http://localhost:3001');
+    base = new URL(env.WEB_ORIGIN ?? 'http://localhost:3001');
   } catch {
     return null;
   }
-  const localHttp = base.protocol === 'http:' && process.env.NODE_ENV !== 'production' && ['localhost', '127.0.0.1'].includes(base.hostname);
+  const localHttp = base.protocol === 'http:' && env.NODE_ENV !== 'production' && ['localhost', '127.0.0.1'].includes(base.hostname);
   if ((base.protocol !== 'https:' && !localHttp) || base.username || base.password) return null;
   return base;
 }

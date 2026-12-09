@@ -1,10 +1,10 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { accounts, companies, companyUsers, emailAttachments, emailMessages, userInvitations, userInvitationCompanies } from '@gestaonf/database/schema';
+import { accounts, companies, companyUsers, emailAttachments, emailMessages, passwordResetTokens, signupRequests, userInvitations, userInvitationCompanies } from '@gestaonf/database/schema';
 import { and, asc, desc, eq, inArray, lte, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../database/database.module.js';
 import { allowedTestRecipient } from './emails.config.js';
-import { EmailsService } from './emails.service.js';
+import { EmailsService, type EmailTransaction } from './emails.service.js';
 import { EmailProviderError, ResendProviderService } from './resend-provider.service.js';
 import { EmailPayloadService } from './email-payload.service.js';
 import { companyAvailable } from '../accounts/account-policy.js';
@@ -12,6 +12,27 @@ import { companyAvailable } from '../accounts/account-policy.js';
 /** O lease precisa superar o timeout do provedor (15 s, ou 60 s com anexo) mais a leitura e a codificação do anexo, com margem. */
 export const LEASE_MS = 60_000;
 export const LEASE_WITH_ATTACHMENT_MS = 120_000;
+
+/**
+ * Spec Endurecimento E4.1: a mensagem de conta só sai enquanto o segredo que ela carrega ainda vale.
+ * Prefixos conhecidos: password-reset:<id> (E4) e signup:<id>:<versão> (E5). Prefixo desconhecido ou linha apagada pela limpeza: não sai (falha fechada).
+ */
+async function accountSecretUsable(tx: EmailTransaction, ref: string, now: Date): Promise<boolean> {
+  const reset = /^password-reset:([0-9a-f-]{36})$/.exec(ref);
+  if (reset) {
+    const [token] = await tx.select({ consumedAt: passwordResetTokens.consumedAt, supersededAt: passwordResetTokens.supersededAt, expiresAt: passwordResetTokens.expiresAt })
+      .from(passwordResetTokens).where(eq(passwordResetTokens.id, reset[1])).limit(1);
+    return !!token && !token.consumedAt && !token.supersededAt && token.expiresAt > now;
+  }
+  const signup = /^signup:([0-9a-f-]{36}):(\d+)$/.exec(ref);
+  if (signup) {
+    const [pending] = await tx.select({ consumedAt: signupRequests.consumedAt, codeVersion: signupRequests.codeVersion, expiresAt: signupRequests.expiresAt })
+      .from(signupRequests).where(eq(signupRequests.id, signup[1])).limit(1);
+    // Spec Endurecimento E5.2: só o código da versão vigente sai; reenvio, consumo ou vencimento cancelam o anterior.
+    return !!pending && !pending.consumedAt && pending.codeVersion === Number(signup[2]) && pending.expiresAt > now;
+  }
+  return false;
+}
 
 @Injectable()
 export class EmailDispatchService {
@@ -28,26 +49,32 @@ export class EmailDispatchService {
       if (last?.at && now.getTime() - last.at.getTime() < 1000) return null;
       const [row] = await tx.select().from(emailMessages).where(or(and(inArray(emailMessages.sendStatus, ['QUEUED', 'RETRYING']), lte(emailMessages.availableAt, now)), and(eq(emailMessages.sendStatus, 'SENDING'), lte(emailMessages.leaseUntil, now)))).orderBy(asc(emailMessages.availableAt), asc(emailMessages.createdAt)).limit(1).for('update', { skipLocked: true });
       if (!row) return null;
+      const cancel = async () => {
+        await tx.update(emailMessages).set({ sendStatus: 'CANCELED', encryptedPayload: null, encryptionKeyId: null, leaseToken: null, leaseUntil: null, updatedAt: now }).where(eq(emailMessages.id, row.id)); return null;
+      };
       if (row.invitationId) {
         const [invite] = await tx.select().from(userInvitations).where(eq(userInvitations.id, row.invitationId));
         const targets = await tx.select({ id: userInvitationCompanies.companyId }).from(userInvitationCompanies).where(eq(userInvitationCompanies.invitationId, row.invitationId));
         const usable = targets.length ? await tx.select({ id: companies.id }).from(companies).where(and(inArray(companies.id, targets.map(t => t.id)), companyAvailable(companies.id))) : [];
-        if (!invite || invite.status !== 'PENDING' || invite.version !== row.invitationVersion || invite.expiresAt <= now || !targets.length || usable.length !== targets.length) {
-          await tx.update(emailMessages).set({ sendStatus: 'CANCELED', encryptedPayload: null, encryptionKeyId: null, leaseToken: null, leaseUntil: null, updatedAt: now }).where(eq(emailMessages.id, row.id)); return null;
-        }
+        if (!invite || invite.status !== 'PENDING' || invite.version !== row.invitationVersion || invite.expiresAt <= now || !targets.length || usable.length !== targets.length) return cancel();
       }
+      if (row.sensitiveRef && !(await accountSecretUsable(tx, row.sensitiveRef, now))) return cancel();
       const finish = async (code: string) => { await tx.update(emailMessages).set({ sendStatus: row.mayHaveSent ? 'UNKNOWN' : 'FAILED', lastErrorCode: code, leaseToken: null, leaseUntil: null, updatedAt: now }).where(eq(emailMessages.id, row.id)); return null; };
       if (row.firstAttemptAt && now.getTime() - row.firstAttemptAt.getTime() >= 23 * 60 * 60_000) return finish('idempotency_window_expired');
       if (row.attempts >= 8) return finish('attempts_exhausted');
-      const [member] = await tx.select({ id: companyUsers.userId, ownerUserId: accounts.ownerUserId }).from(companyUsers).innerJoin(companies, eq(companies.id, companyUsers.companyId)).innerJoin(accounts, eq(accounts.id, companies.accountId)).where(and(eq(companyUsers.companyId, row.companyId), eq(companyUsers.userId, row.createdByUserId), eq(companyUsers.status, 'ACTIVE'), eq(companies.status, 'ACTIVE'), companyAvailable(companies.id))).limit(1);
-      if (!member) return finish('company_access_revoked');
-      if (['MESSAGE', 'TEST'].includes(row.purpose) && member.ownerUserId !== row.createdByUserId) return finish('send_permission_revoked');
+      const companyId = row.companyId, authorId = row.createdByUserId;
+      // Mensagens de conta (Spec Endurecimento E4.1) não têm empresa nem autor: sem checagem de vínculo nem supressão por empresa.
+      if (companyId && authorId) {
+        const [member] = await tx.select({ id: companyUsers.userId, ownerUserId: accounts.ownerUserId }).from(companyUsers).innerJoin(companies, eq(companies.id, companyUsers.companyId)).innerJoin(accounts, eq(accounts.id, companies.accountId)).where(and(eq(companyUsers.companyId, companyId), eq(companyUsers.userId, authorId), eq(companyUsers.status, 'ACTIVE'), eq(companies.status, 'ACTIVE'), companyAvailable(companies.id))).limit(1);
+        if (!member) return finish('company_access_revoked');
+        if (['MESSAGE', 'TEST'].includes(row.purpose) && member.ownerUserId !== authorId) return finish('send_permission_revoked');
+      }
       const config = this.provider.config;
       if (config.testMode && !allowedTestRecipient(row.toAddress, config)) return finish('test_recipient_restricted');
       // A row keeps its original test-mode and sender snapshot across configuration changes.
       if (row.testMode !== config.testMode || row.fromAddress !== config.from) return finish('configuration_changed');
-      if (!config.testMode) {
-        const [suppressed] = await tx.select({ id: emailMessages.id }).from(emailMessages).where(and(eq(emailMessages.companyId, row.companyId), eq(emailMessages.toAddress, row.toAddress), inArray(emailMessages.deliveryStatus, ['BOUNCED', 'COMPLAINED', 'SUPPRESSED']))).limit(1);
+      if (!config.testMode && companyId) {
+        const [suppressed] = await tx.select({ id: emailMessages.id }).from(emailMessages).where(and(eq(emailMessages.companyId, companyId), eq(emailMessages.toAddress, row.toAddress), inArray(emailMessages.deliveryStatus, ['BOUNCED', 'COMPLAINED', 'SUPPRESSED']))).limit(1);
         if (suppressed) return finish('recipient_suppressed');
       }
       const [attached] = await tx.select({ id: emailAttachments.id }).from(emailAttachments).where(eq(emailAttachments.emailMessageId, row.id)).limit(1);
@@ -56,13 +83,15 @@ export class EmailDispatchService {
     });
     if (!claimed) return;
     const { row, previouslyUncertain } = claimed;
+    // AAD do payload cifrado: convite (id:versão) ou mensagem de conta (sensitive_ref). Sem AAD, o conteúdo está em texto puro.
+    const aad = row.invitationId ? `${row.invitationId}:${row.invitationVersion}` : row.sensitiveRef;
     let providerId: string | null = null, failure: EmailProviderError | null = null;
     // Bytes congelados no enfileiramento: a retentativa reenvia o mesmo anexo com a mesma Idempotency-Key.
     const attachments = await this.database.db.select({ filename: emailAttachments.filename, content: emailAttachments.content })
       .from(emailAttachments).where(eq(emailAttachments.emailMessageId, row.id)).orderBy(asc(emailAttachments.filename));
     try {
       let content: { text: string; html: string };
-      try { content = row.invitationId ? this.payloads.decrypt(row.encryptedPayload!, row.encryptionKeyId!, `${row.invitationId}:${row.invitationVersion}`) : { text: row.textBody!, html: row.htmlBody! }; }
+      try { content = aad ? this.payloads.decrypt(row.encryptedPayload!, row.encryptionKeyId!, aad) : { text: row.textBody!, html: row.htmlBody! }; }
       catch { throw new EmailProviderError('sensitive_payload_unavailable', false, false); }
       providerId = await this.provider.send({ from: row.fromAddress, to: row.toAddress, subject: row.subject, ...content, ...(row.replyTo ? { reply_to: row.replyTo } : {}), ...(attachments.length ? { attachments: attachments.map(item => ({ filename: item.filename, content: item.content.toString('base64') })) } : {}) }, `gestaonf-email/${row.id}`);
     }
@@ -72,7 +101,7 @@ export class EmailDispatchService {
       if (!current) return;
       const now = new Date();
       if (providerId) {
-        const [accepted] = await tx.update(emailMessages).set({ sendStatus: 'ACCEPTED', providerEmailId: providerId, acceptedAt: now, lastErrorCode: null, leaseToken: null, leaseUntil: null, ...(row.invitationId ? { encryptedPayload: null, encryptionKeyId: null } : {}), updatedAt: now }).where(eq(emailMessages.id, row.id)).returning();
+        const [accepted] = await tx.update(emailMessages).set({ sendStatus: 'ACCEPTED', providerEmailId: providerId, acceptedAt: now, lastErrorCode: null, leaseToken: null, leaseUntil: null, ...(aad ? { encryptedPayload: null, encryptionKeyId: null } : {}), updatedAt: now }).where(eq(emailMessages.id, row.id)).returning();
         await this.emails.applyEvents(tx, accepted);
       } else {
         const ambiguous = previouslyUncertain || failure!.ambiguous;

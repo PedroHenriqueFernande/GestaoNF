@@ -547,6 +547,13 @@
       "when": 1796828363239,
       "tag": "0077_auth_version",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1796833208569,
+      "tag": "0078_account_emails",
+      "breakpoints": true
     }
   ]
 }
