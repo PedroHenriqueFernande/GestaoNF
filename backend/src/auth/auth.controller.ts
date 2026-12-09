@@ -4,31 +4,29 @@ import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { parseInput } from '../common/validate.js';
 import { allowedWebOrigins } from '../common/origins.js';
+import { RequestThrottleService } from '../common/request-throttle.service.js';
+import { RATE_LIMITS } from '../common/rate-limits.js';
 import { AccessGuard, type RequestContext } from './access.guard.js';
 import { AuthService } from './auth.service.js';
-import { loginSchema, refreshSchema, registerSchema, type ClientType } from './auth.schemas.js';
+import { loginSchema, refreshSchema, type ClientType } from './auth.schemas.js';
 import { authResponse } from './auth-response.js';
 
 @ApiTags('Autenticação')
 @Controller('auth')
 export class AuthController {
-  constructor(@Inject(AuthService) private readonly auth: AuthService) {}
-
-  @Post('register')
-  @ApiOperation({ summary: 'Cria a conta do usuário; a empresa é cadastrada depois' })
-  @ApiBody({ schema: z.toJSONSchema(registerSchema, { io: 'input' }) as Record<string, unknown> })
-  async register(@Body() body: unknown, @Res({ passthrough: true }) reply: FastifyReply) {
-    const input = parseInput(registerSchema, body);
-    const result = await this.auth.register(input);
-    return this.respond(result, input.client, reply);
-  }
+  constructor(
+    @Inject(AuthService) private readonly auth: AuthService,
+    @Inject(RequestThrottleService) private readonly throttle: RequestThrottleService,
+  ) {}
 
   @Post('login')
   @HttpCode(200)
   @ApiBody({ schema: z.toJSONSchema(loginSchema, { io: 'input' }) as Record<string, unknown> })
-  async login(@Body() body: unknown, @Res({ passthrough: true }) reply: FastifyReply) {
+  async login(@Body() body: unknown, @Req() request: RequestContext, @Res({ passthrough: true }) reply: FastifyReply) {
+    // Spec Endurecimento E2.3: o limite por IP vem antes da validação; os demais, antes da consulta e do scrypt.
+    await this.throttle.consume(RATE_LIMITS.loginIp, request.ip);
     const input = parseInput(loginSchema, body);
-    const result = await this.auth.login(input);
+    const result = await this.auth.login(input, request.ip);
     return this.respond(result, input.client, reply);
   }
 

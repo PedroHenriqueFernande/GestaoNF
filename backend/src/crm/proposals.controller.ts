@@ -7,6 +7,7 @@ import { RequirePermission } from '../permissions/permission.decorators.js';
 import { parseInput } from '../common/validate.js';
 import { idSchema, keySchema, pageSchema } from './crm.schemas.js';
 import { createProposalSchema, updateProposalSchema, proposalCommandSchema, declineProposalSchema, proposalListSchema, proposalPrefillSchema, proposalSettingsSchema } from './proposal.schemas.js';
+import { RequestThrottleService } from '../common/request-throttle.service.js';
 import { ProposalsService } from './proposals.service.js';
 import { ProposalReadService } from './proposal-read.service.js';
 import { ProposalDocumentService } from './proposal-document.service.js';
@@ -18,7 +19,7 @@ const ctx = (r: RequestContext) => ({ companyId: r.companyId!, userId: r.userId!
 @Controller('crm')
 export class ProposalsController {
   constructor(@Inject(ProposalsService) private readonly proposals: ProposalsService, @Inject(ProposalReadService) private readonly read: ProposalReadService,
-    @Inject(ProposalDocumentService) private readonly documents: ProposalDocumentService) {}
+    @Inject(ProposalDocumentService) private readonly documents: ProposalDocumentService, @Inject(RequestThrottleService) private readonly throttle: RequestThrottleService) {}
   @Get('proposals/prefill') @RequirePermission('proposals.access') @query(proposalPrefillSchema)
   prefill(@Req() r: RequestContext, @Query() q: unknown) { return this.read.prefill(ctx(r), parseInput(proposalPrefillSchema, q)); }
   @Post('proposals') @RequirePermission('proposals.manage') @ApiHeader({ name: 'Idempotency-Key', required: true }) @ApiBody(body(createProposalSchema))
@@ -63,6 +64,7 @@ export class ProposalsController {
   preview(@Req() r: RequestContext, @Param('id') id: unknown) { return this.proposals.preview(ctx(r), parseInput(idSchema, id)); }
   @Get('proposals/:id/pdf') @RequirePermission('proposals.access') @ApiProduces('application/pdf')
   async pdf(@Req() r: RequestContext, @Param('id') id: unknown, @Res() reply: FastifyReply) {
+    await this.throttle.consumeForUser(r.userId!, 'proposal-pdf');
     const pdf = await this.documents.pdf(ctx(r), parseInput(idSchema, id));
     return reply.header('Content-Type', 'application/pdf').header('Content-Disposition', `attachment; filename="${pdf.filename}"`).header('Cache-Control', 'private, no-store').send(pdf.bytes);
   }

@@ -7,6 +7,7 @@ import { parseInput } from '../common/validate.js';
 import { NfsePreviewService } from './nfse-preview.service.js';
 import { NfseIssuanceService } from './nfse-issuance.service.js';
 import { nfseCancelSchema, nfseEmitSchema, nfseIdSchema, nfsePreviewSchema, nfseSubstitutionSchema } from './nfse.schemas.js';
+import { RequestThrottleService } from '../common/request-throttle.service.js';
 import { NfseDocumentActionsService } from './nfse-document-actions.service.js';
 import { NfseReadinessService } from './nfse-readiness.service.js';
 import { nfseDocumentPdf, nfsePreviewPdf } from './nfse-pdf.js';
@@ -19,7 +20,8 @@ import { nfseDocumentPdf, nfsePreviewPdf } from './nfse-pdf.js';
 export class NfseController {
   constructor(@Inject(NfsePreviewService) private readonly previews: NfsePreviewService, @Inject(NfseIssuanceService) private readonly issuance: NfseIssuanceService,
     @Inject(NfseDocumentActionsService) private readonly actions: NfseDocumentActionsService,
-    @Inject(NfseReadinessService) private readonly readiness: NfseReadinessService) {}
+    @Inject(NfseReadinessService) private readonly readiness: NfseReadinessService,
+    @Inject(RequestThrottleService) private readonly throttle: RequestThrottleService) {}
 
   @Get('fiscal/nfse/readiness')
   @RequireAnyPermission(['sales.nfse_issue', 'sales.nfse_edit', 'fiscal.series'])
@@ -32,7 +34,8 @@ export class NfseController {
 
   @Post('sales/:saleId/nfse/preview')
   @RequireAnyPermission(['sales.nfse_issue', 'sales.nfse_edit'])
-  preview(@Req() req: RequestContext, @Param('saleId') saleId: string, @Headers('idempotency-key') key: string, @Body() body: unknown) {
+  async preview(@Req() req: RequestContext, @Param('saleId') saleId: string, @Headers('idempotency-key') key: string, @Body() body: unknown) {
+    await this.throttle.consumeForUser(req.userId!, 'nfse-preview');
     return this.previews.create(req.companyId!, req.userId!, parseInput(nfseIdSchema, saleId), parseInput(nfseIdSchema, key), parseInput(nfsePreviewSchema, body));
   }
 
@@ -43,6 +46,7 @@ export class NfseController {
   @Get('fiscal/nfse/previews/:id/pdf')
   @RequireAnyPermission(['sales.nfse_issue', 'sales.nfse_edit'])
   async pdf(@Req() req: RequestContext, @Param('id') id: string, @Res() reply: FastifyReply) {
+    await this.throttle.consumeForUser(req.userId!, 'nfse-pdf');
     const preview = await this.previews.get(req.companyId!, parseInput(nfseIdSchema, id));
     return reply.header('Content-Type', 'application/pdf').header('Content-Disposition', `attachment; filename="previa-nfse-${preview.orderCode}.pdf"`).header('Cache-Control', 'private, no-store').send(await nfsePreviewPdf(preview));
   }
@@ -62,6 +66,7 @@ export class NfseController {
   @Get('sales/:saleId/nfse/pdf')
   @RequirePermission('sales.access')
   async salePdf(@Req() req: RequestContext, @Param('saleId') saleId: string, @Res() reply: FastifyReply) {
+    await this.throttle.consumeForUser(req.userId!, 'nfse-pdf');
     const { orderCode, documents } = await this.issuance.activeDocumentsForPdf(req.companyId!, parseInput(nfseIdSchema, saleId));
     return reply.header('Content-Type', 'application/pdf').header('Content-Disposition', `inline; filename="nfse-pedido-${orderCode}.pdf"`).header('Cache-Control', 'private, no-store').send(await nfseDocumentPdf(documents));
   }

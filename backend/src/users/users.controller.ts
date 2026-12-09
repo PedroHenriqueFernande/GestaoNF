@@ -8,7 +8,8 @@ import { parseInput } from '../common/validate.js';
 import { emailKeySchema } from '../emails/emails.schemas.js';
 import { acceptNewSchema, createInvitationSchema, invitationAccessSchema, invitationVersionSchema, memberAccessSchema, previewSchema, userListSchema } from './users.schemas.js';
 import { UsersService } from './users.service.js';
-import { InvitationThrottleService } from './invitation-throttle.service.js';
+import { RequestThrottleService } from '../common/request-throttle.service.js';
+import { RATE_LIMITS } from '../common/rate-limits.js';
 
 const bodyDoc = (schema: z.ZodType) => ApiBody({ schema: z.toJSONSchema(schema, { io: 'input' }) as Record<string, unknown> });
 const keyDoc = () => ApiHeader({ name: 'Idempotency-Key', required: true });
@@ -38,11 +39,11 @@ export class UsersController {
 }
 @ApiTags('Aceite de convites') @Controller('user-invitations')
 export class InvitationAcceptanceController {
-  constructor(@Inject(UsersService) private readonly users: UsersService, @Inject(InvitationThrottleService) private readonly throttle: InvitationThrottleService) {}
+  constructor(@Inject(UsersService) private readonly users: UsersService, @Inject(RequestThrottleService) private readonly throttle: RequestThrottleService) {}
   @Post('preview') @HttpCode(200) @Header('Cache-Control', 'no-store') @bodyDoc(previewSchema)
-  async preview(@Req() r: RequestContext, @Body() body: unknown) { await this.throttle.check(r.ip, 'preview'); return this.users.preview(parseInput(previewSchema, body).token); }
+  async preview(@Req() r: RequestContext, @Body() body: unknown) { await this.throttle.consume(RATE_LIMITS.invitationPreviewIp, r.ip); return this.users.preview(parseInput(previewSchema, body).token); }
   @Post('accept-new') @HttpCode(201) @Header('Cache-Control', 'no-store') @bodyDoc(acceptNewSchema)
-  async acceptNew(@Req() r: RequestContext, @Body() body: unknown, @Res({ passthrough: true }) reply: FastifyReply) { await this.throttle.check(r.ip, 'accept'); const input = parseInput(acceptNewSchema, body); return authResponse(await this.users.acceptNew(input.token, input.password), input.client, reply); }
+  async acceptNew(@Req() r: RequestContext, @Body() body: unknown, @Res({ passthrough: true }) reply: FastifyReply) { await this.throttle.consume(RATE_LIMITS.invitationAcceptIp, r.ip); const input = parseInput(acceptNewSchema, body); return authResponse(await this.users.acceptNew(input.token, input.password), input.client, reply); }
   @Post('accept-existing') @HttpCode(200) @Header('Cache-Control', 'no-store') @UseGuards(AccessGuard) @ApiBearerAuth() @bodyDoc(previewSchema)
-  async acceptExisting(@Req() r: RequestContext, @Body() body: unknown) { await this.throttle.check(r.ip, 'accept'); return this.users.acceptExisting(parseInput(previewSchema, body).token, r.userId!); }
+  async acceptExisting(@Req() r: RequestContext, @Body() body: unknown) { await this.throttle.consume(RATE_LIMITS.invitationAcceptIp, r.ip); return this.users.acceptExisting(parseInput(previewSchema, body).token, r.userId!); }
 }

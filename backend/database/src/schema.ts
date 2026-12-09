@@ -129,7 +129,6 @@ export const accountMembers = pgTable('account_members', {
   check('account_members_permissions_chk', sql`${t.permissions} <@ ${permissionCatalogSql}`),
 ]);
 
-export const invitationRequestLimits = pgTable('invitation_request_limits', { key: char('key', { length: 64 }).primaryKey(), startedAt: timestamp('started_at', { withTimezone: true }).notNull(), count: integer('count').notNull() }, t => [index('invitation_request_limits_started_idx').on(t.startedAt)]);
 
 export const publicRequestLimits = pgTable('public_request_limits', {
   key: char('key', { length: 64 }).primaryKey(),

@@ -5,6 +5,7 @@ import { AccessGuard, routeEntry, type RequestContext } from '../auth/access.gua
 import { CompanyScopeGuard } from '../auth/company-scope.guard.js';
 import { parseInput } from '../common/validate.js';
 import { RequirePermission } from '../permissions/permission.decorators.js';
+import { RequestThrottleService } from '../common/request-throttle.service.js';
 import { ReportsCsvService } from './reports-csv.service.js';
 import { ReportsPdfService } from './reports-pdf.service.js';
 import { ReportsReadService } from './reports-read.service.js';
@@ -26,6 +27,7 @@ export class ReportsOverviewController {
     @Inject(ReportsReadService) private readonly reader: ReportsReadService,
     @Inject(ReportsCsvService) private readonly csv: ReportsCsvService,
     @Inject(ReportsPdfService) private readonly pdf: ReportsPdfService,
+    @Inject(RequestThrottleService) private readonly throttle: RequestThrottleService,
   ) {}
 
   @Get(':type/options') @RequirePermission('reports.access') @scopeDoc()
@@ -40,6 +42,7 @@ export class ReportsOverviewController {
   @Get(':type/csv') @RequirePermission('reports.access') @scopeDoc()
   @ApiOperation({ summary: 'Exporta o catálogo consolidado da consulta, até 50 mil registros' })
   async csvReport(@Req() request: RequestContext, @Param('type') type: unknown, @Query() query: unknown, @Res() reply: FastifyReply) {
+    await this.throttle.consumeForUser(request.userId!, 'report-csv');
     const { companies: _companies, companyIds, scopeVersion, ...input } = parseInput(reportOverviewExportSchema, query ?? {});
     const kind = parseInput(reportCatalogTypeSchema, type);
     const stream = await this.csv.createOverview(request.companyActors!, scopeMode({ companyIds }), kind, input, scopeVersion, routeEntry(request));
@@ -50,6 +53,7 @@ export class ReportsOverviewController {
   @Get(':type/pdf') @RequirePermission('reports.access') @scopeDoc()
   @ApiOperation({ summary: 'Gera o PDF consolidado com todos os registros da consulta' })
   async pdfReport(@Req() request: RequestContext, @Param('type') type: unknown, @Query() query: unknown, @Res() reply: FastifyReply) {
+    await this.throttle.consumeForUser(request.userId!, 'report-pdf');
     const { companies: _companies, companyIds, scopeVersion, ...input } = parseInput(reportOverviewExportSchema, query ?? {});
     const file = await this.pdf.createOverview(request.companyActors!, scopeMode({ companyIds }), parseInput(reportTypeSchema, type), input, scopeVersion, routeEntry(request));
     return reply.header('Content-Type', 'application/pdf').header('Cache-Control', 'private, no-store').header('Content-Disposition', `attachment; filename="${file.filename}"`).send(file.buffer);

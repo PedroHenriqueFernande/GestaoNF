@@ -834,11 +834,12 @@ describe('migração 0069 (Spec §10)', () => {
   it('limpa sales.fiscal_series_id e cria os índices parciais da trava', async () => {
     const t = await createTestDatabase('nfse_migration');
     try {
-      await t.migrate(t.pending() - 7); // para na 0068 (pendentes: 0069 a 0075)
-      // createWorld usa o schema atual (colunas da 0072 e da 0074, permissão da 0072). Para semear no estado da 0068, cria as colunas e afrouxa o CHECK de permissões.
+      await t.migrate(69); // para na 0068 (as 69 primeiras, 0000 a 0068; contagem absoluta não muda quando entram migrações novas)
+      // createWorld usa o schema atual (colunas da 0072, da 0074 e da 0077, permissão da 0072). Para semear no estado da 0068, cria as colunas e afrouxa o CHECK de permissões.
       // As colunas saem antes de migrar e o CHECK é recriado pela 0072 com o nome original.
       await t.db.execute(sql`ALTER TABLE companies ADD COLUMN accounting_email varchar(254)`);
       await t.db.execute(sql`ALTER TABLE companies ADD COLUMN simples_total_tax_percent numeric(4,2)`);
+      await t.db.execute(sql`ALTER TABLE users ADD COLUMN auth_version integer DEFAULT 1 NOT NULL`);
       await t.db.execute(sql`ALTER TABLE account_members DROP CONSTRAINT account_members_permissions_chk`);
       await t.db.execute(sql`ALTER TABLE account_members ADD CONSTRAINT account_members_permissions_chk CHECK (true)`);
       const world = await createWorld(t.db);
@@ -846,6 +847,7 @@ describe('migração 0069 (Spec §10)', () => {
       await t.db.update(s.sales).set({ fiscalSeriesId: world.series.id }).where(eq(s.sales.id, sale.id));
       await t.db.execute(sql`ALTER TABLE companies DROP COLUMN accounting_email`);
       await t.db.execute(sql`ALTER TABLE companies DROP COLUMN simples_total_tax_percent`);
+      await t.db.execute(sql`ALTER TABLE users DROP COLUMN auth_version`);
       await t.migrate();
       const [row] = await t.db.select({ fiscalSeriesId: s.sales.fiscalSeriesId }).from(s.sales).where(eq(s.sales.id, sale.id));
       expect(row.fiscalSeriesId).toBeNull();

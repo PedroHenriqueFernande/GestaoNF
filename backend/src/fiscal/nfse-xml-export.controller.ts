@@ -5,6 +5,7 @@ import type { FastifyReply } from 'fastify';
 import { AccessGuard, CompanyGuard, type RequestContext } from '../auth/access.guard.js';
 import { RequirePermission } from '../permissions/permission.decorators.js';
 import { parseInput } from '../common/validate.js';
+import { RequestThrottleService } from '../common/request-throttle.service.js';
 import { nfseIdSchema, xmlPeriodSchema } from './nfse.schemas.js';
 import { NfseXmlExportService } from './nfse-xml-export.service.js';
 import { AccountantXmlDeliveryService } from './accountant-xml-delivery.service.js';
@@ -16,7 +17,8 @@ import { AccountantXmlDeliveryService } from './accountant-xml-delivery.service.
 @Controller()
 export class NfseXmlExportController {
   constructor(@Inject(NfseXmlExportService) private readonly exports: NfseXmlExportService,
-    @Inject(AccountantXmlDeliveryService) private readonly deliveries: AccountantXmlDeliveryService) {}
+    @Inject(AccountantXmlDeliveryService) private readonly deliveries: AccountantXmlDeliveryService,
+    @Inject(RequestThrottleService) private readonly throttle: RequestThrottleService) {}
 
   @Get('fiscal/nfse/xml-export/summary')
   @RequirePermission('fiscal.xml_export')
@@ -25,6 +27,7 @@ export class NfseXmlExportController {
   @Get('fiscal/nfse/xml-export')
   @RequirePermission('fiscal.xml_export')
   async download(@Req() req: RequestContext, @Query() query: unknown, @Res() reply: FastifyReply) {
+    await this.throttle.consumeForUser(req.userId!, 'xml-export');
     const pkg = await this.exports.openDownload(req.companyId!, parseInput(xmlPeriodSchema, query));
     return reply.header('Content-Type', 'application/zip').header('Content-Disposition', `attachment; filename="${pkg.fileName}"`).header('Cache-Control', 'private, no-store').send(pkg.stream);
   }

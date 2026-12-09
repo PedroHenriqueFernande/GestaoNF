@@ -16,9 +16,10 @@ import { NfseReadinessService } from './nfse-readiness.service.js';
 import { NfseRejectionsController } from './nfse-rejections.controller.js';
 import { NfseRejectionsService } from './nfse-rejections.service.js';
 import { EmailsModule } from '../emails/emails.module.js';
+import { ThrottleModule } from '../common/throttle.module.js';
 import { NfseXmlExportController } from './nfse-xml-export.controller.js';
 import { NfseXmlExportService } from './nfse-xml-export.service.js';
 import { AccountantXmlDeliveryService } from './accountant-xml-delivery.service.js';
 
-@Module({ imports: [AuthModule, FilesModule, EmailsModule], controllers: [FiscalController, CertificateController, NfseController, NfseRejectionsController, NfseXmlExportController], providers: [FiscalService, CertificateService, NfsePreviewService, NfseIssuanceService, NationalNfseClient, NfseProcessorService, NfseEventProcessorService, NfseDocumentActionsService, NfseReadinessService, NfseRejectionsService, NfseXmlExportService, AccountantXmlDeliveryService], exports: [FiscalService, CertificateService, NfseReadinessService, NfseProcessorService, NfseEventProcessorService, NfseXmlExportService, AccountantXmlDeliveryService, NfsePreviewService, NfseIssuanceService, NfseDocumentActionsService] })
+@Module({ imports: [AuthModule, FilesModule, EmailsModule, ThrottleModule], controllers: [FiscalController, CertificateController, NfseController, NfseRejectionsController, NfseXmlExportController], providers: [FiscalService, CertificateService, NfsePreviewService, NfseIssuanceService, NationalNfseClient, NfseProcessorService, NfseEventProcessorService, NfseDocumentActionsService, NfseReadinessService, NfseRejectionsService, NfseXmlExportService, AccountantXmlDeliveryService], exports: [FiscalService, CertificateService, NfseReadinessService, NfseProcessorService, NfseEventProcessorService, NfseXmlExportService, AccountantXmlDeliveryService, NfsePreviewService, NfseIssuanceService, NfseDocumentActionsService] })
 export class FiscalModule {}
