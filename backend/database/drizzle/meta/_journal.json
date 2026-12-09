@@ -519,6 +519,13 @@
       "when": 1796758676221,
       "tag": "0073_company_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1796774079792,
+      "tag": "0074_simples_total_tax",
+      "breakpoints": true
     }
   ]
 }

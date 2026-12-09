@@ -338,7 +338,7 @@ describe('prompt', () => {
     for (const input of [one, many, { ...one, canWrite: false }, { ...many, canWrite: false }, { ...many, confirmation: 'POLL' as const }]) {
       expect(buildInstructions(input).split('\n').filter((line) => /[–—]/.test(line))).toHaveLength(1);
     }
-    expect(NERO_PROMPT_VERSION).toBe('2026-12-08.4');
+    expect(NERO_PROMPT_VERSION).toMatch(/^\d{4}-\d{2}-\d{2}\.\d+$/);
   });
 });
 

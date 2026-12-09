@@ -5,6 +5,8 @@ Ativação da emissão real (tpAmb 1), reversão, chave dos certificados e respo
 Escopo: competências até 12/2026 (a partir de 01/01/2027 a emissão é bloqueada até a adequação ao IBS/CBS).
 
 ## Ativação
+> **Estado em 08/12/2026 (provisório):** a SEFIN marcou as Releases 1-3 da NT 009 (leiaute 1.02) como implantadas em produção em 08/12/2026, sem publicar o pacote XSD 1.02 nem a página de endpoints. Por decisão do Pedro, a entrada `PRODUCTION` foi registrada com o pacote de homologação (`homologation-20261124`, já aceito em 1.02 na Produção Restrita), `contractId: 'national-production-provisional-20261208'` e host `sefin.nfse.gov.br`. Handshake com `sefin.nfse.gov.br:443`: TLS 1.2 conclui; TLS 1.3 é recusado (reset). Quando o pacote oficial sair, executar os passos 3 e 4 com ele e conferir a URL (passo 1).
+
 1. Confirmar no Portal Nacional a publicação dos endpoints da SEFIN e do ADN para o leiaute 1.02 e do pacote XSD 1.02 de produção. Registrar URL, data e versão.
 2. Conferir no Swagger de produção: `POST /nfse`, `GET /dps/{id}`, `GET /nfse/{chave}`, `POST`/`GET` de eventos e os campos `dpsXmlGZipB64`, `nfseXmlGZipB64`, `pedidoRegistroEventoXmlGZipB64` e o formato da consulta de eventos. Divergência = ajuste em `backend/src/fiscal/nfse-national.client.ts` antes de seguir.
 3. Copiar o pacote oficial, sem alterações, para `backend/src/fiscal/contracts/production-<AAAAMMDD>/`.

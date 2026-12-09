@@ -3,7 +3,7 @@ import { NOT_ALLOWED_GUIDANCE } from '../permissions/actor.js';
 import { MAX_COMPANIES_PER_TURN } from './company-scope.js';
 import { weekdayLong } from './tools/local-time.js';
 
-export const NERO_PROMPT_VERSION = '2026-12-08.4';
+export const NERO_PROMPT_VERSION = '2026-12-08.5';
 /** Texto fixo para alterações que o Nero não faz por segurança (Specs C1 e C2). Sempre seguido da tela: ", em <tela>." */
 export const ONLY_ON_WEB_GUIDANCE = 'Por segurança, isso só pode ser feito no GestãoNF';
 

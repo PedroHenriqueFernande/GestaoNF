@@ -64,8 +64,7 @@ const percent = (value: string | null) => (value === null ? 'não informado' : `
 function revisionView(row: TaxRevisionRow | null) {
   if (!row) return null;
   return {
-    vigenteDesde: brDate(row.effectiveFrom), iss: percent(row.issRatePercent), pis: percent(row.pisRatePercent), cofins: percent(row.cofinsRatePercent),
-    csll: percent(row.csllRatePercent), ir: percent(row.irRatePercent), inss: percent(row.inssRatePercent),
+    vigenteDesde: brDate(row.effectiveFrom), iss: percent(row.issRatePercent), inss: percent(row.inssRatePercent),
     retencaoIssSugerida: row.issWithholdingSuggestion === null ? 'não informado' : row.issWithholdingSuggestion ? 'Sim' : 'Não',
     observacoes: row.notes ? truncate(row.notes, 200) : null,
   };

@@ -12,7 +12,7 @@ import type { NfsePreviewInput } from './nfse.schemas.js';
 import type { NfseGroup, NfseIssue, NfseParty, NfsePreview, NfseSnapshot } from './nfse.types.js';
 import { CertificateService } from './certificate.service.js';
 import { saleFiscalState } from './sale-fiscal-state.js';
-import { SPECIAL_TAX_REGIME, simplesTaxationRegimeFor } from './simples-regime.js';
+import { SPECIAL_TAX_REGIME, resolveSimplesTotalTax, simplesTaxationRegimeFor } from './simples-regime.js';
 
 type Db = DatabaseService['db'] | Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
 export function snapshotHash(snapshot: NfseSnapshot) {
@@ -92,7 +92,8 @@ export class NfsePreviewService {
       if (city !== company.cityIbgeCode) add('SERVICE_CITY_UNSUPPORTED', 'A primeira versão atende prestação no município da empresa. A incidência em outro município precisa de validação específica.', 'municipalityIbgeCode', 'sale');
       const tax = item.taxSnapshot;
       if (tax?.issWithholdingSuggestion) add('WITHHOLDING_UNSUPPORTED', `A regra de ${item.serviceNameSnapshot} sugere retenção. Esta operação precisa do fluxo de retenções.`, item.serviceId, 'service');
-      if (tax && ['pisRatePercent', 'cofinsRatePercent', 'csllRatePercent', 'irRatePercent', 'inssRatePercent'].some(k => Number(tax[k as keyof typeof tax] ?? 0) > 0)) add('FEDERAL_TAX_UNSUPPORTED', `Confira a regra de ${item.serviceNameSnapshot}: os tributos federais destacados precisam de um cenário específico.`, item.serviceId, 'service');
+      // D18: só o INSS barra (retenção de 11% ainda sem fluxo). PIS, COFINS, CSLL e IR não existem mais.
+      if (Number(tax?.inssRatePercent ?? 0) > 0) add('FEDERAL_TAX_UNSUPPORTED', `Confira a regra de ${item.serviceNameSnapshot}: os tributos federais destacados precisam de um cenário específico.`, item.serviceId, 'service');
       const key = hash(JSON.stringify([competence, city, code, nbs, munCode, tax]));
       let group = groups.get(key);
       if (!group) {
@@ -109,12 +110,13 @@ export class NfsePreviewService {
     const groupedTotal = [...groups.values()].reduce((total, group) => total + cents(group.totalAmount), 0n);
     const wholeSale = included.length === items.length;
     const includedTotal = included.reduce((total, { item }) => total + cents(item.totalAmount), 0n);
+    // Nota substituída: travas E0061/E0063 e a alíquota do Simples da original (Spec Alíquota D4, D16), lida com qualquer número de grupos.
+    const [original] = substitution ? await db.select({ snapshot: nfseDps.snapshot, groupKey: nfseDps.groupKey }).from(nfseDocuments)
+      .innerJoin(nfseDps, and(eq(nfseDps.companyId, nfseDocuments.companyId), eq(nfseDps.id, nfseDocuments.dpsId)))
+      .where(and(eq(nfseDocuments.companyId, companyId), eq(nfseDocuments.id, substitution.documentId))).limit(1) : [];
+    const before = original?.snapshot as unknown as NfseSnapshot | undefined;
     if (substitution && groups.size === 1) {
       // National rules E0061/E0063: while the issuer stays MEI or ME/EPP, a substitute cannot change competence, recipient or service value.
-      const [original] = await db.select({ snapshot: nfseDps.snapshot, groupKey: nfseDps.groupKey }).from(nfseDocuments)
-        .innerJoin(nfseDps, and(eq(nfseDps.companyId, nfseDocuments.companyId), eq(nfseDps.id, nfseDocuments.dpsId)))
-        .where(and(eq(nfseDocuments.companyId, companyId), eq(nfseDocuments.id, substitution.documentId))).limit(1);
-      const before = original?.snapshot as unknown as NfseSnapshot | undefined;
       const beforeGroup = before?.groups.find(g => g.key === original?.groupKey);
       const now = [...groups.values()][0];
       if (before && beforeGroup && ['2', '3'].includes(before.simplesOption ?? '') && ['2', '3'].includes(company.simplesNationalOption ?? '')) {
@@ -132,11 +134,14 @@ export class NfsePreviewService {
       if (g.description.length > 2000) add('DESCRIPTION_LENGTH', 'A descrição agrupada excede 2.000 caracteres. Revise os serviços.', 'description', 'sale');
       if (cents(g.totalAmount) <= 0n) add('VALUE_REQUIRED', 'O valor dos serviços da nota deve ser maior que zero.', 'totalAmount', 'sale');
     }
-    if (company.simplesNationalOption === '3' && !input.simplesTotalTaxPercent) add('TOTAL_TAX_REQUIRED', 'Informe o percentual aproximado total dos tributos do Simples para esta prestação. Ele é diferente da alíquota do ISS.', 'simplesTotalTaxPercent', 'sale');
+    // D16: input da API > nota substituída (valor congelado ou, em DPS antiga, o input dela) > cadastro. Só ME/EPP.
+    const simplesTotalTaxPercent = resolveSimplesTotalTax(company.simplesNationalOption,
+      [input.simplesTotalTaxPercent, before?.simplesTotalTaxPercent, before?.input?.simplesTotalTaxPercent, company.simplesTotalTaxPercent]);
+    if (company.simplesNationalOption === '3' && !simplesTotalTaxPercent) add('TOTAL_TAX_REQUIRED', 'Informe a Alíquota do Simples Nacional (tributos aproximados) no cadastro da empresa, em Cadastros › Empresa. Ela é diferente da alíquota do ISS.', 'simplesTotalTaxPercent', 'company');
     if (!cert) add('CERTIFICATE_MISSING', 'Cadastre o certificado A1 da empresa para poder emitir. A prévia pode ser consultada.', 'certificate', 'company', 'WARNING');
     const snapshot: NfseSnapshot = { schemaVersion: 1, saleId, saleVersion: sale.version, orderCode: sale.orderCode, generatedAt: new Date().toISOString(), contractVersion: definition.contractId ?? '',
       environment, series: selected ? { id: selected.id, number: selected.seriesNumber, nextNumber: selected.nextNumber.toString(), version: selected.version } : null,
-      issuer, customer: recipient, customerId: customer.id, simplesOption: company.simplesNationalOption, simplesTaxationRegime: simplesTaxationRegimeFor(company.simplesNationalOption), specialTaxRegime: SPECIAL_TAX_REGIME, groups: [...groups.values()], totalAmount: wholeSale ? sale.totalAmount : amount(includedTotal), issues,
+      issuer, customer: recipient, customerId: customer.id, simplesOption: company.simplesNationalOption, simplesTaxationRegime: simplesTaxationRegimeFor(company.simplesNationalOption), specialTaxRegime: SPECIAL_TAX_REGIME, simplesTotalTaxPercent, groups: [...groups.values()], totalAmount: wholeSale ? sale.totalAmount : amount(includedTotal), issues,
       ...(substitution ? { substitution: { documentId: substitution.documentId, accessKey: substitution.accessKey, reasonCode: substitution.reasonCode, reasonText: substitution.reasonText } } : {}),
       input: { ...(input.competence ? { competence: input.competence } : {}), ...(input.municipalityIbgeCode ? { municipalityIbgeCode: input.municipalityIbgeCode } : {}), ...(input.simplesTotalTaxPercent ? { simplesTotalTaxPercent: input.simplesTotalTaxPercent } : {}) }, certificate: cert ? { id: cert.id, expiresAt: cert.notAfter.toISOString(), status: cert.notAfter > new Date() ? 'ACTIVE' : 'EXPIRED', trusted: false } : null };
     if (!issues.some(i => i.severity === 'ERROR') && selected && definition.schemaDir) {

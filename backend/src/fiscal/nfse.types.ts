@@ -12,6 +12,8 @@ export type NfseSnapshot = {
   series: { id: string; number: number; nextNumber: string; version: number } | null;
   issuer: NfseParty; customer: NfseParty; customerId: string;
   simplesOption: string | null; simplesTaxationRegime: string | null; specialTaxRegime: string | null;
+  /** Alíquota do Simples resolvida e congelada na prévia (Spec Alíquota D16). Ausente em snapshots anteriores (D17). */
+  simplesTotalTaxPercent?: string | null;
   groups: NfseGroup[]; totalAmount: string; issues: NfseIssue[]; input: { competence?: string; municipalityIbgeCode?: string; simplesTotalTaxPercent?: string };
   certificate: { id: string; status: string; trusted: boolean; expiresAt: string } | null;
   substitution?: NfseSubstitution;

@@ -79,7 +79,7 @@ beforeAll(async () => {
   const [otherCity] = await db.insert(s.nfseTaxProfiles).values({ companyId: seed.companyId, name: 'Auditoria RJ', scope: 'SERVICE_MUNICIPALITY', serviceId: auditService.id, municipalityIbgeCode: '3304557', isDefault: true, createdByUserId: seed.ownerId }).returning();
   await db.insert(s.nfseTaxProfileRevisions).values({ companyId: seed.companyId, profileId: otherCity.id, revision: 1, effectiveFrom: '2026-01-01', issRatePercent: '2.0000', createdByUserId: seed.ownerId });
   const [inactive] = await db.insert(s.nfseTaxProfiles).values({ companyId: seed.companyId, name: 'Regra antiga', scope: 'COMPANY', status: 'INACTIVE', isDefault: false, createdByUserId: seed.ownerId }).returning();
-  await db.insert(s.nfseTaxProfileRevisions).values({ companyId: seed.companyId, profileId: inactive.id, revision: 1, effectiveFrom: '2025-01-01', pisRatePercent: '0.6500', createdByUserId: seed.ownerId });
+  await db.insert(s.nfseTaxProfileRevisions).values({ companyId: seed.companyId, profileId: inactive.id, revision: 1, effectiveFrom: '2025-01-01', issRatePercent: '1.0000', createdByUserId: seed.ownerId });
 }, 90_000);
 
 afterAll(async () => { await close?.(); });
@@ -168,6 +168,33 @@ describe('consultar_empresa', () => {
   });
 });
 
+describe('consultar_empresa: alíquota do Simples (Spec Alíquota D13)', () => {
+  it('mostra a alíquota da ME/EPP, herda a pendência da prontidão e some fora da ME/EPP', async () => {
+    const ctx = await createNeroContext(db, { userId: seed.ownerId, companyId: seed.companyId, companyName: 'Empresa Fiscal' });
+    const companyOf = eq(s.companies.id, seed.companyId);
+    const itens = (output: Record<string, unknown>) => (output.prontidao as { itens: unknown[] }).itens;
+    let result = await companyTool().run(ctx, {});
+    expect(result.output.empresa).toMatchObject({ aliquotaSimples: 'não informada' });
+    expect(itens(result.output)).toContainEqual({ item: 'Alíquota do Simples Nacional', situacao: 'Pendente',
+      mensagem: 'Informe a Alíquota do Simples Nacional (tributos aproximados) no cadastro da empresa, em Cadastros › Empresa.' });
+    try {
+      await db.update(s.companies).set({ simplesTotalTaxPercent: '6.00' }).where(companyOf);
+      result = await companyTool().run(ctx, {});
+      expect(result.output.empresa).toMatchObject({ aliquotaSimples: '6,00%' });
+      expect(itens(result.output)).toContainEqual({ item: 'Alíquota do Simples Nacional', situacao: 'OK', mensagem: 'Informada: 6,00%.' });
+      await db.update(s.companies).set({ simplesNationalOption: '2' }).where(companyOf);
+      expect((await companyTool().run(ctx, {})).output.empresa).toMatchObject({ aliquotaSimples: null });
+    } finally {
+      await db.update(s.companies).set({ simplesTotalTaxPercent: null, simplesNationalOption: '3' }).where(companyOf);
+    }
+  });
+
+  it('a descrição cita a alíquota da ME/EPP e a versão do prompt subiu (D24)', () => {
+    expect(companyTool().description).toContain('para ME/EPP, a alíquota do Simples Nacional usada nos tributos aproximados da nota');
+    expect(NERO_PROMPT_VERSION).not.toBe('2026-12-08.4');
+  });
+});
+
 const seriesTool = () => createSeriesTool(app.get(FiscalService), app.get(CompaniesService));
 const taxTool = () => createTaxProfilesTool(app.get(FiscalService), app.get(CompaniesService));
 const ownerContext = () => createNeroContext(db, { userId: seed.ownerId, companyId: seed.companyId, companyName: 'Empresa Fiscal' });
@@ -208,9 +235,11 @@ describe('consultar_tributacao', () => {
     expect(result.output.aviso).toBe(TAX_SUGGESTION_NOTICE);
     expect(rules.find((rule) => rule.nome === 'ISS consultoria')).toMatchObject({
       alcance: 'Serviço', servico: 'Consultoria contábil', municipio: null, padrao: true, situacao: 'Ativa',
-      vigente: { vigenteDesde: '01/07/2026', iss: '3,5%', pis: 'não informado', retencaoIssSugerida: 'Sim' },
+      vigente: { vigenteDesde: '01/07/2026', iss: '3,5%', inss: 'não informado', retencaoIssSugerida: 'Sim' },
       proxima: { vigenteDesde: '01/01/2027', iss: '4%' },
     });
+    expect(Object.keys(rules.find((rule) => rule.nome === 'ISS consultoria')?.vigente as object))
+      .toEqual(['vigenteDesde', 'iss', 'inss', 'retencaoIssSugerida', 'observacoes']);
     expect(rules.find((rule) => rule.nome === 'Auditoria SP')).toMatchObject({ alcance: 'Serviço e município', municipio: 'São Paulo' });
     expect(rules.find((rule) => rule.nome === 'Auditoria RJ')).toMatchObject({ municipio: '3304557' });
     const notes = (rules.find((rule) => rule.nome === 'Auditoria SP')?.vigente as { observacoes: string }).observacoes;

@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 // O GestãoNF atende só o Simples Nacional "puro": ISS e tributos federais apurados no DAS e sem regime especial municipal.
 // Por isso esses dois valores não são escolhidos pelo usuário: o sistema sempre os define.
 
@@ -8,3 +10,46 @@ export function simplesTaxationRegimeFor(simplesNationalOption: string | null | 
 
 /** regEspTrib: 0 = Nenhum. */
 export const SPECIAL_TAX_REGIME = '0';
+
+/**
+ * Alíquota do Simples Nacional (tributos aproximados, Lei 12.741/2012), só da ME/EPP (Spec Alíquota D1, D15).
+ * Fonte única: cadastro da empresa, input da prévia, contrato, prontidão e Nero usam estas funções.
+ * O CHECK companies_simples_total_tax_chk (backend/database/src/schema.ts) repete o limite 33.
+ */
+export const SIMPLES_TOTAL_TAX_MAX = 33;
+export const SIMPLES_TOTAL_TAX_MESSAGE = 'Informe a alíquota do Simples Nacional com até duas casas decimais, maior que zero e até 33,00%.';
+const SIMPLES_TOTAL_TAX_PATTERN = /^\d{1,2}(?:\.\d{1,2})?$/;
+
+/** Aceita vírgula ou ponto (texto ou número) e devolve "N.NN". */
+export const simplesTotalTaxPercentSchema = z.union([z.string(), z.number()], { error: SIMPLES_TOTAL_TAX_MESSAGE })
+  .transform((value) => String(value).trim().replace(',', '.'))
+  .refine((value) => SIMPLES_TOTAL_TAX_PATTERN.test(value) && Number(value) > 0 && Number(value) <= SIMPLES_TOTAL_TAX_MAX, SIMPLES_TOTAL_TAX_MESSAGE)
+  .transform((value) => {
+    const [integer, decimals = ''] = value.split('.');
+    return `${Number(integer)}.${decimals.padEnd(2, '0')}`;
+  });
+
+/** Valor válido normalizado, ou null (ausente, zero, fora da faixa ou texto). */
+export function normalizeSimplesTotalTax(value: unknown): string | null {
+  const parsed = simplesTotalTaxPercentSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+/** "6.00" vira "6,00%" (textos da prontidão e do Nero). */
+export function formatSimplesTotalTax(value: string): string {
+  const [integer, decimals = ''] = value.split('.');
+  return `${integer},${decimals.padEnd(2, '0')}%`;
+}
+
+/**
+ * D16: o primeiro candidato válido, na ordem recebida (input da API, nota substituída, cadastro).
+ * Só a ME/EPP (opção 3) informa pTotTribSN; nos demais regimes o resultado é null.
+ */
+export function resolveSimplesTotalTax(simplesNationalOption: string | null | undefined, candidates: unknown[]): string | null {
+  if (simplesNationalOption !== '3') return null;
+  for (const candidate of candidates) {
+    const value = normalizeSimplesTotalTax(candidate);
+    if (value) return value;
+  }
+  return null;
+}

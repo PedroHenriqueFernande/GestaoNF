@@ -33,12 +33,12 @@ export type CompanyProfile = Company & {
   postalCode: string | null; cityName: string | null; cityIbgeCode: string | null; stateCode: string | null;
   countryCode: string; municipalRegistration: string | null; cnaeCode: string | null;
   simplesNationalOption: '1' | '2' | '3' | '4' | null;
-  simplesTaxationRegime: '1' | '2' | '3' | null; simplesIbsCbsRegime: '1' | '2' | '3' | null; caepfCode: string | null;
+  simplesTaxationRegime: '1' | '2' | '3' | null; simplesIbsCbsRegime: '1' | '2' | '3' | null; simplesTotalTaxPercent: string | null; caepfCode: string | null;
   nfseEnvironment: 'HOMOLOGATION' | 'PRODUCTION';
   specialTaxRegime: '0' | '1' | '2' | '3' | '4' | '5' | '6' | '9' | null;
   timezone: string; locale: string; status: 'ACTIVE' | 'INACTIVE'; createdAt: string; updatedAt: string;
 };
-export type CompanyInput = Pick<CompanyProfile, 'tradeName' | 'legalName' | 'taxId' | 'email' | 'accountingEmail' | 'phone' | 'street' | 'number' | 'complement' | 'district' | 'postalCode' | 'cityName' | 'cityIbgeCode' | 'stateCode' | 'countryCode' | 'municipalRegistration' | 'simplesNationalOption'> & Partial<Pick<CompanyProfile, 'simplesIbsCbsRegime' | 'nfseEnvironment'>>;
+export type CompanyInput = Pick<CompanyProfile, 'tradeName' | 'legalName' | 'taxId' | 'email' | 'accountingEmail' | 'phone' | 'street' | 'number' | 'complement' | 'district' | 'postalCode' | 'cityName' | 'cityIbgeCode' | 'stateCode' | 'countryCode' | 'municipalRegistration' | 'simplesNationalOption'> & Partial<Pick<CompanyProfile, 'simplesIbsCbsRegime' | 'nfseEnvironment' | 'simplesTotalTaxPercent'>>;
 export type Customer = {
   id: string;
   companyId: string;
@@ -112,9 +112,7 @@ export type XmlDeliveryStatus = 'QUEUED' | 'SENT' | 'FAILED' | 'EMPTY';
 export type XmlDelivery = { id: string; createdAt: string; period: string; recipientMasked: string; trigger: 'MANUAL' | 'AUTOMATIC'; documentCount: number; status: XmlDeliveryStatus; failureCode: string | null };
 export type FiscalSeriesAdjustment = { id: string; oldNextNumber: string; newNextNumber: string;
   reason: string; actorName: string; createdAt: string };
-export type TaxRates = { issRatePercent: string | null; pisRatePercent: string | null; cofinsRatePercent: string | null;
-  csllRatePercent: string | null; irRatePercent: string | null; inssRatePercent: string | null;
-  issWithholdingSuggestion: boolean | null };
+export type TaxRates = { issRatePercent: string | null; inssRatePercent: string | null; issWithholdingSuggestion: boolean | null };
 export type TaxRevisionInput = TaxRates & { effectiveFrom: string; notes: string | null };
 export type TaxProfile = { id: string; companyId: string; name: string; scope: 'COMPANY' | 'SERVICE' | 'SERVICE_MUNICIPALITY';
   serviceId: string | null; municipalityIbgeCode: string | null; status: 'ACTIVE' | 'INACTIVE'; isDefault: boolean;

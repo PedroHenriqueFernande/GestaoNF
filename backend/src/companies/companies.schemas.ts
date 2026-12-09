@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { simplesTotalTaxPercentSchema } from '../fiscal/simples-regime.js';
 
 const nullableText = (max: number) => z.string().trim().min(1).max(max).nullable();
 /** E-mail da contabilidade: recebe os XMLs das notas. Fonte única da validação para o site e o Nero (Spec Nero XMLs RN16). */
@@ -29,6 +30,8 @@ const fields = {
   // simplesTaxationRegime e specialTaxRegime são definidos pelo backend (ver fiscal/simples-regime.ts).
   simplesNationalOption: z.enum(['1', '2', '3', '4']).nullable(),
   simplesIbsCbsRegime: z.enum(['1', '2', '3']).nullable(),
+  // Alíquota do Simples Nacional (tributos aproximados): só a ME/EPP usa; fica guardada se o regime mudar (Spec Alíquota D8).
+  simplesTotalTaxPercent: simplesTotalTaxPercentSchema.nullable(),
   // Tipo de emissão das NFS-e das vendas. Produção pode ser escolhida, mas a emissão fica bloqueada até ser implementada.
   nfseEnvironment: z.enum(['HOMOLOGATION', 'PRODUCTION']),
 };

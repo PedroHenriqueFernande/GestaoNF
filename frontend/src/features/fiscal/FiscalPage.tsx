@@ -13,13 +13,10 @@ import { SeriesEditDialog } from './SeriesEditDialog';
 import './fiscal.css';
 
 const today = () => new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-const blankRevision = (): TaxRevisionInput => ({ effectiveFrom: today(), issRatePercent: null, pisRatePercent: null,
-  cofinsRatePercent: null, csllRatePercent: null, irRatePercent: null, inssRatePercent: null,
+const blankRevision = (): TaxRevisionInput => ({ effectiveFrom: today(), issRatePercent: null, inssRatePercent: null,
   issWithholdingSuggestion: null, notes: null });
-const rateFields: Array<[keyof TaxRevisionInput, string]> = [
-  ['issRatePercent', 'ISS (%)'], ['pisRatePercent', 'PIS (%)'], ['cofinsRatePercent', 'COFINS (%)'],
-  ['csllRatePercent', 'CSLL (%)'], ['irRatePercent', 'IRRF (%)'], ['inssRatePercent', 'INSS (%)'],
-];
+// PIS, COFINS, CSLL e IR não existem no GestãoNF (Spec Alíquota D10).
+const rateFields: Array<[keyof TaxRevisionInput, string]> = [['issRatePercent', 'ISS (%)'], ['inssRatePercent', 'INSS (%)']];
 
 export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' }) {
   const queryClient = useQueryClient();
@@ -135,8 +132,6 @@ export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' 
     setServiceId(rule.serviceId ?? '');
     setMunicipality(rule.municipalityIbgeCode ?? '');
     setRevision({ effectiveFrom: dayAfterCurrent.toISOString().slice(0, 10) > today() ? dayAfterCurrent.toISOString().slice(0, 10) : today(), issRatePercent: current.issRatePercent,
-      pisRatePercent: current.pisRatePercent, cofinsRatePercent: current.cofinsRatePercent,
-      csllRatePercent: current.csllRatePercent, irRatePercent: current.irRatePercent,
       inssRatePercent: current.inssRatePercent, issWithholdingSuggestion: current.issWithholdingSuggestion, notes: current.notes });
     document.getElementById('fiscal-rule-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }

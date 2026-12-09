@@ -13,14 +13,15 @@ import type { DatabaseService } from '../src/database/database.module.js';
 import { NfseWorkerService, type OperatorAlert } from '../src/jobs/nfse-worker.service.js';
 import { NfseRejectionsService } from '../src/fiscal/nfse-rejections.service.js';
 import { NationalNfseClient, NationalTransportError, classifyTransportFailure, nationalErrorCodes, transmit } from '../src/fiscal/nfse-national.client.js';
-import { SUPPORTED_COMPETENCE_UNTIL, competenceSupported, validateFiscalXml } from '../src/fiscal/nfse-contract.js';
+import { SIMPLES_TOTAL_TAX_CONTRACT_ERROR, SUPPORTED_COMPETENCE_UNTIL, buildDps, competenceSupported, validateFiscalXml } from '../src/fiscal/nfse-contract.js';
+import { nfsePreviewSchema } from '../src/fiscal/nfse.schemas.js';
 import { buildCancellationRequest } from '../src/fiscal/nfse-event-contract.js';
 import { PDFDocument as PdfLib } from 'pdf-lib';
 import { danfseContent, danfseFlow, danfseMeasure, nfseDocumentPdf } from '../src/fiscal/nfse-pdf.js';
 import { DANFSE, DANFSE_BLOCKS, DANFSE_HEADER } from '../src/fiscal/danfse-layout.js';
 import { NFSE_MESSAGES, withSefinDetail } from '../src/fiscal/nfse-messages.js';
 import { NFSE_ENVIRONMENTS, asNfseEnvironment, environmentConfig } from '../src/fiscal/nfse-environments.js';
-import { ALT_SCHEMA_DIR, HOMOLOGATION_BASE_URL, PRODUCTION_BASE_URL, TEST_PRODUCTION_HOST, COMPETENCE, emitAndAuthorize, officialNfseResponse, sefinStub, type SefinRequest, accessKey, addSeries, createConfirmedSale, createIsolatedDatabase, createWorld, enableProduction, lookupStub, salesService, seedCancellationEvent, type NationalCall, testCredential, testPfx, fiscalServices, newCnpj, type World, type Sale, previewAndEmit, seedEmission, setCompanyEnvironment, preserveFiscalEnv, saleCancellationService, restoreProduction, withoutProductionPackage, type TestDb } from './nfse-fixtures.js';
+import { ALT_SCHEMA_DIR, HOMOLOGATION_BASE_URL, PRODUCTION_BASE_URL, TEST_PRODUCTION_HOST, COMPETENCE, emitAndAuthorize, officialNfseResponse, sefinStub, type SefinRequest, accessKey, addSeries, createConfirmedSale, createIsolatedDatabase, createWorld, enableProduction, lookupStub, salesService, seedCancellationEvent, type NationalCall, testCredential, testPfx, fiscalServices, newCnpj, type World, type Sale, previewAndEmit, seedEmission, setCompanyEnvironment, setMeEpp, preserveFiscalEnv, saleCancellationService, restoreProduction, withoutProductionPackage, type TestDb } from './nfse-fixtures.js';
 
 let database: Awaited<ReturnType<typeof createIsolatedDatabase>>;
 let db: TestDb;
@@ -832,16 +833,18 @@ describe('migração 0069 (Spec §10)', () => {
   it('limpa sales.fiscal_series_id e cria os índices parciais da trava', async () => {
     const t = await createTestDatabase('nfse_migration');
     try {
-      await t.migrate(t.pending() - 5); // para na 0068 (pendentes: 0069, 0070, 0071, 0072 e 0073)
-      // createWorld usa o schema atual (coluna e permissão da 0072). Para semear no estado da 0068, cria a coluna e afrouxa o CHECK de permissões.
-      // A coluna sai antes da 0072 e o CHECK é recriado por ela com o nome original.
+      await t.migrate(t.pending() - 6); // para na 0068 (pendentes: 0069 a 0074)
+      // createWorld usa o schema atual (colunas da 0072 e da 0074, permissão da 0072). Para semear no estado da 0068, cria as colunas e afrouxa o CHECK de permissões.
+      // As colunas saem antes de migrar e o CHECK é recriado pela 0072 com o nome original.
       await t.db.execute(sql`ALTER TABLE companies ADD COLUMN accounting_email varchar(254)`);
+      await t.db.execute(sql`ALTER TABLE companies ADD COLUMN simples_total_tax_percent numeric(4,2)`);
       await t.db.execute(sql`ALTER TABLE account_members DROP CONSTRAINT account_members_permissions_chk`);
       await t.db.execute(sql`ALTER TABLE account_members ADD CONSTRAINT account_members_permissions_chk CHECK (true)`);
       const world = await createWorld(t.db);
       const sale = await createConfirmedSale(t.db, world);
       await t.db.update(s.sales).set({ fiscalSeriesId: world.series.id }).where(eq(s.sales.id, sale.id));
       await t.db.execute(sql`ALTER TABLE companies DROP COLUMN accounting_email`);
+      await t.db.execute(sql`ALTER TABLE companies DROP COLUMN simples_total_tax_percent`);
       await t.migrate();
       const [row] = await t.db.select({ fiscalSeriesId: s.sales.fiscalSeriesId }).from(s.sales).where(eq(s.sales.id, sale.id));
       expect(row.fiscalSeriesId).toBeNull();
@@ -1216,3 +1219,195 @@ describe('avisos de recusa para quem pediu (RF-18)', () => {
   });
 });
 
+
+describe('tributos federais na prévia (Spec Alíquota D18, T4)', () => {
+  // SQL explícito: o tipo do snapshot muda na Task 3 e o caso do PIS simula dado antigo.
+  const setItemsTax = (saleId: string, tax: Record<string, unknown>) =>
+    db.execute(sql`UPDATE sale_items SET tax_snapshot = ${JSON.stringify(tax)}::jsonb WHERE sale_id = ${saleId}`);
+  const base = { profileName: 'Regra', effectiveFrom: '2026-01-01', issRatePercent: null, inssRatePercent: null, issWithholdingSuggestion: null };
+
+  it('INSS maior que zero barra com a mensagem atual', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    await setItemsTax(sale.id, { ...base, inssRatePercent: '11.0000' });
+    const preview = await fiscalServices(db, world).previews.create(world.company, world.owner, sale.id, randomUUID(), {});
+    expect(preview.issues).toContainEqual(expect.objectContaining({ code: 'FEDERAL_TAX_UNSUPPORTED',
+      message: 'Confira a regra de Consultoria: os tributos federais destacados precisam de um cenário específico.', target: 'service' }));
+    expect(preview.canEmit).toBe(false);
+  });
+
+  it('PIS antigo no snapshot não barra mais', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    await setItemsTax(sale.id, { ...base, pisRatePercent: '0.6500', cofinsRatePercent: '3.0000', csllRatePercent: '1.0000', irRatePercent: '1.5000' });
+    const preview = await fiscalServices(db, world).previews.create(world.company, world.owner, sale.id, randomUUID(), {});
+    expect(preview.issues.map(i => i.code)).not.toContain('FEDERAL_TAX_UNSUPPORTED');
+  });
+});
+
+describe('migração 0074: limpeza do snapshot tributário (Spec Alíquota D25)', () => {
+  it('chaves antigas partem a mesma regra em dois grupos; a limpeza junta de novo e preserva as demais chaves', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world, [{ serviceId: world.service.id, amount: '60.00' }, { serviceId: world.service.id, amount: '40.00' }]);
+    const tax = { profileName: 'Regra', effectiveFrom: '2026-01-01', issRatePercent: '2.0000', inssRatePercent: null, issWithholdingSuggestion: false };
+    await db.execute(sql`UPDATE sale_items SET tax_snapshot = ${JSON.stringify(tax)}::jsonb WHERE sale_id = ${sale.id}`);
+    await db.execute(sql`UPDATE sale_items SET tax_snapshot = tax_snapshot || '{"pisRatePercent":"0.6500","cofinsRatePercent":null,"csllRatePercent":null,"irRatePercent":null}'::jsonb WHERE id = ${sale.items[0].id}`);
+    const services = fiscalServices(db, world);
+    expect((await services.previews.build(world.company, sale.id, {})).groups).toHaveLength(2);
+    const file = new URL('../database/drizzle/0074_simples_total_tax.sql', import.meta.url);
+    for (const statement of readFileSync(file, 'utf8').split('--> statement-breakpoint').filter(part => part.includes('UPDATE "sale_items"')))
+      await db.execute(sql.raw(statement));
+    const items = await db.select({ taxSnapshot: s.saleItems.taxSnapshot }).from(s.saleItems).where(eq(s.saleItems.saleId, sale.id));
+    for (const item of items) expect(item.taxSnapshot).toEqual(tax);
+    expect((await services.previews.build(world.company, sale.id, {})).groups).toHaveLength(1);
+  });
+});
+
+describe('alíquota do Simples na prévia (Spec Alíquota T3)', () => {
+  const M4 = 'Informe a Alíquota do Simples Nacional (tributos aproximados) no cadastro da empresa, em Cadastros › Empresa. Ela é diferente da alíquota do ISS.';
+
+  it('ME/EPP sem alíquota: TOTAL_TAX_REQUIRED aponta o cadastro (M4, RN5)', async () => {
+    const world = await createWorld(db);
+    await setMeEpp(db, world, null);
+    const sale = await createConfirmedSale(db, world);
+    const preview = await fiscalServices(db, world).previews.create(world.company, world.owner, sale.id, randomUUID(), {});
+    expect(preview.issues).toContainEqual({ code: 'TOTAL_TAX_REQUIRED', message: M4, field: 'simplesTotalTaxPercent', target: 'company', severity: 'ERROR' });
+    expect(preview.simplesTotalTaxPercent).toBeNull();
+    expect(preview.canEmit).toBe(false);
+  });
+
+  it('usa o cadastro, emite e o XML enviado leva pTotTribSN com 2 casas (RN3, critério 1)', async () => {
+    const world = await createWorld(db);
+    await setMeEpp(db, world, '6.00');
+    const sale = await createConfirmedSale(db, world);
+    const calls: SefinRequest[] = [];
+    const services = fiscalServices(db, world, sefinStub(calls));
+    const preview = await services.previews.create(world.company, world.owner, sale.id, randomUUID(), {});
+    expect(preview.issues.filter(i => i.severity === 'ERROR')).toEqual([]);
+    expect(preview.simplesTotalTaxPercent).toBe('6.00');
+    expect(preview.input).toEqual({});
+    await emitAndAuthorize(services, world, sale.id);
+    const sent = calls.find(c => c.method === 'POST' && c.path === '/nfse')?.xml ?? '';
+    expect(sent).toContain('<totTrib><pTotTribSN>6.00</pTotTribSN></totTrib>');
+  });
+
+  it('o input da API vence o cadastro e chega normalizado (D2, RN3)', async () => {
+    const world = await createWorld(db);
+    await setMeEpp(db, world, '6.00');
+    const sale = await createConfirmedSale(db, world);
+    const preview = await fiscalServices(db, world).previews.create(world.company, world.owner, sale.id, randomUUID(), nfsePreviewSchema.parse({ simplesTotalTaxPercent: '7,5' }));
+    expect(preview.simplesTotalTaxPercent).toBe('7.50');
+    expect(preview.input).toEqual({ simplesTotalTaxPercent: '7.50' });
+  });
+
+  it('MEI: percentual resolvido nulo, mesmo com valor guardado, e XML com indTotTrib (RN1)', async () => {
+    const world = await createWorld(db);
+    await db.update(s.companies).set({ simplesTotalTaxPercent: '6.00' }).where(eq(s.companies.id, world.company));
+    const sale = await createConfirmedSale(db, world);
+    const preview = await fiscalServices(db, world).previews.create(world.company, world.owner, sale.id, randomUUID(), {});
+    expect(preview.simplesTotalTaxPercent).toBeNull();
+    expect(buildDps(preview, preview.groups[0], '1', preview.generatedAt).xml).toContain('<totTrib><indTotTrib>0</indTotTrib></totTrib>');
+  });
+
+  it('mudar o cadastro entre a prévia e a emissão pede outra prévia, sem reserva (RN7, critério 6)', async () => {
+    const world = await createWorld(db);
+    await setMeEpp(db, world, '6.00');
+    const sale = await createConfirmedSale(db, world);
+    const services = fiscalServices(db, world);
+    const preview = await services.previews.create(world.company, world.owner, sale.id, randomUUID(), {});
+    expect(preview.canEmit).toBe(true);
+    await db.update(s.companies).set({ simplesTotalTaxPercent: '7.00' }).where(eq(s.companies.id, world.company));
+    await expect(services.issuance.emit(world.company, world.owner, sale.id, preview.id, randomUUID())).rejects.toThrow('Os dados fiscais ou a série mudaram. Gere outra prévia.');
+    expect(await db.select().from(s.nfseDps).where(eq(s.nfseDps.companyId, world.company))).toHaveLength(0);
+  });
+
+  it('substituta: input, depois a nota original, depois o cadastro (D4, RN4, critério 5)', async () => {
+    const substitutionPreview = async (original: Record<string, unknown>, input: Record<string, unknown> = {}) => {
+      const world = await createWorld(db);
+      await setMeEpp(db, world, '6.00');
+      const sale = await createConfirmedSale(db, world);
+      const { dps } = await seedEmission(db, world, sale, { dpsStatus: 'AUTHORIZED', number: 1, substitutionOpen: { reasonCode: '01', reasonText: null, saleVersion: sale.version } });
+      await db.update(s.nfseDps).set({ snapshot: { ...(dps.snapshot as Record<string, unknown>), ...original } }).where(eq(s.nfseDps.id, dps.id));
+      const preview = await fiscalServices(db, world).previews.create(world.company, world.owner, sale.id, randomUUID(), nfsePreviewSchema.parse(input));
+      expect(preview.substitution).toBeTruthy();
+      return preview.simplesTotalTaxPercent;
+    };
+    expect(await substitutionPreview({ simplesTotalTaxPercent: '5.00' })).toBe('5.00');
+    expect(await substitutionPreview({ input: { simplesTotalTaxPercent: '4.5' } })).toBe('4.50');
+    expect(await substitutionPreview({})).toBe('6.00');
+    expect(await substitutionPreview({ simplesTotalTaxPercent: '5.00' }, { simplesTotalTaxPercent: '3' })).toBe('3.00');
+  });
+});
+
+describe('alíquota do Simples no contrato (Spec Alíquota T3, RN10)', () => {
+  const meEppSnapshot = async (percent = '6.00') => {
+    const world = await createWorld(db);
+    await setMeEpp(db, world, percent);
+    const sale = await createConfirmedSale(db, world);
+    return fiscalServices(db, world).previews.build(world.company, sale.id, {});
+  };
+
+  it('DPS antiga, sem o campo novo: buildDps usa o input dela, normalizado (D17, critério 7)', async () => {
+    const snapshot = await meEppSnapshot();
+    const { simplesTotalTaxPercent: _, ...legacy } = { ...snapshot, input: { simplesTotalTaxPercent: '4.5' } };
+    expect(buildDps(legacy, legacy.groups[0], '1', legacy.generatedAt).xml).toContain('<pTotTribSN>4.50</pTotTribSN>');
+  });
+
+  it('recusa regime fora de 2 e 3 e ME/EPP sem percentual válido (M8)', async () => {
+    const snapshot = await meEppSnapshot();
+    const group = snapshot.groups[0];
+    expect(SIMPLES_TOTAL_TAX_CONTRACT_ERROR).toBe('Regime do Simples incompatível com o total aproximado de tributos da nota.');
+    for (const simplesOption of ['1', '4', null]) expect(() => buildDps({ ...snapshot, simplesOption }, group, '1', snapshot.generatedAt), String(simplesOption)).toThrow(SIMPLES_TOTAL_TAX_CONTRACT_ERROR);
+    expect(() => buildDps({ ...snapshot, simplesTotalTaxPercent: null, input: {} }, group, '1', snapshot.generatedAt)).toThrow(SIMPLES_TOTAL_TAX_CONTRACT_ERROR);
+    expect(() => buildDps({ ...snapshot, simplesTotalTaxPercent: '0.00', input: {} }, group, '1', snapshot.generatedAt)).toThrow(SIMPLES_TOTAL_TAX_CONTRACT_ERROR);
+  });
+});
+
+describe('prontidão: alíquota do Simples (Spec Alíquota T5)', () => {
+  const M5 = 'Informe a Alíquota do Simples Nacional (tributos aproximados) no cadastro da empresa, em Cadastros › Empresa.';
+  it('ME/EPP: ERROR sem alíquota e OK com ela; MEI não tem o item', async () => {
+    const world = await createWorld(db);
+    await setMeEpp(db, world, null);
+    const services = fiscalServices(db, world);
+    let result = await services.readiness.check(world.company, world.owner);
+    expect(result.checks).toContainEqual({ code: 'TOTAL_TAX', label: 'Alíquota do Simples Nacional', status: 'ERROR', message: M5 });
+    expect(result.ready).toBe(false);
+    await setMeEpp(db, world, '6.00');
+    result = await services.readiness.check(world.company, world.owner);
+    expect(result.checks).toContainEqual({ code: 'TOTAL_TAX', label: 'Alíquota do Simples Nacional', status: 'OK', message: 'Informada: 6,00%.' });
+    const mei = await createWorld(db);
+    expect((await fiscalServices(db, mei).readiness.check(mei.company, mei.owner)).checks.map(c => c.code)).not.toContain('TOTAL_TAX');
+  });
+});
+
+describe('desistir da substituição depois da limpeza da 0074 (Spec Alíquota D30)', () => {
+  // Snapshot tributário como era gravado antes da 0074: as 4 chaves presentes, mesmo nulas.
+  const OLD_TAX = { profileName: 'Regra', effectiveFrom: '2026-01-01', issRatePercent: '2.0000', pisRatePercent: null, cofinsRatePercent: null,
+    csllRatePercent: null, irRatePercent: null, inssRatePercent: null, issWithholdingSuggestion: false };
+  const cleanup = async () => {
+    const file = new URL('../database/drizzle/0074_simples_total_tax.sql', import.meta.url);
+    for (const statement of readFileSync(file, 'utf8').split('--> statement-breakpoint').filter(part => part.includes('UPDATE "sale_items"')))
+      await db.execute(sql.raw(statement));
+  };
+  /** Nota autorizada com o snapshot antigo, substituição aberta, venda editada (versão sobe), limpeza aplicada; depois, `change` e a desistência. */
+  const discardAfterCleanup = async (change: (saleId: string) => Promise<unknown>) => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    await db.execute(sql`UPDATE sale_items SET tax_snapshot = ${JSON.stringify(OLD_TAX)}::jsonb WHERE sale_id = ${sale.id}`);
+    const services = fiscalServices(db, world, sefinStub([]));
+    const { document } = await emitAndAuthorize(services, world, sale.id);
+    await services.actions.openSubstitution(world.company, world.owner, document!.id, { reasonCode: '01', reasonText: 'Correção de dados do tomador' });
+    await db.update(s.sales).set({ version: sql`${s.sales.version} + 1` }).where(eq(s.sales.id, sale.id));
+    await cleanup();
+    await change(sale.id);
+    return services.actions.discardSubstitution(world.company, world.owner, document!.id)
+      .then(() => 'OK', (error: ConflictException) => (error.getResponse() as { code?: string }).code);
+  };
+
+  it('nota emitida antes da limpeza: desistir funciona com a venda editada sem mudança fiscal', async () => {
+    expect(await discardAfterCleanup(async () => undefined)).toBe('OK');
+  });
+  it('mudança fiscal visível continua bloqueando com SALE_CHANGED', async () => {
+    expect(await discardAfterCleanup(saleId => db.execute(sql`UPDATE sale_items SET tax_snapshot = jsonb_set(tax_snapshot, '{issRatePercent}', '"3.0000"') WHERE sale_id = ${saleId}`))).toBe('SALE_CHANGED');
+  });
+});

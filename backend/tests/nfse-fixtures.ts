@@ -94,6 +94,10 @@ export async function addSeries(db: TestDb, world: World, environment: 'HOMOLOGA
 export async function setCompanyEnvironment(db: TestDb, world: World, environment: 'HOMOLOGATION' | 'PRODUCTION') {
   await db.update(s.companies).set({ nfseEnvironment: environment }).where(eq(s.companies.id, world.company));
 }
+/** ME/EPP (opção 3) com a Alíquota do Simples no cadastro (Spec Alíquota D1). */
+export async function setMeEpp(db: TestDb, world: World, simplesTotalTaxPercent: string | null) {
+  await db.update(s.companies).set({ simplesNationalOption: '3', simplesTaxationRegime: '1', simplesTotalTaxPercent }).where(eq(s.companies.id, world.company));
+}
 const hex = (n: number) => String(n).padStart(64, '0').replace(/0/g, 'a').slice(0, 64);
 
 export function accessKey(taxId: string, n: number) { return `${CITY}22${taxId}${String(n).padStart(27, '0')}`; }

@@ -6,6 +6,7 @@ import { validateXML } from 'xmllint-wasm';
 import { SignedXml } from 'xml-crypto';
 import { NFSE_ENVIRONMENTS, type NfseEnvironment } from './nfse-environments.js';
 import type { NfseGroup, NfseSnapshot } from './nfse.types.js';
+import { normalizeSimplesTotalTax } from './simples-regime.js';
 
 // Versão do leiaute (TVerNFSe) aceita hoje pela SEFIN em Produção Restrita: em 07/12/2026 só "1.02" passou no esquema
 // (1.00, 1.01, 1.10 e 2.00 voltaram E1235), embora o pacote XSD publicado (20261124) ainda liste 1.00|1.01.
@@ -69,6 +70,20 @@ export function dpsIdentifier(municipality: string, taxId: string, series: numbe
   return `DPS${municipality}2${taxId}${String(series).padStart(5, '0')}${number.padStart(15, '0')}`;
 }
 
+export const SIMPLES_TOTAL_TAX_CONTRACT_ERROR = 'Regime do Simples incompatível com o total aproximado de tributos da nota.';
+
+/**
+ * totTrib (xs:choice): MEI envia indTotTrib=0 (E0710); ME/EPP envia pTotTribSN (E0712). Outro regime nunca chega aqui
+ * (a prévia barra com SIMPLES_REQUIRED); se chegar, a DPS não é montada (Spec Alíquota D11, RN10).
+ * D17: DPS reservadas antes desta versão guardam o percentual só no input.
+ */
+function totalTaxTag(snapshot: NfseSnapshot) {
+  if (snapshot.simplesOption === '2') return tag('indTotTrib', '0');
+  const percent = snapshot.simplesOption === '3' ? normalizeSimplesTotalTax(snapshot.simplesTotalTaxPercent ?? snapshot.input.simplesTotalTaxPercent) : null;
+  if (!percent) throw new Error(SIMPLES_TOTAL_TAX_CONTRACT_ERROR);
+  return tag('pTotTribSN', percent);
+}
+
 export function buildDps(snapshot: NfseSnapshot, group: NfseGroup, number: string, issuedAt: string) {
   const { issuer, customer, series } = snapshot;
   if (!snapshot.environment || !series || !issuer.taxId || !issuer.cityIbgeCode || !customer.taxId || !group.nationalTaxCode || !group.municipalityIbgeCode) throw new Error('Dados insuficientes para gerar a DPS.');
@@ -82,7 +97,7 @@ export function buildDps(snapshot: NfseSnapshot, group: NfseGroup, number: strin
   const subst = snapshot.substitution;
   if (subst && (!ACCESS_KEY_PATTERN.test(subst.accessKey) || !['01', '02', '03', '04', '05', '99'].includes(subst.reasonCode) || (subst.reasonCode === '99' && !subst.reasonText))) throw new Error('Dados de substituição inválidos.');
   const substitution = subst ? `<subst>${tag('chSubstda', subst.accessKey)}${tag('cMotivo', subst.reasonCode)}${tag('xMotivo', subst.reasonText)}</subst>` : '';
-  const totalTax = snapshot.simplesOption === '2' ? tag('indTotTrib', '0') : tag('pTotTribSN', input.simplesTotalTaxPercent);
+  const totalTax = totalTaxTag(snapshot);
   const xml = `<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="${NFSE_LAYOUT_VERSION}"><infDPS Id="${id}">${tag('tpAmb', NFSE_ENVIRONMENTS[snapshot.environment].tpAmb)}${tag('dhEmi', fiscalIssuedAt)}${tag('verAplic', 'GestaoNF-1.0')}${tag('serie', String(series.number))}${tag('nDPS', number)}${tag('dCompet', group.competence)}${tag('tpEmit', '1')}${tag('finNFSe', '0')}${tag('cLocEmi', issuer.cityIbgeCode)}${substitution}<prest>${tag('CNPJ', issuer.taxId)}${snapshot.simplesOption === '2' ? '' : tag('IM', issuer.municipalRegistration)}<regTrib>${tag('opSimpNac', snapshot.simplesOption)}${snapshot.simplesOption === '3' ? tag('regApTribSN', snapshot.simplesTaxationRegime) : ''}${tag('regEspTrib', snapshot.specialTaxRegime)}</regTrib></prest><toma>${tag(customer.taxId.length === 11 ? 'CPF' : 'CNPJ', customer.taxId)}${tag('xNome', customer.name)}${address}${tag('email', customer.email)}</toma>${tag('indDest', '0')}<serv><locPrest>${tag('cLocPrestacao', group.municipalityIbgeCode)}</locPrest><cServ>${tag('cTribNac', group.nationalTaxCode)}${snapshot.simplesOption === '2' ? '' : tag('cTribMun', group.municipalTaxCode)}${tag('cNBS', group.nbsCode)}${tag('xDescServ', group.description)}</cServ></serv><valores><vServPrest>${tag('vServ', group.grossAmount)}</vServPrest>${group.discountAmount === '0.00' ? '' : `<vDescCondIncond>${tag('vDescIncond', group.discountAmount)}</vDescCondIncond>`}<trib><tribMun>${tag('tribISSQN', '1')}${tag('tpRetISSQN', '1')}</tribMun><totTrib>${totalTax}</totTrib></trib></valores></infDPS></DPS>`;
   return { id, xml };
 }

@@ -4,12 +4,9 @@ const date = z.iso.date();
 const rate = (max: number) => z.string().regex(/^(?:0|[1-9]\d{0,2})(?:\.\d{1,4})?$/).refine(value => Number(value) <= max).nullable();
 const numberString = z.string().regex(/^[1-9]\d{0,14}$/);
 const seriesNumber = z.number().int().min(1).max(49999);
+// PIS, COFINS, CSLL e IR não existem no GestãoNF (Spec Alíquota D10): no Simples vão no DAS e não vão na nota.
 const taxFields = {
   issRatePercent: rate(5),
-  pisRatePercent: rate(100),
-  cofinsRatePercent: rate(100),
-  csllRatePercent: rate(100),
-  irRatePercent: rate(100),
   inssRatePercent: rate(100),
   issWithholdingSuggestion: z.boolean().nullable(),
   notes: z.string().trim().max(2000).nullable(),

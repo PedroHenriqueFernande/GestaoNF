@@ -16,11 +16,9 @@ function publicSeries(row: typeof nfseSeries.$inferSelect) {
   return { ...row, initialNumber: row.initialNumber.toString(), nextNumber: row.nextNumber.toString() };
 }
 
-function rateValues(input: Pick<AddTaxRevisionInput, 'issRatePercent' | 'pisRatePercent' | 'cofinsRatePercent' | 'csllRatePercent' | 'irRatePercent' | 'inssRatePercent' | 'issWithholdingSuggestion' | 'notes'>) {
+function rateValues(input: Pick<AddTaxRevisionInput, 'issRatePercent' | 'inssRatePercent' | 'issWithholdingSuggestion' | 'notes'>) {
   return {
-    issRatePercent: input.issRatePercent, pisRatePercent: input.pisRatePercent,
-    cofinsRatePercent: input.cofinsRatePercent, csllRatePercent: input.csllRatePercent,
-    irRatePercent: input.irRatePercent, inssRatePercent: input.inssRatePercent,
+    issRatePercent: input.issRatePercent, inssRatePercent: input.inssRatePercent,
     issWithholdingSuggestion: input.issWithholdingSuggestion, notes: input.notes,
   };
 }
@@ -289,8 +287,6 @@ export class FiscalService {
     const revision = match.revision;
     return { revisionId: revision.id, snapshot: { profileId: match.profile.id, profileName: match.profile.name,
       effectiveFrom: revision.effectiveFrom, issRatePercent: revision.issRatePercent,
-      pisRatePercent: revision.pisRatePercent, cofinsRatePercent: revision.cofinsRatePercent,
-      csllRatePercent: revision.csllRatePercent, irRatePercent: revision.irRatePercent,
       inssRatePercent: revision.inssRatePercent, issWithholdingSuggestion: revision.issWithholdingSuggestion } };
   }
 

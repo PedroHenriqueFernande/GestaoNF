@@ -1,11 +1,13 @@
 import { z } from 'zod';
+import { simplesTotalTaxPercentSchema } from './simples-regime.js';
 
 export const nfseIdSchema = z.uuid();
 export const nfsePreviewSchema = z.strictObject({
   expectedSaleVersion: z.number().int().positive().optional(),
   competence: z.iso.date().optional(),
   municipalityIbgeCode: z.string().regex(/^\d{7}$/).optional(),
-  simplesTotalTaxPercent: z.string().regex(/^(?:0|[1-9]\d?)(?:\.\d{1,2})?$/).optional(),
+  // Override por nota, só pela API (Spec Alíquota D2). Mesma faixa do cadastro: maior que 0 e até 33.
+  simplesTotalTaxPercent: simplesTotalTaxPercentSchema.optional(),
 });
 export const nfseEmitSchema = z.strictObject({ previewId: z.uuid() });
 export const nfseCancelSchema = z.strictObject({ reasonCode: z.enum(['1', '2', '9']), reasonText: z.string().trim().min(15).max(255), cancelSale: z.boolean() });

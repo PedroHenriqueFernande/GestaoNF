@@ -1,6 +1,6 @@
 /**
  * Registro dos ambientes da NFS-e nacional: fonte única de contrato, pasta dos XSD, host permitido, variáveis e tpAmb.
- * PRODUCTION fica sem pacote até a ativação (docs/operations/nfse-producao.md); sem ele, a nota real fica indisponível.
+ * Sem pacote registrado num ambiente, a emissão nele fica indisponível (docs/operations/nfse-producao.md).
  */
 export type NfseEnvironment = 'HOMOLOGATION' | 'PRODUCTION';
 export type EnvironmentDefinition = {
@@ -17,7 +17,10 @@ export type EnvironmentDefinition = {
 // Só os testes alteram este objeto (tests/nfse-fixtures.ts). O código da aplicação apenas lê.
 export const NFSE_ENVIRONMENTS: Record<NfseEnvironment, EnvironmentDefinition> = {
   HOMOLOGATION: { label: 'homologação', tpAmb: '2', contractId: 'national-homologation-20261124', schemaDir: 'homologation-20261124', allowedHost: 'sefin.producaorestrita.nfse.gov.br', urlVariable: 'NFSE_SEFIN_HOMOLOGATION_URL', enabledVariable: 'NFSE_HOMOLOGATION_ENABLED' },
-  PRODUCTION: { label: 'produção', tpAmb: '1', contractId: null, schemaDir: null, allowedHost: null, urlVariable: 'NFSE_SEFIN_PRODUCTION_URL', enabledVariable: 'NFSE_PRODUCTION_ENABLED' },
+  // Provisório (decisão do Pedro em 08/12/2026): a SEFIN implantou a 1.02 em produção nesse dia, mas o pacote XSD 1.02 oficial
+  // ainda não saiu. Valida com o pacote de homologação (o mesmo que a Produção Restrita aceitou em 1.02) até a publicação;
+  // ao sair, copiar o pacote para contracts/production-<AAAAMMDD>/ e trocar contractId e schemaDir (docs/operations/nfse-producao.md).
+  PRODUCTION: { label: 'produção', tpAmb: '1', contractId: 'national-production-provisional-20261208', schemaDir: 'homologation-20261124', allowedHost: 'sefin.nfse.gov.br', urlVariable: 'NFSE_SEFIN_PRODUCTION_URL', enabledVariable: 'NFSE_PRODUCTION_ENABLED' },
 };
 
 export function asNfseEnvironment(value: string | null | undefined): NfseEnvironment {

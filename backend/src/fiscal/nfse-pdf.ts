@@ -156,7 +156,8 @@ export function nfsePreviewPdf(preview: NfsePreview): Promise<Buffer> {
       section('Valor total da NFS-e · prévia');
       fields([['Valor da operação / serviço', money(group.grossAmount)], ['Desconto', money(group.discountAmount)], ['Valor previsto', money(group.totalAmount)]]);
       section('Informações complementares');
-      note(`Pedido #${preview.orderCode}. ${preview.input.simplesTotalTaxPercent ? `Total aproximado de tributos informado: ${preview.input.simplesTotalTaxPercent}%.` : 'Total aproximado de tributos ainda não informado.'} Os valores fiscais definitivos dependem da autorização.`);
+      const totalTax = preview.simplesTotalTaxPercent ?? preview.input.simplesTotalTaxPercent;
+      note(`Pedido #${preview.orderCode}. ${totalTax ? `Total aproximado de tributos informado: ${totalTax}%.` : 'Total aproximado de tributos ainda não informado.'} Os valores fiscais definitivos dependem da autorização.`);
       ensure(30);
       pdf.fillColor('#68777f').font('Helvetica').fontSize(7).text(`Prévia ${index + 1} de ${preview.groups.length} · Gerada em ${new Date(preview.generatedAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })} · Nenhuma NFS-e foi emitida`, left, pdf.y + 9, { width });
     }

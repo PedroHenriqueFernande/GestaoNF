@@ -7,6 +7,7 @@ import { CertificateService } from './certificate.service.js';
 import { dpsIdentifier } from './nfse-contract.js';
 import { NFSE_ENVIRONMENTS, asNfseEnvironment, environmentConfig, type NfseEnvironment } from './nfse-environments.js';
 import { NFSE_MESSAGES, withSefinDetail } from './nfse-messages.js';
+import { formatSimplesTotalTax, normalizeSimplesTotalTax } from './simples-regime.js';
 import { NationalNfseClient, NationalTransportError, dpsLookupPath, nationalErrors } from './nfse-national.client.js';
 import { requireMembershipPermission, requireMembershipPolicy } from '../permissions/permission-resolver.js';
 
@@ -47,6 +48,9 @@ export class NfseReadinessService {
     if (company.simplesNationalOption === '3') {
       company.municipalRegistration ? add('COMPANY_IM', 'Inscrição municipal', 'OK', `Informada (${company.municipalRegistration}).`)
         : add('COMPANY_IM', 'Inscrição municipal', 'WARNING', 'Se a empresa possui inscrição municipal, informe o número no cadastro da empresa.');
+      const totalTax = normalizeSimplesTotalTax(company.simplesTotalTaxPercent);
+      totalTax ? add('TOTAL_TAX', 'Alíquota do Simples Nacional', 'OK', `Informada: ${formatSimplesTotalTax(totalTax)}.`)
+        : add('TOTAL_TAX', 'Alíquota do Simples Nacional', 'ERROR', 'Informe a Alíquota do Simples Nacional (tributos aproximados) no cadastro da empresa, em Cadastros › Empresa.');
     }
 
     // O Tipo de emissão da empresa define o ambiente conferido.

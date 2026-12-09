@@ -3,7 +3,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Building2, ChevronRight, FileBadge, Plus, Save, X } from 'lucide-react';
 import { PERMISSION_DENIED_MESSAGE } from '@gestaonf/permissions';
-import { api, type Company, type CompanyInput, type CompanyProfile, type User } from '../../api/client';
+import { ApiError, api, type Company, type CompanyInput, type CompanyProfile, type User } from '../../api/client';
 import { WorkspaceLayout } from '../../components/WorkspaceLayout';
 import { ActionToast } from '../../components/ActionToast';
 import { CountryOptions } from '../../components/CountryOptions';
@@ -18,17 +18,21 @@ import { CERTIFICATE_MUTATION_KEY, CompanyCertificateControl } from './CompanyCe
 type FormState = Record<keyof CompanyInput, string>;
 type FormKey = keyof FormState;
 type Modal = { mode: 'create' } | { mode: 'edit'; companyId: string } | null;
+const SIMPLES_TOTAL_TAX_HINT = 'Aparece na nota por exigência da Lei 12.741/2012. Não é a alíquota do ISS. Confirme com seu contador se ele usa a alíquota nominal ou a efetiva do último PGDAS-D.';
 const emptyForm: FormState = {
   tradeName: '', legalName: '', taxId: '', email: '', accountingEmail: '', phone: '',
   street: '', number: '', complement: '', district: '', postalCode: '', cityName: '',
   cityIbgeCode: '', stateCode: '', countryCode: 'BR', municipalRegistration: '',
   simplesNationalOption: '',
   simplesIbsCbsRegime: '',
+  simplesTotalTaxPercent: '',
   nfseEnvironment: 'HOMOLOGATION',
 };
 
 function toForm(company: CompanyProfile): FormState {
-  return Object.fromEntries(Object.keys(emptyForm).map((key) => [key, String(company[key as FormKey] ?? '')])) as FormState;
+  const form = Object.fromEntries(Object.keys(emptyForm).map((key) => [key, String(company[key as FormKey] ?? '')])) as FormState;
+  // Exibe com vírgula (Spec Alíquota D23); o servidor aceita vírgula ou ponto e normaliza.
+  return { ...form, simplesTotalTaxPercent: company.simplesTotalTaxPercent?.replace('.', ',') ?? '' };
 }
 
 function toInput(form: FormState): CompanyInput {
@@ -43,6 +47,8 @@ function toInput(form: FormState): CompanyInput {
     countryCode: form.countryCode, municipalRegistration: optional('municipalRegistration'),
     simplesNationalOption: optional('simplesNationalOption') as CompanyInput['simplesNationalOption'],
     simplesIbsCbsRegime: optional('simplesIbsCbsRegime') as CompanyInput['simplesIbsCbsRegime'],
+    // Só a ME/EPP envia a alíquota; fora dela o PATCH parcial preserva o valor guardado (Spec Alíquota D8, RN8).
+    ...(form.simplesNationalOption === '3' ? { simplesTotalTaxPercent: optional('simplesTotalTaxPercent') } : {}),
     nfseEnvironment: form.nfseEnvironment === 'PRODUCTION' ? 'PRODUCTION' : 'HOMOLOGATION',
   };
 }
@@ -160,11 +166,14 @@ export function CompanyPage({ user }: { user: User }) {
       return current;
     }
   }
-  const field = (key: FormKey, label: string, options: { placeholder?: string; required?: boolean; type?: string; hint?: string; wide?: boolean } = {}) =>
-    <label className={`field${options.wide ? ' field--wide' : ''}`} key={key}><span>{label}{options.required && <b> *</b>}</span>
-      <input value={form[key]} onChange={(event) => set(key, event.target.value)} onBlur={key === 'postalCode' ? () => { void resolvePostalCode(form); } : undefined} placeholder={options.placeholder} required={options.required} type={options.type ?? 'text'} disabled={!editable || save.isPending} />
-      {(key === 'postalCode' ? postalFeedback : options.hint) && <small className="field-hint">{key === 'postalCode' ? postalFeedback : options.hint}</small>}
+  const field = (key: FormKey, label: string, options: { placeholder?: string; required?: boolean; type?: string; hint?: string; wide?: boolean; inputMode?: 'decimal' } = {}) => {
+    const hint = key === 'postalCode' ? postalFeedback : options.hint;
+    const hintId = `company-${key}-hint`;
+    return <label className={`field${options.wide ? ' field--wide' : ''}`} key={key}><span>{label}{options.required && <b> *</b>}</span>
+      <input value={form[key]} onChange={(event) => set(key, event.target.value)} onBlur={key === 'postalCode' ? () => { void resolvePostalCode(form); } : undefined} placeholder={options.placeholder} required={options.required} type={options.type ?? 'text'} inputMode={options.inputMode} aria-describedby={hint ? hintId : undefined} disabled={!editable || save.isPending} />
+      {hint && <small id={hintId} className="field-hint">{hint}</small>}
     </label>;
+  };
   const select = (key: FormKey, label: ReactNode, options: [string, string][], hint?: string, wide = false) =>
     <label className={`field${wide ? ' field--wide' : ''}`} key={key}><span>{label}</span><select value={form[key]} onChange={(event) => {
       if (key === 'simplesNationalOption') setForm((current) => ({ ...current, simplesNationalOption: event.target.value, simplesIbsCbsRegime: ['3', '4'].includes(event.target.value) ? current.simplesIbsCbsRegime : '' }));
@@ -186,6 +195,10 @@ export function CompanyPage({ user }: { user: User }) {
   function openCompany(id: string, opener: HTMLElement) { postalLookupVersion.current += 1; setPostalFeedback(''); openerRef.current = opener; setModal({ mode: 'edit', companyId: id }); setForm(emptyForm); setLogoSelection(null); setAutoLogo(null); save.reset(); setToast(''); }
   function closeModal() { if (!savePendingRef.current) { postalLookupVersion.current += 1; setModal(null); setLogoSelection(null); setAutoLogo(null); save.reset(); } }
 
+  // A validação da alíquota é do servidor (fonte única); a tela mostra a mensagem do próprio campo (M3).
+  const saveError = save.error instanceof ApiError
+    ? save.error.issues.find((issue) => issue.path === 'simplesTotalTaxPercent')?.message ?? save.error.message
+    : save.error instanceof Error ? save.error.message : 'Não foi possível salvar a empresa.';
   return <WorkspaceLayout user={user} companies={companies.data} operationCompanyId={editingId} onboarding={companies.data?.length === 0} supportCompanyId={editingId || undefined} onLogout={() => logout.mutate()} loggingOut={logout.isPending}>
     <main id="workspace-main" className="client-workspace__main company-main" tabIndex={-1}>
       <section className="client-panel company-list-panel" aria-labelledby="company-panel-title">
@@ -229,8 +242,9 @@ export function CompanyPage({ user }: { user: User }) {
             <label className="field"><span>CNPJ</span><input value={form.taxId} onChange={(event) => set('taxId', event.target.value)} placeholder="00.000.000/0000-00" disabled={!editable || save.isPending || !!certificate.data} />{certificate.data && <small className="field-hint">Para alterar, desative primeiro o certificado.</small>}</label>
             {field('legalName', 'Razão social', { placeholder: 'Nome legal da empresa', wide: true })}
             {select('simplesNationalOption', 'Opção pelo Simples Nacional', [['1', '1 - Não optante'], ['2', '2 - MEI'], ['3', '3 - ME/EPP'], ['4', '4 - Optante pendente']])}
+            {form.simplesNationalOption === '3' && field('simplesTotalTaxPercent', 'Alíquota do Simples Nacional (tributos aproximados)', { placeholder: '0,00', inputMode: 'decimal', hint: SIMPLES_TOTAL_TAX_HINT, wide: true })}
             {field('email', 'E-mail', { type: 'email', placeholder: 'contato@empresa.com.br' })}
-            {field('accountingEmail', 'E-mail contabilidade', { type: 'email', placeholder: 'contabilidade@escritorio.com.br', hint: 'Recebe os XMLs das notas. Com o envio automático ligado em Configurações, o mês anterior é enviado entre os dias 1 e 5.' })}
+            {field('accountingEmail', 'E-mail contabilidade', { type: 'email', placeholder: 'contabilidade@escritorio.com.br' })}
             {field('phone', 'Telefone / WhatsApp', { placeholder: '(00) 00000-0000' })}
             {field('municipalRegistration', 'Inscrição municipal', { placeholder: 'Número da inscrição', hint: form.simplesNationalOption === '2' ? 'O MEI não precisa informar a inscrição na nota.' : undefined })}
             {select('simplesIbsCbsRegime', 'Como apura os novos impostos (IBS e CBS)', [['1', 'Ambos pelo Simples Nacional'], ['2', 'CBS pelo Simples; IBS pelo regime regular'], ['3', 'Ambos pelo regime regular']], 'Opcional para emissão.')}
@@ -246,7 +260,7 @@ export function CompanyPage({ user }: { user: User }) {
             <label className="field"><span>País</span><select value={form.countryCode} onChange={(event) => set('countryCode', event.target.value)} disabled={!editable || save.isPending}><CountryOptions value={form.countryCode} /></select></label>
           </div>
         </section>
-        {save.isError && <div className="inline-error" role="alert">{save.error instanceof Error ? save.error.message : 'Não foi possível salvar a empresa.'}</div>}
+        {save.isError && <div className="inline-error" role="alert">{saveError}</div>}
         </div>
         <div className="company-form__footer"><span>{modal.mode === 'create' ? 'Clientes e serviços serão independentes por empresa.' : company.data ? `Atualizado em ${new Intl.DateTimeFormat('pt-BR').format(new Date(company.data.updatedAt))}` : ''}</span><div className="company-form__footer-actions"><button className="button button--secondary" type="button" data-workspace-close onClick={closeModal} disabled={save.isPending || postalSubmitting}>Fechar</button>{editable && <button className="button button--primary" type="submit" disabled={save.isPending || postalSubmitting}><Save size={16} /> {save.isPending ? 'Salvando...' : postalSubmitting ? 'Consultando CEP...' : modal.mode === 'create' ? 'Cadastrar empresa' : 'Salvar alterações'}</button>}</div></div>
       </form>}

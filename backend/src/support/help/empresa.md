@@ -12,7 +12,7 @@ O cadastro da **Empresa** guarda os dados de quem emite as notas: identificaçã
 2. Clique em **Novo** para cadastrar uma empresa. Se já tem empresa, clique nela na lista **Empresas cadastradas** para abrir o cadastro.
 3. Em **Identificação**, preencha o **Nome fantasia** (é o nome exibido no sistema; para pessoa física, use o nome profissional), o **Tipo de prestadora** (**Pessoa física** ou **Pessoa jurídica**), a **Razão social** (ou **Nome civil**), o **CNPJ** (ou **CPF**), o **E-mail** e o **Telefone / WhatsApp**.
 4. Em **Endereço**, informe o **CEP**, o **Logradouro**, o **Número**, o **Bairro**, a **Cidade**, a **UF** e o **Código IBGE do município** (7 dígitos). O município é indispensável para a NFS-e.
-5. Em **Dados fiscais**, informe a **Inscrição municipal** (quando houver), o **CNAE principal** e a **Opção pelo Simples Nacional** (**Não optante**, **MEI**, **ME/EPP** ou **Optante pendente**). Para ME/EPP, informe também o **Regime de apuração no Simples**. Confirme o enquadramento com seu contador.
+5. Em **Dados fiscais**, informe a **Inscrição municipal** (quando houver), o **CNAE principal** e a **Opção pelo Simples Nacional** (**Não optante**, **MEI**, **ME/EPP** ou **Optante pendente**). Para ME/EPP, informe também o **Regime de apuração no Simples**. Confirme o enquadramento com seu contador. Se a empresa é **ME/EPP**, preencha a **Alíquota do Simples Nacional (tributos aproximados)**. Ela aparece na nota por exigência da Lei 12.741/2012 e não é a alíquota do ISS. Confirme com seu contador se ele usa a alíquota nominal ou a efetiva do último PGDAS-D. O MEI não preenche esse campo.
 6. Clique em **Cadastrar empresa**. Para uma empresa já existente, o botão é **Salvar alterações**.
 7. Depois de salvar, volte ao cadastro para enviar o certificado digital A1 na seção **Certificado digital** (veja o artigo sobre certificado digital).
 
@@ -22,5 +22,6 @@ Preencher o cadastro não habilita a emissão sozinho: as exigências fiscais s�
 - "Não foi possível salvar a empresa.": leia a mensagem exibida abaixo do formulário e corrija o campo indicado.
 - O CNPJ não pode ser alterado: com certificado ativo, o campo fica bloqueado. Desative o certificado primeiro.
 - A emissão reclama de dados da empresa: confira CNPJ válido, código IBGE do município e a opção pelo Simples Nacional (MEI ou ME/EPP).
+- A emissão pede a Alíquota do Simples Nacional: preencha o campo no cadastro da empresa (só aparece para ME/EPP).
 - Não consigo editar nada: aparece "Você tem acesso de consulta." Alterar os dados da empresa exige a permissão **Alterar dados da empresa**. Fale com o responsável pela conta.
 - Os demais itens do menu aparecem bloqueados: cadastre a primeira empresa para liberá-los.

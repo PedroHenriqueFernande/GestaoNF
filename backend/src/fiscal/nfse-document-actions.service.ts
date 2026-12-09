@@ -108,7 +108,9 @@ export class NfseDocumentActionsService {
         const original = context.dpsSnapshot;
         const current = await this.previews.build(companyId, context.saleId, original.input ?? {}, tx);
         // Editing a sale recreates its items, so item ids are not part of the comparison; only the fiscal content is.
-        const fiscalContent = (snapshot: NfseSnapshot) => canonicalJson([snapshot.groups.map(group => ({ ...group, items: group.items.map(({ id: _id, ...item }) => item) })), snapshot.customer, snapshot.issuer, snapshot.simplesOption, snapshot.specialTaxRegime]);
+        // group.key é hash técnico (inclui o snapshot tributário dos itens) e muda quando esse snapshot muda de forma,
+        // como na limpeza da 0074; o conteúdo do grupo que vai para a nota é comparado campo a campo (Spec Alíquota D30).
+        const fiscalContent = (snapshot: NfseSnapshot) => canonicalJson([snapshot.groups.map(({ key: _key, ...group }) => ({ ...group, items: group.items.map(({ id: _id, ...item }) => item) })), snapshot.customer, snapshot.issuer, snapshot.simplesOption, snapshot.specialTaxRegime]);
         const same = fiscalContent(current) === fiscalContent(original);
         if (!same) throw new ConflictException({ code: 'SALE_CHANGED', message: 'A venda foi alterada depois de abrir a substituição. Emita a nota substituta ou desfaça as alterações para desistir.' });
       }

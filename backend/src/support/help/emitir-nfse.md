@@ -14,6 +14,7 @@ Trocar o Tipo de emissão vale para as próximas emissões. Uma nota já emitida
 ## Antes de emitir
 - **Certificado digital** A1 ativo da empresa, cadastrado em **Cadastros › Empresa** (veja o artigo sobre certificado digital).
 - **Dados fiscais da empresa** completos: CNPJ válido, município com código IBGE e a **Opção pelo Simples Nacional** (MEI ou ME/EPP).
+- Para ME/EPP, a **Alíquota do Simples Nacional (tributos aproximados)** preenchida em **Cadastros › Empresa**.
 - Uma **série da NFS-e** ativa do mesmo ambiente do Tipo de emissão, em **Fiscal › Séries e numeração**. Para a nota real, se o CNPJ já emitiu NFS-e por outro sistema, configure o **Próximo número da DPS** depois do último número usado.
 - O serviço vendido precisa ter o **Código de tributação nacional (cTribNac)** preenchido em **Cadastros › Serviços**.
 - O cliente (tomador) deve ter o cadastro completo, com documento e endereço quando a nota exigir.
@@ -30,6 +31,7 @@ Trocar o Tipo de emissão vale para as próximas emissões. Uma nota já emitida
 ## Problemas comuns
 - "Nota travada, aguarde.": a empresa tem outra nota ou outro cancelamento em processamento. O botão volta a funcionar sozinho quando esse processamento termina. Nenhuma ação é necessária.
 - A emissão foi recusada antes do envio: o aviso lista todas as pendências de uma vez (empresa, cliente, serviço ou série). Corrija o que for indicado e clique em **Emitir NFS-e** de novo.
+- "Informe a Alíquota do Simples Nacional (tributos aproximados) no cadastro da empresa, em Cadastros › Empresa. Ela é diferente da alíquota do ISS.": a empresa é ME/EPP e a alíquota está vazia. Preencha o campo em **Cadastros › Empresa** (ele aparece com a opção ME/EPP) e clique em **Emitir NFS-e** de novo.
 - "Série não encontrada": cadastre ou ative, em **Fiscal › Séries e numeração**, uma série do mesmo ambiente do **Tipo de emissão** da empresa.
 - "Essa numeração já está preenchida, busque a sequência correta para emitir a nota": esse número de DPS já foi usado, normalmente por outro sistema. Em **Fiscal › Séries e numeração**, aumente o **Próximo número da DPS** e emita de novo.
 - Nota não autorizada: quem pediu a emissão vê o motivo numa janela, e todos veem "Não autorizada: …" abaixo do botão do pedido. Depois de fechada em **Entendi**, a janela não volta. Corrija o que for indicado e clique em **Emitir NFS-e** de novo. Cada tentativa usa um número novo. O texto do pedido some quando a nota é autorizada.

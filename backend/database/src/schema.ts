@@ -283,6 +283,8 @@ export const companies = pgTable(
     simplesNationalOption: varchar('simples_national_option', { length: 1 }),
     simplesTaxationRegime: varchar('simples_taxation_regime', { length: 1 }),
     simplesIbsCbsRegime: varchar('simples_ibs_cbs_regime', { length: 1 }),
+    // Alíquota do Simples Nacional (tributos aproximados, pTotTribSN), só usada pela ME/EPP (Spec Alíquota D1).
+    simplesTotalTaxPercent: numeric('simples_total_tax_percent', { precision: 4, scale: 2 }),
     caepfCode: varchar('caepf_code', { length: 14 }),
     specialTaxRegime: varchar('special_tax_regime', { length: 1 }),
     // Tipo de emissão: escolhe o ambiente (e, com ele, a série) usado pela prévia e pela emissão das vendas.
@@ -307,6 +309,8 @@ export const companies = pgTable(
     check('companies_simples_taxation_chk', sql`${table.simplesTaxationRegime} IS NULL OR ${table.simplesTaxationRegime} IN ('1','2','3')`),
     check('companies_special_tax_regime_chk', sql`${table.specialTaxRegime} IS NULL OR ${table.specialTaxRegime} IN ('0','1','2','3','4','5','6','9')`),
     check('companies_simples_ibs_cbs_chk', sql`${table.simplesIbsCbsRegime} IS NULL OR ${table.simplesIbsCbsRegime} IN ('1','2','3')`),
+    // Limite = SIMPLES_TOTAL_TAX_MAX (backend/src/fiscal/simples-regime.ts); o SQL não importa o código.
+    check('companies_simples_total_tax_chk', sql`${table.simplesTotalTaxPercent} IS NULL OR (${table.simplesTotalTaxPercent} > 0 AND ${table.simplesTotalTaxPercent} <= 33)`),
     check('companies_nfse_environment_chk', sql`${table.nfseEnvironment} IN ('HOMOLOGATION','PRODUCTION')`),
     check('companies_caepf_chk', sql`${table.caepfCode} IS NULL OR (${table.kind} = 'PF' AND ${table.caepfCode} ~ '^[0-9]{14}$')`),
     check('companies_status_chk', sql`${table.status} IN ('ACTIVE', 'INACTIVE')`),
@@ -722,7 +726,7 @@ export const saleItems = pgTable(
     nationalTaxCodeSnapshot: varchar('national_tax_code_snapshot', { length: 6 }),
     nbsCodeSnapshot: varchar('nbs_code_snapshot', { length: 9 }),
     taxProfileRevisionId: uuid('tax_profile_revision_id'),
-    taxSnapshot: jsonb('tax_snapshot').$type<{ profileId?: string; profileName: string; effectiveFrom: string; issRatePercent: string | null; pisRatePercent: string | null; cofinsRatePercent: string | null; csllRatePercent: string | null; irRatePercent: string | null; inssRatePercent: string | null; issWithholdingSuggestion: boolean | null }>(),
+    taxSnapshot: jsonb('tax_snapshot').$type<{ profileId?: string; profileName: string; effectiveFrom: string; issRatePercent: string | null; inssRatePercent: string | null; issWithholdingSuggestion: boolean | null }>(),
     quantity: numeric('quantity', { precision: 15, scale: 4 }).notNull(),
     unitPrice: numeric('unit_price', { precision: 15, scale: 2 }).notNull(),
     grossAmount: numeric('gross_amount', { precision: 15, scale: 2 }).notNull(),
@@ -830,10 +834,6 @@ export const nfseTaxProfileRevisions = pgTable('nfse_tax_profile_revisions', {
   revision: integer('revision').notNull(),
   effectiveFrom: date('effective_from').notNull(),
   issRatePercent: numeric('iss_rate_percent', { precision: 7, scale: 4 }),
-  pisRatePercent: numeric('pis_rate_percent', { precision: 7, scale: 4 }),
-  cofinsRatePercent: numeric('cofins_rate_percent', { precision: 7, scale: 4 }),
-  csllRatePercent: numeric('csll_rate_percent', { precision: 7, scale: 4 }),
-  irRatePercent: numeric('ir_rate_percent', { precision: 7, scale: 4 }),
   inssRatePercent: numeric('inss_rate_percent', { precision: 7, scale: 4 }),
   issWithholdingSuggestion: boolean('iss_withholding_suggestion'),
   notes: text('notes'),
@@ -846,7 +846,7 @@ export const nfseTaxProfileRevisions = pgTable('nfse_tax_profile_revisions', {
   foreignKey({ name: 'nfse_tax_revisions_profile_fk', columns: [t.companyId, t.profileId], foreignColumns: [nfseTaxProfiles.companyId, nfseTaxProfiles.id] }).onDelete('restrict'),
   check('nfse_tax_revisions_revision_chk', sql`${t.revision} > 0`),
   check('nfse_tax_revisions_iss_chk', sql`${t.issRatePercent} IS NULL OR ${t.issRatePercent} BETWEEN 0 AND 5`),
-  check('nfse_tax_revisions_rates_chk', sql`(${t.pisRatePercent} IS NULL OR ${t.pisRatePercent} BETWEEN 0 AND 100) AND (${t.cofinsRatePercent} IS NULL OR ${t.cofinsRatePercent} BETWEEN 0 AND 100) AND (${t.csllRatePercent} IS NULL OR ${t.csllRatePercent} BETWEEN 0 AND 100) AND (${t.irRatePercent} IS NULL OR ${t.irRatePercent} BETWEEN 0 AND 100) AND (${t.inssRatePercent} IS NULL OR ${t.inssRatePercent} BETWEEN 0 AND 100)`),
+  check('nfse_tax_revisions_inss_chk', sql`${t.inssRatePercent} IS NULL OR ${t.inssRatePercent} BETWEEN 0 AND 100`),
 ]);
 
 export const nfseDps = pgTable('nfse_dps', {
