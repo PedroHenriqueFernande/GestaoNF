@@ -154,12 +154,9 @@ processo, não da sessão). Um cliente na mesma bridge consegue entregar um POST
 5. Emita, na seção de chaves do dashboard (`/api/keys`), uma chave de sessão da sessão acima com `read` e `send` e com
    `control`, `setting`, `app` e `delete` desligados. Ela é o `NERO_WAHA_API_KEY`. Nunca use a chave administrativa aqui.
    O formato exato do pedido de emissão e o efeito de cada permissão são **a confirmar na homologação**.
-6. Confira os **eventos do webhook da sessão**. O padrão global (`WHATSAPP_HOOK_EVENTS` no `compose.waha.yaml`) é
-   `message,message.ack,session.status,poll.vote,poll.vote.failed`, mas a configuração de webhook **da própria sessão** pode
-   sobrescrevê-lo. Uma sessão criada antes da Etapa 7 (por exemplo, a `default` de desenvolvimento) só tem os três eventos
-   antigos: edite-a no dashboard (ou recrie o webhook da sessão) para listar também `poll.vote` e `poll.vote.failed`, com a
-   mesma URL e o mesmo HMAC. Sem esses dois eventos, o voto na enquete não chega e a proposta só pode ser decidida pela
-   resposta digitada. Reiniciar o contêiner **não** atualiza o webhook de uma sessão já salva.
+6. Confira os **eventos do webhook da sessão**: `message`, `message.ack` e `session.status`. Desde 08/12/2026 a confirmação
+   não usa enquete; se a sessão ainda listar `poll.vote` e `poll.vote.failed`, eles chegam e são ignorados (`EVENT_TYPE`).
+   Pode removê-los no dashboard. Reiniciar o contêiner **não** atualiza o webhook de uma sessão já salva.
 7. Verifique que a mídia só é servida com chave (uma GET em `/api/files/...` sem chave deve ser recusada) antes de liberar o fluxo.
 
 O contêiner não cria sessão sozinho e imprime QR nos logs: `WAHA_PRINT_QR=false`. `WHATSAPP_RESTART_ALL_SESSIONS=true` só
@@ -227,7 +224,7 @@ Sequência: parar API e worker, aplicar migrations, `status`, `activate ... --ap
 
 | Item | Limite |
 |---|---|
-| Webhook | Corpo de até 256 KiB; HMAC SHA-512 sobre os bytes recebidos; eventos usados: `message`, `message.ack`, `session.status`, `poll.vote`, `poll.vote.failed` (votos usam o mesmo HMAC) |
+| Webhook | Corpo de até 256 KiB; HMAC SHA-512 sobre os bytes recebidos; eventos usados: `message`, `message.ack`, `session.status` (votos de enquete são ignorados) |
 | Resposta do WAHA lida pelo GestãoNF | 64 KiB |
 | PDF de relatório | 25 MiB por arquivo e 250 MiB no total por ambiente, cifrado (AES-256-GCM) no PostgreSQL por até 1 h e apagado no desfecho |
 | Corpo de `sendFile` (base64) | Limite efetivo do WAHA **a confirmar na homologação** |
@@ -323,31 +320,31 @@ permissões restritas. Da Etapa 7, também: o formato real do voto (`me.id` no e
 `message` para o voto** e se o `replyTo.id` vem preenchido ao citar o resumo e a enquete. Divergência nos três primeiros
 volta ao Arquiteto antes de qualquer ajuste; citação sem ID só reapresenta a proposta. Até lá, A8 permanece pendente.
 
-## 15. Decisão da proposta: enquete e resposta digitada
+## 15. Decisão da proposta: resposta escrita (sem enquete)
 
-No WAHA a proposta do Nero chega como **duas mensagens**: o resumo em texto (sem comando nem código) e, logo depois, a enquete
-"Posso gravar?" com as opções `Confirmar`, `Corrigir` e `Cancelar` (opção única). A enquete só é enviada depois de o resumo ter
-saído e só enquanto a proposta continuar pendente e no prazo; senão a saída termina `CANCELED` (`PREDECESSOR_NOT_SENT`,
-`PREDECESSOR_UNKNOWN` ou `PROPOSAL_CLOSED`). Na Meta, nada muda: os botões continuam e uma enquete nunca é enviada por lá.
+Desde 08/12/2026 o Nero **não usa enquete** (decisão do dono do produto). No WAHA a proposta chega como **uma mensagem**: o
+resumo em texto, que termina com "Responda *sim* para gravar ou me diga o que mudar. Vale por N minutos." O usuário responde
+escrevendo ou por áudio (a transcrição vale como texto). Na Meta, nada muda: os botões continuam.
 
-- **Voto.** `poll.vote` com a opção escolhida decide a proposta. A primeira decisão vence: trocar o voto depois não regrava.
-  `poll.vote.failed` (o WhatsApp não conseguiu ler o voto) reapresenta a proposta.
-- **Resposta digitada.** Só o vocabulário fechado decide: `sim`, `ok`, `pode`, `confirmar`, `confirmo`, `confirma`, `grava`,
-  `gravar`, `pode gravar`, `pode confirmar`, `pode lançar`, `pode salvar`, `sim pode gravar` (confirmam); `cancelar`, `cancela`,
-  `cancelo`, `não`, `não grava`, `deixa pra lá`, `esquece` (cancelam); `corrigir`, `corrige`, `quero corrigir` (corrigem).
-  Caixa, acento, pontuação final e emojis de polegar, "feito" ou oração no fim são ignorados. Outras frases ("beleza", "pode
-  ser", "sim, mas muda o valor") vão ao modelo e nada é gravado.
-- **Condições da resposta digitada.** A mensagem precisa estar sozinha na rajada e ser texto; a proposta, pendente e no prazo;
-  o resumo, entregue (`SENT`, `DELIVERED` ou `READ`) antes do horário da mensagem; e nenhuma outra fala do Nero pode ter vindo
-  depois da proposta, a menos que a mensagem **cite** o resumo, a enquete ou o texto com código. Fora disso a proposta é
-  reapresentada (resumo e nova enquete).
+- **Primeira camada: lista fixa.** Uma lista ampliada de respostas curtas decide sem custo: `sim`, `claro`, `pode`, `pode
+  gravar`, `mete bronca`, `manda ver`, `bora`, `beleza`, `fechado`, `isso mesmo`... (confirmam); `não`, `cancela`, `deixa
+  quieto`, `melhor não`, `esquece`... (cancelam); `corrige`, `quero mudar`, `tá errado`... (corrigem). A lista completa está em
+  `typedDecision` (`waha-action-command.ts`). Caixa, acento, pontuação final e emojis de polegar, "feito" ou oração no fim são ignorados.
+- **Segunda camada: classificador.** Fora da lista, uma resposta de até 120 caracteres vai a um classificador
+  (`DecisionClassifier`): o modelo, sem ferramentas, lê só o texto do usuário e responde `CONFIRMAR`, `CANCELAR`, `CORRIGIR`
+  ou `OUTRO`. "Sim, mas muda o valor" é `CORRIGIR`; na dúvida, `OUTRO`. `OUTRO`, erro ou modelo desligado não decidem: a
+  mensagem segue para a conversa normal e nada é gravado. O classificador só roda quando as condições abaixo já estão atendidas.
+- **Condições da resposta.** A mensagem precisa estar sozinha na rajada (texto ou áudio); a proposta, pendente e no prazo; o
+  resumo, entregue (`SENT`, `DELIVERED` ou `READ`) antes do horário da mensagem; e nenhuma outra fala do Nero pode ter vindo
+  depois da proposta, a menos que a mensagem **cite** o resumo. Com mais de uma proposta pendente, só vale citando o resumo de
+  uma delas. Se uma palavra da lista chega fora dessas condições, a proposta é reapresentada ("Antes de gravar, confira a
+  proposta que está valendo:").
 - **"ok" e o vínculo.** Com um vínculo de empresa pendente de confirmação no GestãoNF, "ok" segue o fluxo do vínculo (orientação
   para confirmar na tela) e **não** decide a proposta.
-- **Reapresentação.** No máximo **3 enquetes** por proposta. Depois da terceira, ou se uma enquete terminar `FAILED`, o último
-  recurso é um texto com os comandos `CONFIRMAR <código>`, `CORRIGIR <código>` e `CANCELAR <código>`. O código só existe nesse
-  recurso e na mensagem enviada: no banco fica só o hash. Com o código já enviado, o Nero não manda outro.
-- **Logs.** Eventos `waha_poll_*` (`waha_poll_vote_unmatched`, `waha_poll_vote_failed`, `waha_poll_code_fallback`) e
-  `waha_typed_decision_refused` (com o motivo: `NOT_SEEN`, `NOT_LAST`, `QUOTE_MISMATCH`, `NOT_PENDING`) trazem só o ID interno
-  da proposta e o motivo, nunca o texto, o código, o telefone ou o rótulo da opção.
-- **O que se guarda de um voto.** Apenas o ID da enquete, o verbo e se a leitura falhou. As opções recebidas e o corpo de uma
-  mensagem citada nunca são gravados; de uma citação guarda-se só o ID.
+- **Legado.** Enquetes antigas ainda na fila são canceladas sem envio (`POLL_DISCONTINUED`); um voto antigo já gravado na
+  inbox termina sem resposta (`POLL_DISCONTINUED`). O Nero não gera mais códigos de confirmação; um comando
+  `CONFIRMAR <código>` recebido só encontra propostas antigas, já vencidas.
+- **Logs.** `waha_typed_decision_refused` (motivo: `NOT_SEEN`, `NOT_LAST`, `QUOTE_MISMATCH`, `NOT_PENDING`),
+  `nero_reply_classified` (o verbo ou `OUTRO`) e `nero_decision_classifier_failed` trazem só IDs internos e o motivo, nunca o
+  texto, o telefone ou o código.
+- **O que se guarda de uma citação.** Só o ID da mensagem citada, nunca o corpo dela.

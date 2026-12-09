@@ -1,7 +1,7 @@
 import { NFSE_ENVIRONMENTS, type NfseEnvironment } from './nfse-environments.js';
-import { ACCESS_KEY_PATTERN, NFSE_LAYOUT_VERSION, fiscalTimestamp, parseFiscalXml, signXml, tag, validateFiscalXml, type SignatureProfile } from './nfse-contract.js';
+import { ACCESS_KEY_PATTERN, fiscalTimestamp, parseFiscalXml, signXml, tag, validateFiscalXml, type SignatureProfile } from './nfse-contract.js';
 
-/** Event contract for the national NFS-e (pedRegEvento / evento v1.01, Produção Restrita 20261124). */
+/** Event contract for the national NFS-e (pedRegEvento / evento); versão do leiaute pelo registro do ambiente (D16). */
 export const NFSE_NS = 'http://www.sped.fazenda.gov.br/nfse';
 export const CANCELLATION_EVENT = '101101';
 export const SUBSTITUTION_CANCELLATION_EVENT = '105102';
@@ -22,7 +22,8 @@ export function buildCancellationRequest(input: { accessKey: string; authorTaxId
   if (reasonText.length < 15 || reasonText.length > 255) throw new Error('A justificativa do cancelamento deve ter de 15 a 255 caracteres.');
   if (!/^[0-9A-Z]{14}$/.test(input.authorTaxId)) throw new Error('CNPJ do autor do evento inválido.');
   const id = eventIdentifier(input.accessKey);
-  return `<?xml version="1.0" encoding="UTF-8"?><pedRegEvento xmlns="${NFSE_NS}" versao="${NFSE_LAYOUT_VERSION}"><infPedReg Id="${id}">${tag('tpAmb', NFSE_ENVIRONMENTS[input.environment].tpAmb)}${tag('verAplic', 'GestaoNF-1.0')}${tag('dhEvento', fiscalTimestamp(input.at))}${tag('CNPJAutor', input.authorTaxId)}${tag('chNFSe', input.accessKey)}<e101101>${tag('xDesc', 'Cancelamento de NFS-e')}${tag('cMotivo', input.reasonCode)}${tag('xMotivo', reasonText)}</e101101></infPedReg></pedRegEvento>`;
+  const { tpAmb, layoutVersion } = NFSE_ENVIRONMENTS[input.environment];
+  return `<?xml version="1.0" encoding="UTF-8"?><pedRegEvento xmlns="${NFSE_NS}" versao="${layoutVersion}"><infPedReg Id="${id}">${tag('tpAmb', tpAmb)}${tag('verAplic', 'GestaoNF-1.0')}${tag('dhEvento', fiscalTimestamp(input.at))}${tag('CNPJAutor', input.authorTaxId)}${tag('chNFSe', input.accessKey)}<e101101>${tag('xDesc', 'Cancelamento de NFS-e')}${tag('cMotivo', input.reasonCode)}${tag('xMotivo', reasonText)}</e101101></infPedReg></pedRegEvento>`;
 }
 
 export function signEvent(xml: string, key: string, cert: string, profile: SignatureProfile) {

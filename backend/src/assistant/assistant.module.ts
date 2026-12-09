@@ -26,6 +26,7 @@ import { UsersModule } from '../users/users.module.js';
 import { UsersService } from '../users/users.service.js';
 import { WhatsAppModule } from '../whatsapp/whatsapp.module.js';
 import { ActionService } from './actions/action.service.js';
+import { DecisionClassifier } from './actions/decision-classifier.js';
 import { AgentOrchestrator } from './agent-orchestrator.service.js';
 import { AudioTranscriptionService } from './audio/audio-transcription.service.js';
 import { NERO_TRANSCRIBER, OpenAITranscriber } from './audio/transcriber.js';
@@ -70,7 +71,7 @@ import { ToolRegistry } from './tools/registry.js';
     AudioTranscriptionService,
     NeroDocumentDelivery,
     ReceivedMediaService,
-    ConversationService, NeroRetentionService, ActionService, AgentOrchestrator, NiloService,
+    ConversationService, NeroRetentionService, ActionService, DecisionClassifier, AgentOrchestrator, NiloService,
   ],
   exports: [NiloService, ConversationService, NeroRetentionService],
 })

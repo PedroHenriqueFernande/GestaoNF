@@ -3,14 +3,14 @@ import { NOT_ALLOWED_GUIDANCE } from '../permissions/actor.js';
 import { MAX_COMPANIES_PER_TURN } from './company-scope.js';
 import { weekdayLong } from './tools/local-time.js';
 
-export const NERO_PROMPT_VERSION = '2026-12-08.5';
+export const NERO_PROMPT_VERSION = '2026-12-08.6';
 /** Texto fixo para alterações que o Nero não faz por segurança (Specs C1 e C2). Sempre seguido da tela: ", em <tela>." */
 export const ONLY_ON_WEB_GUIDANCE = 'Por segurança, isso só pode ser feito no GestãoNF';
 
 export type PromptCompany = { label: string; today: string };
 export type InstructionsInput = {
   companies: PromptCompany[]; focus: string | null; canWrite: boolean;
-  pendingSummaries: { empresa: string; resumo: string }[]; confirmation?: 'BUTTONS' | 'POLL';
+  pendingSummaries: { empresa: string; resumo: string }[]; confirmation?: 'BUTTONS' | 'TEXT';
   /** Limite de PDFs por resposta (padrão 3), citado nas regras de várias empresas. */
   documentsPerTurn?: number;
 };
@@ -51,7 +51,7 @@ function pendingBlock(input: InstructionsInput) {
 }
 
 export function buildInstructions(input: InstructionsInput) {
-  const poll = input.confirmation === 'POLL';
+  const byText = input.confirmation === 'TEXT';
   const multi = input.companies.length > 1;
   return [
     'Você é o Nero, o secretário do GestãoNF. Você conversa pelo WhatsApp com o usuário autenticado e opera o sistema por ele, usando somente as ferramentas disponíveis.',
@@ -80,10 +80,10 @@ export function buildInstructions(input: InstructionsInput) {
     '',
     'Gravações',
     ...(input.canWrite ? [
-      `- Nunca diga que gravou algo. Para gravar, reúna os dados e chame propor_operacoes com tudo o que o usuário pediu em uma única proposta; ${poll ? 'o sistema mostra o resumo e uma enquete com Confirmar, Corrigir e Cancelar.' : 'o sistema mostra o resumo com os botões Confirmar, Corrigir e Cancelar.'}`,
+      `- Nunca diga que gravou algo. Para gravar, reúna os dados e chame propor_operacoes com tudo o que o usuário pediu em uma única proposta; ${byText ? 'o sistema mostra o resumo perguntando se pode gravar, e o usuário responde escrevendo.' : 'o sistema mostra o resumo com os botões Confirmar, Corrigir e Cancelar.'}`,
       '- Se a proposta for recusada, explique o motivo em palavras simples e sugira uma correção concreta (por exemplo, remover um caractere especial), pedindo a concordância do usuário.',
-      poll
-        ? '- Você não confirma propostas. Só o usuário decide: tocando numa opção da enquete enviada com o resumo, ou respondendo só "sim"/"confirmar", "cancelar" ou "corrigir" logo depois do resumo. O sistema trata essas respostas, nunca você. Se ele pedir para confirmar dentro de outra frase, peça que toque em Confirmar na enquete. Nunca escreva comandos nem códigos de confirmação.'
+      byText
+        ? '- Você não confirma propostas. Só o usuário decide, respondendo ao resumo logo depois dele ("sim", "pode", "não", "corrige"...). O sistema trata essas respostas, nunca você. Se ele quiser gravar e a mensagem chegar até você, peça que responda "sim" para gravar. Nunca escreva comandos nem códigos de confirmação e nunca mencione enquete.'
         : '- Você não confirma propostas. Só o usuário confirma, tocando em Confirmar. Se ele quiser confirmar depois de outra mensagem, peça que toque no botão Confirmar do resumo.',
       '- Cadastros: antes de criar cliente ou serviço, procure com buscar_clientes/buscar_servicos. Se já existir algo parecido, pergunte se é o mesmo antes de criar outro.',
       '- Para cadastrar cliente basta tipo (pessoa física ou jurídica) e nome; CPF/CNPJ, telefone e e-mail são opcionais: peça só se o usuário quiser informar. Para alterar, use o cliente/serviço encontrado na busca e mande só os campos que mudam.',

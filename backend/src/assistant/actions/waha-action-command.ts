@@ -1,37 +1,19 @@
 // backend/src/assistant/actions/waha-action-command.ts
-import { createHash, randomInt } from 'node:crypto';
+import { createHash } from 'node:crypto';
 
-/** Crockford Base32 (sem I, L, O, U): dez caracteres uniformes dão 50 bits por referência. */
-export const WAHA_REFERENCE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-export const WAHA_REFERENCE_LENGTH = 10;
 export const WAHA_VERBS = ['CONFIRMAR', 'CORRIGIR', 'CANCELAR'] as const;
 export type WahaVerb = typeof WAHA_VERBS[number];
-/** Enquete que apresenta a proposta (opção única). Os rótulos são exatamente o que o WhatsApp devolve no voto. */
-export const WAHA_PROPOSAL_POLL = { name: 'Posso gravar?', options: ['Confirmar', 'Corrigir', 'Cancelar'] } as const;
-const POLL_VERBS = new Map<string, WahaVerb>([['Confirmar', 'CONFIRMAR'], ['Corrigir', 'CORRIGIR'], ['Cancelar', 'CANCELAR']]);
-/** Rótulo exato devolvido pelo WhatsApp; nada de normalizar caixa ou acento. */
-export const pollOptionVerb = (label: string): WahaVerb | null => POLL_VERBS.get(label) ?? null;
-/** `messageType` da entrada que representa um voto (ou a falha de leitura dele). */
-export const WAHA_POLL_VOTE_TYPE = 'poll_vote';
 export type ParsedWahaCommand = { verb: WahaVerb; reference: string };
 /**
- * O que a entrada WAHA guarda de uma decisão: o comando com código (verbo e hash, nunca a referência em claro), o voto na
- * enquete (verbo e enquete) ou a falha de leitura do voto.
+ * Comando com código (verbo e hash, nunca a referência em claro) guardado na entrada WAHA. O Nero não gera mais códigos
+ * (a confirmação é por resposta escrita); um comando recebido só encontra propostas antigas, já vencidas.
  */
-export type StoredWahaCommand =
-  | { kind: 'REFERENCE'; verb: WahaVerb; hash: string }
-  | { kind: 'POLL_VOTE'; verb: WahaVerb; pollMessageId: string }
-  | { kind: 'POLL_VOTE_FAILED'; pollMessageId: string };
+export type StoredWahaCommand = { kind: 'REFERENCE'; verb: WahaVerb; hash: string };
 /** Texto de histórico de um comando válido (sem a referência). */
 export const WAHA_COMMAND_HISTORY_REFERENCE = '[referência]';
 
-/** Cada caractere vem de `randomInt(32)`: sem viés de módulo. `pick` só existe para os testes do gerador. */
-export const newWahaActionReference = (pick: (max: number) => number = randomInt) =>
-  Array.from({ length: WAHA_REFERENCE_LENGTH }, () => WAHA_REFERENCE_ALPHABET[pick(WAHA_REFERENCE_ALPHABET.length)]).join('');
-
 // Sem a flag `u`: no modo não Unicode, `i` nunca casa um caractere não ASCII com um ASCII (ex.: "ſ" não vira "S").
 const COMMAND = /^(CONFIRMAR|CORRIGIR|CANCELAR)[ \t]+([0-9ABCDEFGHJKMNPQRSTVWXYZ]{10})$/i;
-const BARE_CONTROL = /^(?:CONFIRMAR|CORRIGIR|CANCELAR)(?:[ \t]+\S+)?$/i;
 const EMBEDDED = /\b(CONFIRMAR|CORRIGIR|CANCELAR)([ \t]+)[0-9ABCDEFGHJKMNPQRSTVWXYZ]{10}\b/gi;
 const PRINTABLE_ASCII = /^[\x20-\x7e\t\r\n]*$/;
 
@@ -45,13 +27,6 @@ export function parseWahaCommand(text: string | null | undefined): ParsedWahaCom
   if (!PRINTABLE_ASCII.test(trimmed)) return null;
   const match = COMMAND.exec(trimmed);
   return match ? { verb: match[1].toUpperCase() as WahaVerb, reference: match[2].toUpperCase() } : null;
-}
-
-/** Verbo de controle sem referência válida (ou com um único complemento inválido): recusa segura quando há proposta. */
-export function isBareWahaControl(text: string | null | undefined): boolean {
-  if (typeof text !== 'string') return false;
-  const trimmed = text.trim();
-  return PRINTABLE_ASCII.test(trimmed) && BARE_CONTROL.test(trimmed) && parseWahaCommand(trimmed) === null;
 }
 
 /** O hash separa o domínio: o mesmo texto em outro uso nunca produz o mesmo valor. */
@@ -79,27 +54,39 @@ export const wahaCommandHistoryText = (verb: WahaVerb) => `${verb} ${WAHA_COMMAN
 /** Lê a decisão guardada no payload tipado da entrada WAHA. Qualquer outra forma (inclusive Meta) é ignorada. */
 export function storedWahaCommand(payload: unknown): StoredWahaCommand | null {
   if (!payload || typeof payload !== 'object') return null;
-  const { source, command, vote } = payload as { source?: unknown; command?: { verb?: unknown; hash?: unknown } | null; vote?: { pollMessageId?: unknown; verb?: unknown; failed?: unknown } | null };
+  const { source, command } = payload as { source?: unknown; command?: { verb?: unknown; hash?: unknown } | null };
   if (source !== 'WAHA') return null;
-  if (vote && typeof vote === 'object' && typeof vote.pollMessageId === 'string' && vote.pollMessageId) {
-    if (vote.failed === true) return { kind: 'POLL_VOTE_FAILED', pollMessageId: vote.pollMessageId };
-    return WAHA_VERBS.includes(vote.verb as WahaVerb) ? { kind: 'POLL_VOTE', verb: vote.verb as WahaVerb, pollMessageId: vote.pollMessageId } : null;
-  }
   if (!command || typeof command !== 'object') return null;
   const { verb, hash } = command;
   if (!WAHA_VERBS.includes(verb as WahaVerb) || typeof hash !== 'string' || !/^[0-9a-f]{64}$/.test(hash)) return null;
   return { kind: 'REFERENCE', verb: verb as WahaVerb, hash };
 }
 
+const CONFIRM_WORDS = [
+  'sim', 's', 'ss', 'sim sim', 'yes', 'ok', 'okay', 'ok pode', 'ok pode gravar', 'pode', 'pode sim', 'sim pode', 'pode ser', 'confirmar', 'confirmo', 'confirma',
+  'confirmado', 'sim confirmo', 'grava', 'gravar', 'grava ai', 'pode gravar', 'pode gravar sim', 'sim pode gravar', 'pode confirmar', 'pode lancar', 'lanca', 'lanca ai',
+  'pode salvar', 'salva', 'pode seguir', 'segue', 'pode prosseguir', 'prossiga', 'pode mandar', 'manda', 'manda ver', 'manda bala', 'mete bronca', 'mete ficha',
+  'bora', 'bora la', 'vamos', 'vamo', 'vai', 'claro', 'claro que sim', 'com certeza', 'certeza', 'positivo', 'isso', 'isso mesmo', 'isso ai', 'exato', 'certo',
+  'ta certo', 'esta certo', 'tudo certo', 'correto', 'perfeito', 'beleza', 'blz', 'fechado', 'fechou', 'show', 'top', 'otimo', 'tranquilo', 'aham', 'uhum',
+  'sim por favor', 'sim pfv', 'por favor',
+];
+const CANCEL_WORDS = [
+  'cancelar', 'cancela', 'cancela ai', 'cancelo', 'nao', 'n', 'no', 'nao nao', 'nao grava', 'nao pode', 'nao quero', 'nao precisa', 'agora nao', 'melhor nao',
+  'negativo', 'nem', 'deixa', 'deixa pra la', 'deixa quieto', 'esquece', 'esquece isso', 'para', 'pare',
+];
+const CORRECT_WORDS = ['corrigir', 'corrige', 'corrige ai', 'quero corrigir', 'mudar', 'muda', 'quero mudar', 'alterar', 'altera', 'quero alterar', 'errado', 'ta errado', 'esta errado', 'nao esta certo', 'nao ta certo'];
 const TYPED_DECISIONS = new Map<string, WahaVerb>([
-  ...['sim', 'ok', 'pode', 'confirmar', 'confirmo', 'confirma', 'grava', 'gravar', 'pode gravar', 'pode confirmar', 'pode lancar', 'pode salvar', 'sim pode gravar'].map((text) => [text, 'CONFIRMAR'] as const),
-  ...['cancelar', 'cancela', 'cancelo', 'nao', 'nao grava', 'deixa pra la', 'esquece'].map((text) => [text, 'CANCELAR'] as const),
-  ...['corrigir', 'corrige', 'quero corrigir'].map((text) => [text, 'CORRIGIR'] as const),
+  ...CONFIRM_WORDS.map((text) => [text, 'CONFIRMAR'] as const),
+  ...CANCEL_WORDS.map((text) => [text, 'CANCELAR'] as const),
+  ...CORRECT_WORDS.map((text) => [text, 'CORRIGIR'] as const),
 ]);
 // Pontuação final, polegar, "feito", mão em oração, "ok" e variações de tom de pele/seletor de emoji.
 const TRAILING = /(?:\s|[.!]|\u{1F44D}|✅|✔|\u{1F44C}|\u{1F64F}|\u{FE0F}|[\u{1F3FB}-\u{1F3FF}])+$/u;
 
-/** Vocabulário fechado da resposta digitada. Fora dele: `null` (vai ao modelo). Nunca interpreta frases. */
+/**
+ * Vocabulário fechado da resposta digitada (primeira camada, sem custo). Fora dele: `null`, e a resposta curta pode ir ao
+ * classificador (`DecisionClassifier`). Nunca interpreta frases.
+ */
 export function typedDecision(text: string | null | undefined): WahaVerb | null {
   if (typeof text !== 'string' || text.length > 40) return null;
   const normalized = text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
@@ -112,12 +99,4 @@ export function storedQuote(payload: unknown): string | null | undefined {
   const quote = (payload as { quote?: { messageId?: unknown } } | null)?.quote;
   if (!quote || typeof quote !== 'object') return undefined;
   return typeof quote.messageId === 'string' ? quote.messageId : null;
-}
-
-/** Abertura do recurso final: a enquete não funcionou e o usuário decide por comando com código. */
-export const WAHA_CODE_FALLBACK_INTRO = 'A enquete não funcionou por aqui. Para decidir, envie só um destes comandos:';
-
-/** Texto enviado ao usuário com os três comandos da proposta. A referência só existe aqui e no hash. */
-export function wahaCommandLines(reference: string) {
-  return WAHA_VERBS.map((verb) => `${verb} ${reference}`).join('\n');
 }

@@ -116,7 +116,7 @@ export class ActionService {
     }
     const labels = dryResults.map((result) => result.label);
     const lines = operations.map((operation, index) => dryResults[index]?.summary ?? this.registry.write(operation.tool)!.summarize(operation.args, labels));
-    const summary = buildSummary(ctx.companyName, lines, ttlMinutes(), ctx.confirmation === 'POLL' ? 'POLL' : 'BUTTONS');
+    const summary = buildSummary(ctx.companyName, lines, ttlMinutes(), ctx.confirmation === 'TEXT' ? 'TEXT' : 'BUTTONS');
     if (summary.length > 1024) {
       return { ok: false, cause: { kind: 'VALIDATION', operationIndex: null, operation: null, message: 'O resumo ficou grande demais para uma confirmação. Divida em partes menores.', fields: [] } };
     }
@@ -205,17 +205,6 @@ export class ActionService {
     return action ?? null;
   }
 
-  /**
-   * Grava o hash da referência na proposta, no mesmo commit da resposta WAHA. Atualização condicional: só a proposta
-   * ainda pendente, válida e sem referência recebe o hash. Colisão do índice único sobe como violação de unicidade.
-   */
-  async bindReference(tx: Pick<DbExecutor, 'update'>, actionId: string, hash: string) {
-    const rows = await tx.update(assistantActions).set({ confirmationTokenHash: hash, updatedAt: new Date() })
-      .where(and(eq(assistantActions.id, actionId), eq(assistantActions.status, 'AWAITING_CONFIRMATION'), gt(assistantActions.confirmationExpiresAt, new Date()), isNull(assistantActions.confirmationTokenHash)))
-      .returning({ id: assistantActions.id });
-    return rows.length > 0;
-  }
-
   /** Trava a proposta pendente e válida até o commit da saída que a apresenta (a confirmação usa FOR UPDATE). */
   async holdPending(tx: Pick<DbExecutor, 'select'>, actionId: string) {
     const [row] = await tx.select({ id: assistantActions.id }).from(assistantActions)
@@ -224,23 +213,10 @@ export class ActionService {
     return Boolean(row);
   }
 
-  /** Proposta apresentada pela enquete `pollMessageId`, só no mesmo escopo (conexão, ativação, destinatário, vínculo, conversa, empresa, usuário). */
-  async byPoll(pollMessageId: string, scope: DecisionScope) {
-    if (!scope.companyIds.length) return null;
-    const [row] = await this.database.db.select({ action: assistantActions }).from(whatsappOutboundMessages)
-      .innerJoin(assistantActions, eq(assistantActions.id, whatsappOutboundMessages.assistantActionId))
-      .where(and(eq(whatsappOutboundMessages.connectionId, scope.connectionId), eq(whatsappOutboundMessages.providerMessageId, pollMessageId),
-        eq(whatsappOutboundMessages.messageType, 'POLL'), eq(whatsappOutboundMessages.activationId, scope.activationId),
-        eq(whatsappOutboundMessages.linkId, scope.linkId), eq(whatsappOutboundMessages.recipientId, scope.recipientId),
-        eq(whatsappOutboundMessages.conversationId, scope.conversationId), eq(assistantActions.conversationId, scope.conversationId),
-        inArray(assistantActions.companyId, scope.companyIds), eq(assistantActions.userId, scope.userId))).limit(1);
-    return row?.action ?? null;
-  }
-
   /**
    * Condições da resposta digitada (Spec 5.4): proposta pendente e no prazo; resumo da apresentação vigente entregue antes do
-   * horário da mensagem; e, sem citação, nenhuma outra fala do Nero depois dela. Com citação, ela precisa apontar o resumo ou
-   * a enquete (ou o texto do recurso com código) da apresentação vigente.
+   * horário da mensagem; e, sem citação, nenhuma outra fala do Nero depois dela. Com citação, ela precisa apontar o resumo
+   * da apresentação vigente.
    */
   async typedDecisionCheck(actionId: string, scope: DecisionScope, inbound: { occurredAt: Date; quote: string | null | undefined }): Promise<TypedDecisionCheck> {
     const db = this.database.db, m = whatsappOutboundMessages;

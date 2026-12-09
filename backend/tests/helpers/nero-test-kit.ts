@@ -45,7 +45,7 @@ export async function createNeroContext(db: TestDb, input: { userId: string; com
   const [run] = await db.insert(s.assistantRuns).values({ inboxEventId: event.id, linkId: link.id, companyId: input.companyId, userId: input.userId, model: 'test' }).returning();
   const [conversation] = await db.insert(s.neroConversations).values({ linkId: link.id, userId: input.userId }).returning();
   const ctx = await loadExecutionContext(db, {
-    channel: 'WHATSAPP', confirmation: 'POLL', userId: input.userId, companyId: input.companyId, companyLinkId: randomUUID(),
+    channel: 'WHATSAPP', confirmation: 'TEXT', userId: input.userId, companyId: input.companyId, companyLinkId: randomUUID(),
     companyName: input.companyName, linkId: link.id, conversationId: conversation.id, runId: run.id,
   });
   if (!ctx) throw new Error('Usuário sem acesso à empresa do contexto');

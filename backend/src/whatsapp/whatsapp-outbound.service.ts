@@ -1,8 +1,7 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { integrationOutbox, whatsappConnections, whatsappOutboundMessages } from '@gestaonf/database/schema';
-import { and, eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.module.js';
-import { WAHA_PROPOSAL_POLL } from '../assistant/actions/waha-action-command.js';
 import type { OutboundButton } from './meta-cloud.client.js';
 import { associateWahaStaging } from './waha-pdf-staging.js';
 
@@ -51,7 +50,6 @@ export class WhatsAppOutboundService {
     | { messageType: 'TEXT' }
     | { messageType: 'INTERACTIVE'; buttons: OutboundButton[] }
     | { messageType: 'DOCUMENT'; document: OutboundDocument; predecessorLogicalKey?: string }
-    | { messageType: 'POLL'; predecessorLogicalKey: string }
   ), transaction?: Executor) {
     const insert = async (tx: Executor) => {
       // Geração da conexão no momento do enfileiramento: o consumidor recusa a saída se a ativação mudar.
@@ -118,21 +116,5 @@ export class WhatsAppOutboundService {
       if (!type || !document.fileName.toLowerCase().endsWith(OUTBOUND_DOCUMENT_TYPES[type])) throw new BadRequestException('Documento inválido');
     }
     return this.enqueue({ ...input, messageType: 'DOCUMENT' }, transaction);
-  }
-
-  /**
-   * Enquete "Posso gravar?" que apresenta uma proposta (WAHA). Só sai depois do resumo (`predecessorLogicalKey`) e só se a
-   * proposta seguir pendente; o contexto obrigatório permite revalidar o acesso no worker.
-   */
-  async enqueuePoll(input: OutboundInput & { assistantActionId: string; predecessorLogicalKey: string }, transaction?: Executor) {
-    if (!input.chatId || !input.linkId || !input.conversationId || !input.assistantActionId) throw new BadRequestException('Enquete exige chat, vínculo, conversa e proposta');
-    return this.enqueue({ ...input, body: WAHA_PROPOSAL_POLL.name, messageType: 'POLL' }, transaction);
-  }
-
-  /** Enquetes já criadas para a proposta (limita a reapresentação) e se alguma terminou em falha. */
-  async proposalPolls(actionId: string) {
-    const [row] = await this.database.db.select({ total: sql<number>`count(*)::int`, failed: sql<number>`(count(*) filter (where ${whatsappOutboundMessages.status} = 'FAILED'))::int` })
-      .from(whatsappOutboundMessages).where(and(eq(whatsappOutboundMessages.assistantActionId, actionId), eq(whatsappOutboundMessages.messageType, 'POLL')));
-    return { total: row?.total ?? 0, failed: (row?.failed ?? 0) > 0 };
   }
 }

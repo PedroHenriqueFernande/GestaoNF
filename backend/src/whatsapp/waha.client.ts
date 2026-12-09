@@ -134,10 +134,6 @@ export class WahaClient {
     return this.dispatch('/api/sendFile', chatId, (session) => ({ session, chatId, file, caption }), options.timeoutMs);
   }
 
-  /** `POST /api/sendPoll`, opção única. Mesmo contrato de resultado do `sendText`: ambíguo nunca autoriza reenvio. */
-  async sendPoll(chatId: string, poll: { name: string; options: readonly string[] }, options: { timeoutMs?: number } = {}): Promise<DispatchResult> {
-    return this.dispatch('/api/sendPoll', chatId, (session) => ({ session, chatId, poll: { name: poll.name, options: [...poll.options], multipleAnswers: false } }), options.timeoutMs);
-  }
 
   private async dispatch(path: string, chatId: string, body: (session: string) => unknown, timeoutMs?: number): Promise<DispatchResult> {
     let config: WahaWhatsAppConfig;

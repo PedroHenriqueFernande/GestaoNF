@@ -55,8 +55,8 @@ describe('checagem das avaliações ao vivo', () => {
 describe('prompt (Spec seção 6)', () => {
   const RULE = '- Nunca use travessão (— ou –). Use vírgula, dois-pontos, parênteses ou ponto. Nomes e dados que vierem das ferramentas são reproduzidos como estão.';
 
-  it('só a regra de pontuação cita os caracteres, com enquete e com botões', () => {
-    for (const confirmation of ['POLL', 'BUTTONS'] as const) {
+  it('só a regra de pontuação cita os caracteres, com resposta escrita e com botões', () => {
+    for (const confirmation of ['TEXT', 'BUTTONS'] as const) {
       const text = buildInstructions({ companies: [{ label: 'Empresa A', today: '2026-12-08' }, { label: 'Empresa B', today: '2026-12-08' }], focus: 'Empresa A', canWrite: true, pendingSummaries: [], confirmation });
       expect(text.split('\n').filter((line) => DASH.test(line))).toEqual([RULE]);
     }
@@ -65,8 +65,8 @@ describe('prompt (Spec seção 6)', () => {
   });
 
   it('as três regras foram reescritas sem travessão', () => {
-    const text = buildInstructions({ companies: [{ label: 'Empresa A', today: '2026-12-08' }], focus: 'Empresa A', canWrite: true, pendingSummaries: [], confirmation: 'POLL' });
-    expect(text).toContain('logo depois do resumo. O sistema trata essas respostas, nunca você.');
+    const text = buildInstructions({ companies: [{ label: 'Empresa A', today: '2026-12-08' }], focus: 'Empresa A', canWrite: true, pendingSummaries: [], confirmation: 'TEXT' });
+    expect(text).toContain('respondendo ao resumo logo depois dele ("sim", "pode", "não", "corrige"...). O sistema trata essas respostas, nunca você.');
     expect(text).toContain('CPF/CNPJ, telefone e e-mail são opcionais: peça só se o usuário quiser informar.');
     expect(text).toContain('use a data de hoje (o resumo mostra a data para ele conferir).');
   });

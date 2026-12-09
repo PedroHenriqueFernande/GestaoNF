@@ -335,7 +335,7 @@ describe('prompt', () => {
 
   it('os textos novos não têm travessão (só a regra de pontuação o cita) e a versão do prompt subiu', () => {
     // Só a regra de pontuação do prompt cita os caracteres.
-    for (const input of [one, many, { ...one, canWrite: false }, { ...many, canWrite: false }, { ...many, confirmation: 'POLL' as const }]) {
+    for (const input of [one, many, { ...one, canWrite: false }, { ...many, canWrite: false }, { ...many, confirmation: 'TEXT' as const }]) {
       expect(buildInstructions(input).split('\n').filter((line) => /[–—]/.test(line))).toHaveLength(1);
     }
     expect(NERO_PROMPT_VERSION).toMatch(/^\d{4}-\d{2}-\d{2}\.\d+$/);
@@ -360,7 +360,7 @@ describe('orquestrador', () => {
     const eligible = options.eligible ?? await kit.links.eligibleCompanies(kit.link.id, kit.ownerId);
     const conversation = await kit.conversations.resumeOrOpen(linkRef(), eligible);
     const [run] = await kit.db.insert(s.assistantRuns).values({ inboxEventId: await newRun(), linkId: kit.link.id, companyId: null, userId: kit.ownerId, model: 'teste' }).returning();
-    const scope = TurnScope.create(kit.db, eligible, { channel: 'WHATSAPP', confirmation: 'POLL', userId: kit.ownerId, linkId: kit.link.id, conversationId: conversation.id, runId: run.id },
+    const scope = TurnScope.create(kit.db, eligible, { channel: 'WHATSAPP', confirmation: 'TEXT', userId: kit.ownerId, linkId: kit.link.id, conversationId: conversation.id, runId: run.id },
       options.focus === undefined ? null : options.focus?.companyLinkId ?? null);
     return { scope, conversation, runId: run.id };
   }
@@ -714,7 +714,7 @@ describe('entrega e confirmação pelo escopo da conversa (cobertura que não de
     await resetConversations();
     const eligible = (await kit.links.eligibleCompanies(kit.link.id, kit.ownerId)).filter((company) => company.companyId === A.companyId);
     const conversation = await kit.conversations.resumeOrOpen(linkRef(), eligible);
-    const scope = TurnScope.create(kit.db, eligible, { channel: 'WHATSAPP', confirmation: 'POLL', userId: kit.ownerId, linkId: kit.link.id, conversationId: conversation.id, runId: randomUUID() }, null);
+    const scope = TurnScope.create(kit.db, eligible, { channel: 'WHATSAPP', confirmation: 'TEXT', userId: kit.ownerId, linkId: kit.link.id, conversationId: conversation.id, runId: randomUUID() }, null);
     const ctxA = (await scope.context(scope.companies[0]))!;
     expect(await stage(ctxA)).toBe('OK');
     expect(await stage({ ...ctxA, companyId: B.companyId, companyLinkId: B.companyLinkId })).toBe('UNAVAILABLE');
@@ -782,7 +782,7 @@ async function openTurn(k: MultiCompanyKit, options: { eligible?: CompanyOption[
     connectionId: k.link.connectionId, providerMessageId: `waha:${randomUUID()}`, senderId: k.link.senderId, eventType: 'MESSAGE', messageType: 'text', messageText: 'x', payload: {},
   }).returning();
   const [run] = await k.db.insert(s.assistantRuns).values({ inboxEventId: event.id, linkId: k.link.id, companyId: null, userId: k.ownerId, model: 'teste' }).returning();
-  const scope = TurnScope.create(k.db, eligible, { channel: 'WHATSAPP', confirmation: 'POLL', userId: k.ownerId, linkId: k.link.id, conversationId: conversation.id, runId: run.id },
+  const scope = TurnScope.create(k.db, eligible, { channel: 'WHATSAPP', confirmation: 'TEXT', userId: k.ownerId, linkId: k.link.id, conversationId: conversation.id, runId: run.id },
     options.focus === undefined ? null : options.focus?.companyLinkId ?? null);
   return { scope, conversation, runId: run.id };
 }
@@ -851,29 +851,27 @@ describe('ActionService com várias empresas', () => {
       ...(sent ? { status: 'SENT', sentAt: new Date(Date.now() - 5000) } : {}) };
     return [
       { ...base, messageType: 'TEXT', body: 'resumo', logicalKey: `t:${tag}`, providerMessageId: `TEXT${tag}0000` },
-      { ...base, messageType: 'POLL', body: 'Posso gravar?', logicalKey: `p:${tag}`, providerMessageId: `POLL${tag}0000` },
     ];
   };
   const decisionScope = (companyIds: string[], conversationId: string) => ({
     connectionId: kit.link.connectionId, activationId: kit.activationId, linkId: kit.link.id, recipientId: kit.link.senderId, conversationId, companyIds, userId: kit.ownerId,
   });
 
-  it('byReference e byPoll com companyIds [A, B] acham as ações de A e de B e não as de outra empresa', async () => {
+  it('byReference com companyIds [A, B] acha as ações de A e de B e não as de outra empresa', async () => {
     const { ctxA, ctxB, conversation } = await turnContexts();
     const a = await propose(ctxA, 'Ref A');
     const b = await propose(ctxB, 'Ref B');
     await kit.db.insert(s.whatsappOutboundMessages).values([...presentation(conversation.id, a, A, 'ra'), ...presentation(conversation.id, b, B, 'rb')]);
     const hashA = 'a'.repeat(64), hashB = 'b'.repeat(64);
-    await kit.db.transaction(async (tx) => { await kit.actions.bindReference(tx, a, hashA); await kit.actions.bindReference(tx, b, hashB); });
+    await kit.db.update(s.assistantActions).set({ confirmationTokenHash: hashA }).where(eq(s.assistantActions.id, a));
+    await kit.db.update(s.assistantActions).set({ confirmationTokenHash: hashB }).where(eq(s.assistantActions.id, b));
     const both = decisionScope([A.companyId, B.companyId], conversation.id);
     const onlyA = decisionScope([A.companyId], conversation.id);
     expect((await kit.actions.byReference(hashA, both))?.id).toBe(a);
     expect((await kit.actions.byReference(hashB, both))?.id).toBe(b);
     expect(await kit.actions.byReference(hashB, onlyA)).toBeNull();
-    expect((await kit.actions.byPoll('POLLrb0000', both))?.id).toBe(b);
-    expect(await kit.actions.byPoll('POLLrb0000', onlyA)).toBeNull();
-    expect(await kit.actions.byPoll('POLLrb0000', decisionScope([C.companyId], conversation.id))).toBeNull();
-    expect(await kit.actions.byPoll('POLLra0000', decisionScope([], conversation.id))).toBeNull();
+    expect(await kit.actions.byReference(hashB, decisionScope([C.companyId], conversation.id))).toBeNull();
+    expect(await kit.actions.byReference(hashA, decisionScope([], conversation.id))).toBeNull();
   });
 
   it('typedDecisionCheck considera só as saídas da própria proposta quando A e B foram apresentadas no mesmo instante', async () => {
@@ -908,7 +906,7 @@ describe('várias propostas (apresentação atômica)', () => {
   const awaitingOf = (conversationId: string) => kit.db.select().from(s.assistantActions)
     .where(and(eq(s.assistantActions.conversationId, conversationId), eq(s.assistantActions.status, 'AWAITING_CONFIRMATION'))).orderBy(s.assistantActions.createdAt);
 
-  it('WAHA: dois resumos e duas enquetes num commit, com as chaves, as empresas e a ordem de entrega', async () => {
+  it('WAHA: dois resumos num commit, sem enquete, com as chaves, as empresas e a ordem de entrega', async () => {
     await resetConversations();
     const start = kit.model.requests.length;
     kit.model.script = [proposeFor(A.tradeName, 'Maria da Alfa'), proposeFor(B.tradeName, 'João da Beta'), say('ok')];
@@ -921,21 +919,18 @@ describe('várias propostas (apresentação atômica)', () => {
     const rows = await rowsOf(conversation.id);
     expect(rows.some((row) => row.body === 'ok')).toBe(false);
     const byKey = new Map(rows.map((row) => [row.logicalKey, row]));
-    expect([...byKey.keys()].sort()).toEqual([`nero-poll:${eventId}`, `nero-poll:${eventId}:p2`, `nero:${eventId}`, `nero:${eventId}:p2`].sort());
-    const expected: Array<[string, string, Seeded, typeof actionA]> = [
-      [`nero:${eventId}`, `nero-poll:${eventId}`, A, actionA], [`nero:${eventId}:p2`, `nero-poll:${eventId}:p2`, B, actionB],
-    ];
-    for (const [replyKey, pollKey, company, action] of expected) {
-      const reply = byKey.get(replyKey)!, poll = byKey.get(pollKey)!;
+    expect([...byKey.keys()].sort()).toEqual([`nero:${eventId}`, `nero:${eventId}:p2`].sort());
+    expect(rows.some((row) => row.messageType === 'POLL')).toBe(false);
+    const expected: Array<[string, Seeded, typeof actionA]> = [[`nero:${eventId}`, A, actionA], [`nero:${eventId}:p2`, B, actionB]];
+    for (const [replyKey, company, action] of expected) {
+      const reply = byKey.get(replyKey)!;
       expect(reply).toMatchObject({ messageType: 'TEXT', companyId: company.companyId, companyLinkId: company.companyLinkId, assistantActionId: action.id });
       expect(reply.body.startsWith(`Posso gravar na *${company.tradeName}*?`)).toBe(true);
-      expect(poll).toMatchObject({ messageType: 'POLL', companyId: company.companyId, companyLinkId: company.companyLinkId, assistantActionId: action.id });
+      expect(reply.body).toContain('Responda *sim* para gravar ou me diga o que mudar.');
     }
-    // Ordem de entrega: resumo A, enquete A, resumo B, enquete B (cada saída segue a anterior).
+    // Ordem de entrega: resumo A, depois resumo B.
     expect(await predecessorOf(byKey.get(`nero:${eventId}`)!.id)).toBeNull();
-    expect(await predecessorOf(byKey.get(`nero-poll:${eventId}`)!.id)).toBe(`nero:${eventId}`);
-    expect(await predecessorOf(byKey.get(`nero:${eventId}:p2`)!.id)).toBe(`nero-poll:${eventId}`);
-    expect(await predecessorOf(byKey.get(`nero-poll:${eventId}:p2`)!.id)).toBe(`nero:${eventId}:p2`);
+    expect(await predecessorOf(byKey.get(`nero:${eventId}:p2`)!.id)).toBe(`nero:${eventId}`);
     // O histórico guarda cada resumo, na ordem.
     const history = (await kit.conversations.history(conversation.id)).filter((item) => item.role === 'ASSISTANT').map((item) => item.content);
     expect(history).toEqual([actionA.summaryText, actionB.summaryText]);
@@ -970,20 +965,19 @@ describe('várias propostas (apresentação atômica)', () => {
     expect(kit.model.requests.length).toBe(calls);
   });
 
-  it('falha na segunda enquete: nenhuma saída das propostas, as duas ações SUPERSEDED', async () => {
+  it('falha no segundo resumo: nenhuma saída das propostas, as duas ações SUPERSEDED', async () => {
     await resetConversations();
     kit.model.script = [proposeFor(A.tradeName, 'Falha A'), proposeFor(B.tradeName, 'Falha B'), say('ok')];
-    const original = kit.outboundService.enqueuePoll.bind(kit.outboundService);
-    let polls = 0;
-    const spy = vi.spyOn(kit.outboundService, 'enqueuePoll').mockImplementation(async (...args) => {
-      polls += 1;
-      if (polls === 2) throw new Error('falha forçada na segunda enquete');
+    const original = kit.outboundService.enqueueText.bind(kit.outboundService);
+    let summaries = 0;
+    const spy = vi.spyOn(kit.outboundService, 'enqueueText').mockImplementation(async (...args) => {
+      if (args[0].assistantActionId && ++summaries === 2) throw new Error('falha forçada no segundo resumo');
       return original(...args);
     });
     try { await processEvent('cadastra os dois'); } finally { spy.mockRestore(); }
     const conversation = (await kit.conversation())!;
     const rows = await rowsOf(conversation.id);
-    expect(rows.filter((row) => row.logicalKey.startsWith('nero:') || row.logicalKey.startsWith('nero-poll:'))).toEqual([]);
+    expect(rows.filter((row) => row.assistantActionId !== null)).toEqual([]);
     const actions = await kit.db.select({ status: s.assistantActions.status }).from(s.assistantActions).where(eq(s.assistantActions.conversationId, conversation.id));
     expect(actions.map((action) => action.status)).toEqual(['SUPERSEDED', 'SUPERSEDED']);
   });
@@ -1059,16 +1053,12 @@ describe('decisões com várias propostas pendentes (D8)', () => {
   async function markSent(conversationId: string) {
     const rows = await rowsOf(conversationId);
     for (const [index, row] of rows.entries()) {
-      const prefix = row.messageType === 'POLL' ? 'POLL' : 'TEXT';
-      await kit.db.update(s.whatsappOutboundMessages).set({ status: 'SENT', sentAt: new Date(Date.now() - 5000), providerMessageId: `${prefix}${index}${randomUUID().replace(/-/g, '').slice(0, 12)}` })
+      await kit.db.update(s.whatsappOutboundMessages).set({ status: 'SENT', sentAt: new Date(Date.now() - 5000), providerMessageId: `TEXT${index}${randomUUID().replace(/-/g, '').slice(0, 12)}` })
         .where(eq(s.whatsappOutboundMessages.id, row.id));
     }
     return rowsOf(conversationId);
   }
   const textOf = (rows: Awaited<ReturnType<typeof rowsOf>>, actionId: string) => rows.find((row) => row.assistantActionId === actionId && row.messageType === 'TEXT')!;
-  const pollOf = (rows: Awaited<ReturnType<typeof rowsOf>>, actionId: string) => rows.find((row) => row.assistantActionId === actionId && row.messageType === 'POLL')!;
-  const vote = (pollMessageId: string, verb: 'CONFIRMAR' | 'CORRIGIR' | 'CANCELAR') =>
-    kit.inbox('', { messageType: 'poll_vote', messageText: null, payload: { source: 'WAHA', vote: { pollMessageId, verb } } });
   const process = (id: string) => kit.nilo.processInboxEvent(id, kit.activationId);
   const lastBody = async (conversationId: string) => (await rowsOf(conversationId)).at(-1)!.body;
   let names = { a: '', b: '' };
@@ -1086,9 +1076,9 @@ describe('decisões com várias propostas pendentes (D8)', () => {
     return { conversation, actionA, actionB, rows: channel === 'WAHA' ? await markSent(conversation.id) : await rowsOf(conversation.id) };
   }
 
-  it('WAHA: o voto na enquete de B confirma B com o contexto de B e A continua pendente', async () => {
+  it('WAHA: "mete bronca" citando o resumo de B confirma B com o contexto de B e A continua pendente', async () => {
     const { conversation, actionA, actionB, rows } = await twoProposals();
-    await process(await vote(pollOf(rows, actionB.id).providerMessageId!, 'CONFIRMAR'));
+    await process(await kit.inbox('mete bronca', { payload: { source: 'WAHA', quote: { messageId: textOf(rows, actionB.id).providerMessageId } } }));
     expect(await statusOf(actionB.id)).toBe('EXECUTED');
     expect(await statusOf(actionA.id)).toBe('AWAITING_CONFIRMATION');
     expect(await customersNamed(B, names.b)).toHaveLength(1);
@@ -1105,7 +1095,7 @@ describe('decisões com várias propostas pendentes (D8)', () => {
       await process(await kit.inbox('sim'));
       expect(log.mock.calls.some(([message]) => (message as { event?: string })?.event === 'nero_multiple_pending_refused')).toBe(true);
     } finally { log.mockRestore(); }
-    expect(await lastBody(conversation.id)).toBe('Há mais de uma proposta aguardando. Para decidir, toque numa opção da enquete de cada uma.');
+    expect(await lastBody(conversation.id)).toBe('Há mais de uma proposta aguardando. Para decidir, responda citando a mensagem da proposta (segure a mensagem e toque em Responder).');
     expect([await statusOf(actionA.id), await statusOf(actionB.id)]).toEqual(['AWAITING_CONFIRMATION', 'AWAITING_CONFIRMATION']);
   });
 
@@ -1148,18 +1138,18 @@ describe('decisões com várias propostas pendentes (D8)', () => {
     const { actionA, actionB, rows } = await twoProposals();
     const start = kit.model.requests.length;
     kit.model.script = [say('O que você quer mudar?')];
-    await process(await vote(pollOf(rows, actionA.id).providerMessageId!, 'CORRIGIR'));
+    await process(await kit.inbox('corrige', { payload: { source: 'WAHA', quote: { messageId: textOf(rows, actionA.id).providerMessageId } } }));
     expect(await statusOf(actionA.id)).toBe('SUPERSEDED');
     expect(await statusOf(actionB.id)).toBe('AWAITING_CONFIRMATION');
     const notes = (kit.model.requests[start].input as Array<{ role?: string; content?: string }>).filter((item) => item.role === 'developer').map((item) => item.content ?? '');
     expect(notes.some((note) => note.includes(`corrigir a proposta da ${A.tradeName}`))).toBe(true);
   });
 
-  it('empresa que deixou de ser elegível depois da proposta: o voto não confirma e a ação não fica pendente', async () => {
+  it('empresa que deixou de ser elegível depois da proposta: o "sim" não confirma e a ação não fica pendente', async () => {
     const { conversation, actionA, actionB, rows } = await twoProposals();
     await kit.revokeCompany('B');
     try {
-      await process(await vote(pollOf(rows, actionB.id).providerMessageId!, 'CONFIRMAR'));
+      await process(await kit.inbox('pode sim', { payload: { source: 'WAHA', quote: { messageId: textOf(rows, actionB.id).providerMessageId } } }));
       expect(await statusOf(actionB.id)).toBe('SUPERSEDED');
       expect(await statusOf(actionA.id)).toBe('SUPERSEDED');
       expect(await customersNamed(B, names.b)).toHaveLength(0);
@@ -1168,7 +1158,7 @@ describe('decisões com várias propostas pendentes (D8)', () => {
     } finally { await kit.bindCompany('B'); }
   });
 
-  it('ação de C numa conversa cujo escopo não inclui C não é alcançada por voto nem por referência', async () => {
+  it('ação de C numa conversa cujo escopo não inclui C não é alcançada por resposta citada nem por referência', async () => {
     await kit.revokeCompany('C');
     try {
       await resetConversations();
@@ -1180,12 +1170,115 @@ describe('decisões com várias propostas pendentes (D8)', () => {
       await kit.db.update(s.assistantActions).set({ confirmationExpiresAt: new Date(Date.now() + 600_000), confirmationTokenHash: 'c'.repeat(64) }).where(eq(s.assistantActions.id, outsider.id));
       await kit.db.insert(s.whatsappOutboundMessages).values({
         connectionId: kit.link.connectionId, activationId: kit.activationId, recipientId: kit.link.senderId, chatId: CHAT, linkId: kit.link.id, conversationId: conversation.id, assistantActionId: outsider.id, companyId: C.companyId,
-        messageType: 'POLL', body: 'Posso gravar?', logicalKey: `p:${outsider.id}`, providerMessageId: 'POLLforaDoEscopo', status: 'SENT', sentAt: new Date(Date.now() - 5000),
+        messageType: 'TEXT', body: 'Posso gravar?', logicalKey: `t:${outsider.id}`, providerMessageId: 'TEXTforaDoEscopo', status: 'SENT', sentAt: new Date(Date.now() - 5000),
       });
-      await process(await vote('POLLforaDoEscopo', 'CONFIRMAR'));
+      await process(await kit.inbox('sim', { payload: { source: 'WAHA', quote: { messageId: 'TEXTforaDoEscopo' } } }));
       await process(await kit.inbox('CONFIRMAR ABCDEFGH23', { payload: { source: 'WAHA', command: { verb: 'CONFIRMAR', hash: 'c'.repeat(64) } } }));
       expect(await statusOf(outsider.id)).toBe('AWAITING_CONFIRMATION');
     } finally { await kit.bindCompany('C'); }
+  });
+
+  describe('resposta livre a uma proposta (sem enquete)', () => {
+    /** Uma proposta pendente de A, com o resumo já entregue. */
+    async function oneProposal() {
+      await resetConversations();
+      const name = `Livre ${randomUUID().slice(0, 8)}`;
+      kit.model.script = [proposeFor(A.tradeName, name), say('ok')];
+      await process(await kit.inbox('cadastra na Alfa'));
+      const conversation = (await kit.conversation())!;
+      const [action] = await kit.db.select().from(s.assistantActions).where(and(eq(s.assistantActions.conversationId, conversation.id), eq(s.assistantActions.status, 'AWAITING_CONFIRMATION')));
+      await markSent(conversation.id);
+      return { conversation, action, name };
+    }
+    /** Liga um classificador falso ao NiloService do kit (o kit monta o serviço sem ele). */
+    async function withClassifier<T>(answer: 'CONFIRMAR' | 'CANCELAR' | 'CORRIGIR' | null, run: (calls: string[]) => Promise<T>) {
+      const calls: string[] = [];
+      const target = kit.nilo as unknown as { decisions?: { classify(text: string): Promise<string | null> } };
+      target.decisions = { classify: async (text) => { calls.push(text); return answer; } };
+      try { return await run(calls); } finally { delete target.decisions; }
+    }
+
+    it('nenhuma enquete é criada e o resumo pede a resposta escrita', async () => {
+      const { conversation } = await oneProposal();
+      const rows = await rowsOf(conversation.id);
+      expect(rows.some((row) => row.messageType === 'POLL')).toBe(false);
+      expect(rows.at(-1)!.body).toContain('Responda *sim* para gravar ou me diga o que mudar.');
+    });
+
+    it('"mete bronca" (lista fixa) confirma sem chamar o classificador', async () => {
+      const { action, name } = await oneProposal();
+      await withClassifier('CANCELAR', async (calls) => {
+        await process(await kit.inbox('Mete bronca!'));
+        expect(calls).toEqual([]);
+      });
+      expect(await statusOf(action.id)).toBe('EXECUTED');
+      expect(await customersNamed(A, name)).toHaveLength(1);
+    });
+
+    it('resposta fora da lista vai ao classificador; CONFIRMAR grava', async () => {
+      const { action, name } = await oneProposal();
+      await withClassifier('CONFIRMAR', async (calls) => {
+        await process(await kit.inbox('pode lançar sem medo, valeu'));
+        expect(calls).toEqual(['pode lançar sem medo, valeu']);
+      });
+      expect(await statusOf(action.id)).toBe('EXECUTED');
+      expect(await customersNamed(A, name)).toHaveLength(1);
+    });
+
+    it('"sim, mas..." classificado como CORRIGIR substitui a proposta e não grava', async () => {
+      const { action, name } = await oneProposal();
+      kit.model.script = [say('O que você quer mudar?')];
+      await withClassifier('CORRIGIR', async () => { await process(await kit.inbox('sim, mas o nome tem acento')); });
+      expect(await statusOf(action.id)).toBe('SUPERSEDED');
+      expect(await customersNamed(A, name)).toHaveLength(0);
+    });
+
+    it('classificador sem verbo (OUTRO) não decide: a mensagem segue para o modelo e a proposta fica pendente', async () => {
+      const { action } = await oneProposal();
+      const before = kit.model.requests.length;
+      kit.model.script = [say('Claro, me diga.')];
+      await withClassifier(null, async () => { await process(await kit.inbox('quanto vendi hoje?')); });
+      expect(kit.model.requests.length).toBe(before + 1);
+      expect(await statusOf(action.id)).toBe('AWAITING_CONFIRMATION');
+    });
+
+    it('classificador não roda quando o resumo não é a última fala do Nero', async () => {
+      const { conversation, action } = await oneProposal();
+      // Sem classificador: a pergunta vai ao modelo, que responde depois do resumo.
+      kit.model.script = [say('Hoje foram R$ 0,00.')];
+      await process(await kit.inbox('quanto vendi hoje?'));
+      await markSent(conversation.id);
+      kit.model.script = [say('De nada!')];
+      await withClassifier('CONFIRMAR', async (calls) => {
+        await process(await kit.inbox('valeu demais, tmj'));
+        expect(calls).toEqual([]);
+      });
+      expect(await statusOf(action.id)).toBe('AWAITING_CONFIRMATION');
+    });
+
+    it('áudio transcrito confirmando ("manda ver") grava como a resposta escrita', async () => {
+      const { action, name } = await oneProposal();
+      const target = kit.nilo as unknown as { audio: unknown };
+      const original = target.audio;
+      target.audio = { transcribe: async (event: { messageText: string | null }) => ({ ok: true, text: event.messageText }) };
+      try {
+        await process(await kit.inbox('manda ver', { messageType: 'audio', transcriptionStatus: 'DONE' }));
+      } finally { target.audio = original; }
+      expect(await statusOf(action.id)).toBe('EXECUTED');
+      expect(await customersNamed(A, name)).toHaveLength(1);
+    });
+
+    it('voto de enquete antigo é encerrado sem resposta e sem decidir nada', async () => {
+      const { conversation, action } = await oneProposal();
+      const before = (await rowsOf(conversation.id)).length;
+      const id = await kit.inbox('', { messageType: 'poll_vote', messageText: null, payload: { source: 'WAHA', vote: { pollMessageId: 'antiga', verb: 'CONFIRMAR' } } });
+      await process(id);
+      expect(await statusOf(action.id)).toBe('AWAITING_CONFIRMATION');
+      expect((await rowsOf(conversation.id)).length).toBe(before);
+      const [event] = await kit.db.select().from(s.whatsappInboxEvents).where(eq(s.whatsappInboxEvents.id, id));
+      expect(event).toMatchObject({ processingError: 'POLL_DISCONTINUED' });
+      expect(event.processedAt).not.toBeNull();
+    });
   });
 });
 
@@ -1202,7 +1295,7 @@ describe('marca da empresa nas saídas com nomes repetidos (INV3 e D2)', () => {
       connectionId: twin.link.connectionId, providerMessageId: `waha:${randomUUID()}`, senderId: twin.link.senderId, eventType: 'MESSAGE', messageType: 'text', messageText: 'x', payload: {},
     }).returning();
     const [run] = await twin.db.insert(s.assistantRuns).values({ inboxEventId: event.id, linkId: twin.link.id, companyId: null, userId: twin.ownerId, model: 'teste' }).returning();
-    return TurnScope.create(twin.db, eligible, { channel: 'WHATSAPP', confirmation: 'POLL', userId: twin.ownerId, linkId: twin.link.id, conversationId: conversation.id, runId: run.id }, null);
+    return TurnScope.create(twin.db, eligible, { channel: 'WHATSAPP', confirmation: 'TEXT', userId: twin.ownerId, linkId: twin.link.id, conversationId: conversation.id, runId: run.id }, null);
   }
   const outputsOf = (index: number) => (twin.model.requests[index + 1].input as Array<{ type?: string; output?: string }>).filter((item) => item.type === 'function_call_output').map((item) => JSON.parse(item.output!) as Record<string, any>);
   const history = [{ role: 'USER' as const, content: 'quem tem acesso?', source: 'TEXT' as const, createdAt: new Date() }];
@@ -1341,21 +1434,23 @@ describe('Etapa 4: mídia e documentos', () => {
       connectionId: sk.link.connectionId, providerMessageId: `waha:${randomUUID()}`, senderId: sk.link.senderId, eventType: 'MESSAGE', messageType: 'text', messageText: 'x', payload: {},
     }).returning();
     const [run] = await sk.db.insert(s.assistantRuns).values({ inboxEventId: event.id, linkId: sk.link.id, companyId: null, userId: sk.ownerId, model: 'teste' }).returning();
-    const scope = TurnScope.create(sk.db, eligible, { channel: 'WHATSAPP', confirmation: 'POLL', userId: sk.ownerId, linkId: sk.link.id, conversationId, runId: run.id }, null);
+    const scope = TurnScope.create(sk.db, eligible, { channel: 'WHATSAPP', confirmation: 'TEXT', userId: sk.ownerId, linkId: sk.link.id, conversationId, runId: run.id }, null);
     return (await scope.context(scope.byCompanyId(company.companyId)!))!;
   }
-  /** Marca as saídas da conversa como enviadas, para os votos valerem. */
+  /** Marca as saídas da conversa como enviadas, para as respostas escritas valerem. */
   async function dispatched(conversationId: string) {
     for (const row of (await sk.outbound()).filter((item) => item.conversationId === conversationId && !item.providerMessageId)) {
       await sk.db.update(s.whatsappOutboundMessages).set({
-        status: 'SENT', sentAt: new Date(Date.now() - 5000), providerMessageId: `${row.messageType === 'POLL' ? 'POLL' : 'TEXT'}${randomUUID().replace(/-/g, '').slice(0, 14)}`,
+        status: 'SENT', sentAt: new Date(Date.now() - 5000), providerMessageId: `TEXT${randomUUID().replace(/-/g, '').slice(0, 14)}`,
       }).where(eq(s.whatsappOutboundMessages.id, row.id));
     }
   }
-  const voteOn = async (conversationId: string, actionId: string, verb = 'CONFIRMAR') => {
+  /** Resposta escrita citando o resumo da proposta (vale também com várias pendentes). */
+  const voteOn = async (conversationId: string, actionId: string, verb: 'CONFIRMAR' | 'CANCELAR' | 'CORRIGIR' = 'CONFIRMAR') => {
     await dispatched(conversationId);
-    const poll = (await sk.outbound()).find((row) => row.assistantActionId === actionId && row.messageType === 'POLL')!;
-    return sk.inbox('', { messageType: 'poll_vote', messageText: null, payload: { source: 'WAHA', vote: { pollMessageId: poll.providerMessageId, verb } } });
+    const summary = (await sk.outbound()).filter((row) => row.assistantActionId === actionId && row.messageType === 'TEXT').at(-1)!;
+    const text = { CONFIRMAR: 'sim', CANCELAR: 'cancela', CORRIGIR: 'corrige' }[verb];
+    return sk.inbox(text, { payload: { source: 'WAHA', quote: { messageId: summary.providerMessageId } } });
   };
   const decide = (id: string) => sk.nilo.processInboxEvent(id, sk.activationId);
   const actionOf = async (id: string) => (await sk.db.select().from(s.assistantActions).where(eq(s.assistantActions.id, id)))[0];
@@ -1701,7 +1796,7 @@ describe('Etapa 4: mídia e documentos', () => {
         linkId: sk.link.id, userId: sk.ownerId, status: 'ACTIVE', activationId: sk.activationId, companyId: SA.companyId, companyLinkId: SA.companyLinkId, companyScope: null,
       }).returning();
       const eligible = await sk.links.eligibleCompanies(sk.link.id, sk.ownerId);
-      const scope = TurnScope.create(sk.db, eligible, { channel: 'WHATSAPP', confirmation: 'POLL', userId: sk.ownerId, linkId: sk.link.id, conversationId: legacy.id, runId: randomUUID() }, null);
+      const scope = TurnScope.create(sk.db, eligible, { channel: 'WHATSAPP', confirmation: 'TEXT', userId: sk.ownerId, linkId: sk.link.id, conversationId: legacy.id, runId: randomUUID() }, null);
       const upload = async (company: Seeded) => sk.delivery.upload((await scope.context(scope.byCompanyId(company.companyId)!))!, { bytes: Buffer.from('%PDF-1.4 teste'), fileName: 'legado.pdf', mimeType: 'application/pdf' })
         .then(() => 'OK', (error: { code?: string; message: string }) => error.code ?? error.message);
       expect(await upload(SA)).toBe('OK');
@@ -1720,9 +1815,6 @@ describe('concorrência entre empresas na mesma conversa', () => {
     .where(and(eq(s.customers.companyId, company.companyId), eq(s.customers.name, name)));
   const rowsOf = async (conversationId: string) => (await kit.outbound()).filter((row) => row.conversationId === conversationId);
   const process = (id: string) => kit.nilo.processInboxEvent(id, kit.activationId);
-  const vote = (pollMessageId: string, verb: string) => kit.inbox('', { messageType: 'poll_vote', messageText: null, payload: { source: 'WAHA', vote: { pollMessageId, verb } } });
-  const pollOf = (rows: Array<{ assistantActionId: string | null; messageType: string; providerMessageId: string | null }>, actionId: string) =>
-    rows.find((row) => row.assistantActionId === actionId && row.messageType === 'POLL')!;
   const textOf = (rows: Array<{ assistantActionId: string | null; messageType: string; providerMessageId: string | null }>, actionId: string) =>
     rows.find((row) => row.assistantActionId === actionId && row.messageType === 'TEXT')!;
 
@@ -1739,7 +1831,7 @@ describe('concorrência entre empresas na mesma conversa', () => {
     expect([actionA.companyId, actionB.companyId]).toEqual([A.companyId, B.companyId]);
     for (const [index, row] of (await rowsOf(conversation.id)).entries()) {
       await kit.db.update(s.whatsappOutboundMessages).set({
-        status: 'SENT', sentAt: new Date(Date.now() - 5000), providerMessageId: `${row.messageType === 'POLL' ? 'POLL' : 'TEXT'}${index}${randomUUID().replace(/-/g, '').slice(0, 12)}`,
+        status: 'SENT', sentAt: new Date(Date.now() - 5000), providerMessageId: `TEXT${index}${randomUUID().replace(/-/g, '').slice(0, 12)}`,
       }).where(eq(s.whatsappOutboundMessages.id, row.id));
     }
     return { conversation, actionA, actionB, names, rows: await rowsOf(conversation.id) };
@@ -1756,12 +1848,10 @@ describe('concorrência entre empresas na mesma conversa', () => {
     }
   });
 
-  it('votos simultâneos em A e B: cada proposta executa na sua empresa, sem cruzar', async () => {
+  it('"sim" citando A e depois "pode gravar" citando B: cada proposta executa na sua empresa, sem cruzar', async () => {
     const { actionA, actionB, names, rows } = await twoProposals();
-    const voteA = await vote(pollOf(rows, actionA.id).providerMessageId!, 'CONFIRMAR');
-    const voteB = await vote(pollOf(rows, actionB.id).providerMessageId!, 'CONFIRMAR');
-    const settled = await Promise.allSettled([process(voteA), process(voteB)]);
-    expect(settled.map((outcome) => outcome.status)).toEqual(['fulfilled', 'fulfilled']);
+    await process(await kit.inbox('sim', { payload: { source: 'WAHA', quote: { messageId: textOf(rows, actionA.id).providerMessageId } } }));
+    await process(await kit.inbox('pode gravar', { payload: { source: 'WAHA', quote: { messageId: textOf(rows, actionB.id).providerMessageId } } }));
     expect(await statusOf(actionA.id)).toBe('EXECUTED');
     expect(await statusOf(actionB.id)).toBe('EXECUTED');
     expect(await customersNamed(A, names.a)).toHaveLength(1);
@@ -1770,14 +1860,21 @@ describe('concorrência entre empresas na mesma conversa', () => {
     expect(await customersNamed(B, names.a)).toHaveLength(0);
   });
 
-  it('dois votos em A e um "sim" citando A ao mesmo tempo: grava uma vez só e B continua pendente', async () => {
+  it('três confirmações citando A chegando juntas viram uma rajada: nada é gravado e as duas seguem pendentes', async () => {
     const { actionA, actionB, names, rows } = await twoProposals();
-    const ids = [
-      await vote(pollOf(rows, actionA.id).providerMessageId!, 'CONFIRMAR'),
-      await vote(pollOf(rows, actionA.id).providerMessageId!, 'CONFIRMAR'),
-      await kit.inbox('sim', { payload: { source: 'WAHA', quote: { messageId: textOf(rows, actionA.id).providerMessageId } } }),
-    ];
+    const quoteA = { payload: { source: 'WAHA', quote: { messageId: textOf(rows, actionA.id).providerMessageId } } };
+    const ids = [await kit.inbox('claro', quoteA), await kit.inbox('mete bronca', quoteA), await kit.inbox('sim', quoteA)];
+    kit.model.script = [say('Quer que eu grave a proposta da Alfa? Responda sim.')];
     await Promise.allSettled(ids.map(process));
+    expect(await customersNamed(A, names.a)).toHaveLength(0);
+    expect(await statusOf(actionA.id)).toBe('AWAITING_CONFIRMATION');
+    expect(await statusOf(actionB.id)).toBe('AWAITING_CONFIRMATION');
+  });
+
+  it('três confirmações seguidas citando A: grava uma vez só e B continua pendente', async () => {
+    const { actionA, actionB, names, rows } = await twoProposals();
+    const quoteA = { payload: { source: 'WAHA', quote: { messageId: textOf(rows, actionA.id).providerMessageId } } };
+    for (const text of ['claro', 'mete bronca', 'sim']) await process(await kit.inbox(text, quoteA));
     expect(await customersNamed(A, names.a)).toHaveLength(1);
     expect(await customersNamed(B, names.b)).toHaveLength(0);
     expect(await statusOf(actionA.id)).toBe('EXECUTED');
@@ -1815,34 +1912,15 @@ describe('cadeia de propostas com entrega incerta', () => {
     const conversation = (await kit.conversation())!;
     const rows = await rowsByKey(conversation.id);
     const pick = (key: string) => rows.get(key)!;
-    return { conversation, summaryA: pick(`nero:${eventId}`), pollA: pick(`nero-poll:${eventId}`), summaryB: pick(`nero:${eventId}:p2`), pollB: pick(`nero-poll:${eventId}:p2`) };
+    expect([...rows.values()].some((row) => row.messageType === 'POLL')).toBe(false);
+    return { conversation, summaryA: pick(`nero:${eventId}`), summaryB: pick(`nero:${eventId}:p2`) };
   }
 
-  it('enquete de A em UNKNOWN: o resumo de B segue na fila e a enquete de B espera o resumo de B ser enviado', async () => {
-    const { summaryA, pollA, summaryB, pollB } = await twoProposalChain();
-    await markSent(summaryA);
-    await ageAttempt(pollA);
-    expect(await kit.wahaDelivery.reconcile()).toBeGreaterThanOrEqual(1);
-    expect((await fresh(pollA)).status).toBe('UNKNOWN');
-    expect(await fresh(summaryB)).toMatchObject({ status: 'QUEUED' });
-    expect(await outboxOf(summaryB)).toMatchObject({ state: 'PENDING', lastError: null });
-    const before = await candidateIds();
-    expect(before).toContain(summaryB.id);
-    expect(before).not.toContain(pollB.id);
-    // Com o resumo de B enviado, a enquete de B passa a ser candidata e a proposta de B segue aguardando (pré-condição do `pollGate`).
-    await markSent(summaryB);
-    expect(await candidateIds()).toContain(pollB.id);
-    const [actionB] = await kit.db.select().from(s.assistantActions).where(eq(s.assistantActions.id, pollB.assistantActionId!));
-    expect(actionB.status).toBe('AWAITING_CONFIRMATION');
-    expect(actionB.confirmationExpiresAt!.getTime()).toBeGreaterThan(Date.now());
-  });
-
-  it('resumo de A em UNKNOWN: a enquete de A é cancelada, o resumo de B segue e a ação de B continua aguardando', async () => {
-    const { summaryA, pollA, summaryB } = await twoProposalChain();
+  it('resumo de A em UNKNOWN: o resumo de B segue e a ação de B continua aguardando', async () => {
+    const { summaryA, summaryB } = await twoProposalChain();
     await ageAttempt(summaryA);
     await kit.wahaDelivery.reconcile();
     expect((await fresh(summaryA)).status).toBe('UNKNOWN');
-    expect(await fresh(pollA)).toMatchObject({ status: 'CANCELED', failureReason: 'PREDECESSOR_UNKNOWN' });
     expect(await fresh(summaryB)).toMatchObject({ status: 'QUEUED' });
     expect(await outboxOf(summaryB)).toMatchObject({ state: 'PENDING', lastError: null });
     expect(await candidateIds()).toContain(summaryB.id);
@@ -1870,27 +1948,13 @@ describe('cadeia de propostas com entrega incerta', () => {
     expect(staged).toMatchObject({ payload: null, clearedReason: 'UNKNOWN' });
   });
 
-  it('enquete de A ainda na fila ou em envio: o resumo de B não é candidato', async () => {
-    const { summaryA, pollA, summaryB } = await twoProposalChain();
+  it('resumo de A ainda na fila ou em envio: o resumo de B não é candidato; enviado o de A, o de B passa a ser', async () => {
+    const { summaryA, summaryB } = await twoProposalChain();
+    expect(await candidateIds()).not.toContain(summaryB.id);
+    await kit.db.update(s.whatsappOutboundMessages).set({ status: 'SENDING' }).where(eq(s.whatsappOutboundMessages.id, summaryA.id));
+    expect(await candidateIds()).not.toContain(summaryB.id);
     await markSent(summaryA);
-    expect(await candidateIds()).not.toContain(summaryB.id);
-    await kit.db.update(s.whatsappOutboundMessages).set({ status: 'SENDING' }).where(eq(s.whatsappOutboundMessages.id, pollA.id));
-    expect(await candidateIds()).not.toContain(summaryB.id);
-  });
-
-  it('uma proposta só: o resumo em UNKNOWN cancela a enquete', async () => {
-    await resetConversations();
-    const suffix = randomUUID().slice(0, 8);
-    kit.model.script = [proposeFor(A.tradeName, `Única ${suffix}`), say('ok')];
-    const eventId = await kit.inbox('cadastra um');
-    await kit.nilo.processInboxEvent(eventId, kit.activationId);
-    const rows = await rowsByKey((await kit.conversation())!.id);
-    const summary = rows.get(`nero:${eventId}`)!;
-    const poll = rows.get(`nero-poll:${eventId}`)!;
-    await ageAttempt(summary);
-    await kit.wahaDelivery.reconcile();
-    expect((await fresh(summary)).status).toBe('UNKNOWN');
-    expect(await fresh(poll)).toMatchObject({ status: 'CANCELED', failureReason: 'PREDECESSOR_UNKNOWN' });
+    expect(await candidateIds()).toContain(summaryB.id);
   });
 });
 
@@ -1951,7 +2015,7 @@ describe('revogação', () => {
     if (row.status !== 'ACTIVE') await rk.bindCompany('B');
   }
 
-  /** Conversa com proposta pendente de A e as saídas dela (resumo e enquete) ainda na fila. */
+  /** Conversa com proposta pendente de A e o resumo dela ainda na fila. */
   async function pendingOfA() {
     await fresh();
     const name = `Rev ${randomUUID().slice(0, 8)}`;
@@ -1961,7 +2025,7 @@ describe('revogação', () => {
     const [action] = await rk.db.select().from(s.assistantActions).where(and(eq(s.assistantActions.conversationId, conversation.id), eq(s.assistantActions.status, 'AWAITING_CONFIRMATION')));
     expect(action.companyId).toBe(RA.companyId);
     const queued = (await rk.outbound()).filter((row) => row.conversationId === conversation.id && row.companyId === RA.companyId);
-    expect(queued.map((row) => row.status)).toEqual(['QUEUED', 'QUEUED']);
+    expect(queued.map((row) => row.status)).toEqual(['QUEUED']);
     return { conversation, action, queued };
   }
   const sendable = (row: Awaited<ReturnType<typeof rk.outbound>>[number]) => rk.links.canSend({

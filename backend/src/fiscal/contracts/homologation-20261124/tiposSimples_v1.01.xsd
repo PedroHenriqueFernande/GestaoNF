@@ -43,7 +43,8 @@
     <xs:restriction base="xs:string">
       <xs:whiteSpace value="preserve"/>
       <xs:maxLength value="53"/>
-      <xs:pattern value="NFS[0-9]{9}[0-9A-Z]{14}[0-9]{27}"/>
+      <!-- GestaoNF 08/12/2026: Id da NFS-e = "NFS" + chave alfanumérica da SEFIN. -->
+      <xs:pattern value="NFS[0-9]{8}(1[0-9]{14}|2[0-9A-Z]{14})[0-9]{17}[0-9A-Z]{10}"/>
     </xs:restriction>
   </xs:simpleType>
   <xs:simpleType name="TSIdDPS">
@@ -208,8 +209,8 @@
     <xs:restriction base="xs:string">
       <xs:whiteSpace value="preserve"/>
       <xs:maxLength value="50"/>
-      <!-- GestaoNF 07/12/2026: a SEFIN de Produção Restrita gera chaves com o código numérico alfanumérico (ex.: ...00001BZXU5). -->
-      <xs:pattern value="[0-9]{6}([0-9A-Z]{14})[0-9]{20}[0-9A-Z]{10}"/>
+      <!-- GestaoNF 08/12/2026: chave como a SEFIN gera: inscrição (posições 10-23) e código final (41-50) podem ter letras; mesma regra de ACCESS_KEY_PATTERN. -->
+      <xs:pattern value="[0-9]{8}(1[0-9]{14}|2[0-9A-Z]{14})[0-9]{17}[0-9A-Z]{10}"/>
     </xs:restriction>
   </xs:simpleType>
   <xs:simpleType name="TSChaveNFe">

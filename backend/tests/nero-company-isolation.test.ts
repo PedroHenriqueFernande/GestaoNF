@@ -247,7 +247,7 @@ async function contextOf(conversation: typeof s.neroConversations.$inferSelect):
     inboxEventId: event.id, linkId, companyId: conversation.companyId!, companyLinkId: conversation.companyLinkId, userId: ownerId, model: 'teste',
   }).returning();
   const ctx = await loadExecutionContext(db, {
-    channel: 'WHATSAPP', confirmation: 'POLL', userId: ownerId, companyId: conversation.companyId!, companyLinkId: conversation.companyLinkId!,
+    channel: 'WHATSAPP', confirmation: 'TEXT', userId: ownerId, companyId: conversation.companyId!, companyLinkId: conversation.companyLinkId!,
     companyName: companyName(conversation.companyId!), linkId, conversationId: conversation.id, runId: run.id,
   });
   if (!ctx) throw new Error('Contexto indisponível');
@@ -489,11 +489,11 @@ describe('4 a 6. empresa por chamada no Nero completo (WAHA)', () => {
   async function markDispatched(actionId: string, label: string) {
     const rows = await db.select().from(s.whatsappOutboundMessages).where(eq(s.whatsappOutboundMessages.assistantActionId, actionId));
     for (const row of rows) {
-      await db.update(s.whatsappOutboundMessages).set({ providerMessageId: `${label}-${row.messageType}-${randomUUID()}`, status: 'SENT', sentAt: new Date() })
+      await db.update(s.whatsappOutboundMessages).set({ providerMessageId: `${label}${row.messageType}${randomUUID().replace(/-/g, '')}`, status: 'SENT', sentAt: new Date() })
         .where(eq(s.whatsappOutboundMessages.id, row.id));
     }
     return (await db.select().from(s.whatsappOutboundMessages).where(eq(s.whatsappOutboundMessages.assistantActionId, actionId)))
-      .find((row) => row.messageType === 'POLL')!.providerMessageId!;
+      .find((row) => row.messageType === 'TEXT')!.providerMessageId!;
   }
 
   it('4. foco em A: a leitura com empresa B devolve só dados de B, o foco passa a B e a seguinte sem nova escolha segue em B', async () => {
@@ -570,10 +570,10 @@ describe('4 a 6. empresa por chamada no Nero completo (WAHA)', () => {
     await process(await text('cadastra o cliente e o serviço na Empresa B'));
     const [proposal] = await pendingOf(conversation.id);
     expect(proposal).toMatchObject({ companyId: companyB, conversationId: conversation.id });
-    const poll = await markDispatched(proposal.id, 'B');
+    const summary = await markDispatched(proposal.id, 'B');
     // O foco volta para A: a confirmação segue a empresa da proposta, nunca o foco.
     await db.update(s.neroConversations).set({ companyId: companyA, companyLinkId: linkCompanyA }).where(eq(s.neroConversations.id, conversation.id));
-    await process(await inboxEvent({ messageType: 'poll_vote', payload: { source: 'WAHA', vote: { pollMessageId: poll, verb: 'CONFIRMAR' } } }));
+    await process(await inboxEvent({ messageText: 'pode gravar', payload: { source: 'WAHA', quote: { messageId: summary } } }));
     expect(await statusOf(proposal.id)).toBe('EXECUTED');
     expect(await customersNamed(companyB, name)).toHaveLength(1);
     expect(await customersNamed(companyA, name)).toHaveLength(0);
@@ -589,10 +589,10 @@ describe('4 a 6. empresa por chamada no Nero completo (WAHA)', () => {
     await process(await text('cadastra o cliente legado'));
     const [proposal] = await pendingOf(conversation.id);
     expect(proposal).toMatchObject({ companyId: companyA });
-    const poll = await markDispatched(proposal.id, 'A');
+    const summary = await markDispatched(proposal.id, 'A');
     // Volta ao formato antigo: sem escopo, só o foco em A.
     await db.update(s.neroConversations).set({ companyScope: null, companyId: companyA, companyLinkId: linkCompanyA }).where(eq(s.neroConversations.id, conversation.id));
-    await process(await inboxEvent({ messageType: 'poll_vote', payload: { source: 'WAHA', vote: { pollMessageId: poll, verb: 'CONFIRMAR' } } }));
+    await process(await inboxEvent({ messageText: 'pode gravar', payload: { source: 'WAHA', quote: { messageId: summary } } }));
     expect((await focusOf(conversation.id)).companyScope).toEqual([linkCompanyA, linkCompanyB].sort());
     expect(await statusOf(proposal.id)).toBe('EXECUTED');
     expect(await customersNamed(companyA, name)).toHaveLength(1);
@@ -666,7 +666,7 @@ describe('C2. empresa e fiscal: a conversa em A não enxerga B', () => {
     await db.insert(s.companyUsers).values({ companyId: other.companyId, userId: ownerId, role: 'COLLABORATOR' });
     await db.insert(s.accountMembers).values({ accountId: other.accountId, userId: ownerId, roleLabel: 'COLLABORATOR', permissions: ['company.access'] });
     const ctxC = await loadExecutionContext(db, {
-      channel: 'WHATSAPP', confirmation: 'POLL', userId: ownerId, companyId: other.companyId, companyLinkId: randomUUID(), companyName: 'Empresa C',
+      channel: 'WHATSAPP', confirmation: 'TEXT', userId: ownerId, companyId: other.companyId, companyLinkId: randomUUID(), companyName: 'Empresa C',
       linkId, conversationId: randomUUID(), runId: randomUUID(),
     });
     if (!ctxC) throw new Error('Contexto da empresa C indisponível');
@@ -741,7 +741,7 @@ describe('C1. usuários: alcance da empresa da conversa, conta cruzada e revoga�
     await db.insert(s.companyUsers).values({ companyId: other.companyId, userId: ownerId, role: 'MANAGER' });
     await db.insert(s.accountMembers).values({ accountId: other.accountId, userId: ownerId, roleLabel: 'MANAGER', permissions: [...ALL_PERMISSIONS] });
     const ctxD = await loadExecutionContext(db, {
-      channel: 'WHATSAPP', confirmation: 'POLL', userId: ownerId, companyId: other.companyId, companyLinkId: randomUUID(), companyName: 'Empresa D',
+      channel: 'WHATSAPP', confirmation: 'TEXT', userId: ownerId, companyId: other.companyId, companyLinkId: randomUUID(), companyName: 'Empresa D',
       linkId, conversationId: randomUUID(), runId: randomUUID(),
     });
     if (!ctxD) throw new Error('Contexto da empresa D indisponível');
@@ -798,7 +798,7 @@ describe('C1. usuários: alcance da empresa da conversa, conta cruzada e revoga�
     expect(model.seen.at(-1)).toContain('Empresa desta conversa: Empresa B');
     expect(model.seen.at(-1)).not.toContain('Empresa desta conversa: Empresa A');
     // A proposta pendente em A não pode mais ser confirmada: o contexto da Marta em A não existe.
-    expect(await loadExecutionContext(db, { channel: 'WHATSAPP', confirmation: 'POLL', userId: marta, companyId: companyA, companyLinkId: martaA, companyName: 'Empresa A',
+    expect(await loadExecutionContext(db, { channel: 'WHATSAPP', confirmation: 'TEXT', userId: marta, companyId: companyA, companyLinkId: martaA, companyName: 'Empresa A',
       linkId: martaLink.id, conversationId: martaConversationA.id, runId: martaRun.id })).toBeNull();
     expect((await db.select().from(s.assistantActions).where(eq(s.assistantActions.id, martaPending.id)))[0].status).not.toBe('EXECUTED');
     expect((await db.select().from(s.customers).where(eq(s.customers.id, customerA.id)))[0].email).toBe(customerEmailBefore);

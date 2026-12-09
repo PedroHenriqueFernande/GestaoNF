@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { hashWahaReference, maskWahaReferences, parseWahaCommand, pollOptionVerb, wahaCommandHistoryText, WAHA_POLL_VOTE_TYPE, type WahaVerb } from '../assistant/actions/waha-action-command.js';
+import { hashWahaReference, maskWahaReferences, parseWahaCommand, wahaCommandHistoryText } from '../assistant/actions/waha-action-command.js';
 import { MAX_PROVIDER_MESSAGE_ID } from './whatsapp.schemas.js';
 
 export const WAHA_WEBHOOK_PATH = 'integrations/whatsapp/waha/webhook';
@@ -9,9 +9,6 @@ export const WAHA_WEBHOOK_BODY_LIMIT = 256 * 1024;
 const MAX_TEXT_LENGTH = 65_536;
 const FUTURE_SKEW_MS = 5 * 60_000;
 const MAX_SECONDS = 4_000_000_000;
-const POLL_EVENTS = new Set(['poll.vote', 'poll.vote.failed']);
-const MAX_SELECTED = 12;
-const MAX_OPTION_LENGTH = 100;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 
 /** HMAC-SHA512 do corpo exatamente como recebido. Nunca recalcular a partir de JSON reconstruído. */
@@ -31,8 +28,7 @@ const ACK_STATUS: Record<number, WahaAckStatus> = { [-1]: 'ERROR', 0: 'PENDING',
 /** Mensagem recebida, só com campos tipados (nunca `_data`, base64, QR, URL de mídia ou corpo citado). */
 export type WahaIncomingMessage = {
   providerMessageId: string;
-  /** `POLL_VOTE`: voto (ou falha de leitura do voto) numa enquete nossa; `MESSAGE`: o resto. */
-  eventType: 'MESSAGE' | 'POLL_VOTE';
+  eventType: 'MESSAGE';
   chatId: string;
   occurredAt: Date;
   messageType: string;
@@ -42,8 +38,7 @@ export type WahaIncomingMessage = {
 
 export type WahaAck = { providerMessageId: string; ack: number; status: WahaAckStatus; occurredAt: Date };
 
-export type IgnoredReason = 'SESSION' | 'EVENT_TYPE' | 'SESSION_STATUS' | 'FROM_ME' | 'NOT_DIRECT_CHAT' | 'BEFORE_ACTIVATION'
-  | 'POLL_NOT_OURS' | 'POLL_UNVOTE' | 'POLL_OPTION';
+export type IgnoredReason = 'SESSION' | 'EVENT_TYPE' | 'SESSION_STATUS' | 'FROM_ME' | 'NOT_DIRECT_CHAT' | 'BEFORE_ACTIVATION';
 export type WahaDecision =
   | { kind: 'MESSAGE'; message: WahaIncomingMessage }
   | { kind: 'ACK'; ack: WahaAck }
@@ -117,41 +112,6 @@ function normalizeMessage(payload: Record<string, unknown>, context: WahaEventCo
   return { kind: 'MESSAGE', message: { providerMessageId: payload.id, eventType: 'MESSAGE', chatId: payload.from, occurredAt, messageType, text, payload: typed } };
 }
 
-/** O WAHA documenta segundos, às vezes milissegundos: abaixo de 1e11 são segundos. */
-function voteTimestampMs(value: unknown, now: number): number | null {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null;
-  const ms = value >= 100_000_000_000 ? Math.trunc(value) : Math.trunc(value * 1000);
-  return ms > now + FUTURE_SKEW_MS ? null : ms;
-}
-
-/** Voto numa enquete do próprio número, em chat direto. Guarda só a enquete e o verbo (nunca o texto das opções). */
-function normalizeVote(event: 'poll.vote' | 'poll.vote.failed', payload: Record<string, unknown>, context: WahaEventContext, now: number): WahaDecision {
-  const vote = object(payload.vote), poll = object(payload.poll);
-  if (!vote || !poll) return invalid('PAYLOAD');
-  if (poll.fromMe !== true) return ignored('POLL_NOT_OURS');
-  if (vote.fromMe !== false) return ignored('FROM_ME');
-  if (!isDirectChat(vote.from)) return ignored('NOT_DIRECT_CHAT');
-  if (!validMessageId(vote.id) || !validMessageId(poll.id)) return invalid('MESSAGE_ID');
-  const at = voteTimestampMs(vote.timestamp, now);
-  if (at === null) return invalid('TIMESTAMP');
-  if (at <= context.activatedAt.getTime()) return ignored('BEFORE_ACTIVATION');
-  const selected = vote.selectedOptions;
-  if (!Array.isArray(selected) || selected.length > MAX_SELECTED || selected.some((option) => typeof option !== 'string' || option.length > MAX_OPTION_LENGTH)) return invalid('SELECTED_OPTIONS');
-  const failed = event === 'poll.vote.failed';
-  let verb: WahaVerb | null = null;
-  if (!failed) {
-    if (selected.length === 0) return ignored('POLL_UNVOTE');
-    verb = selected.length === 1 ? pollOptionVerb(selected[0] as string) : null;
-    if (!verb) return ignored('POLL_OPTION');
-  }
-  const providerMessageId = `${failed ? 'vote-failed' : 'vote'}:${vote.id}:${at}`;
-  if (providerMessageId.length > MAX_PROVIDER_MESSAGE_ID) return invalid('MESSAGE_ID');
-  return { kind: 'MESSAGE', message: {
-    providerMessageId, chatId: vote.from, occurredAt: new Date(at), eventType: 'POLL_VOTE', messageType: WAHA_POLL_VOTE_TYPE, text: null,
-    payload: { source: 'WAHA', event, chatId: vote.from, timestamp: at, vote: { pollMessageId: poll.id, verb, failed } },
-  } };
-}
-
 function normalizeAck(payload: Record<string, unknown>, envelope: Record<string, unknown>, now: number): WahaDecision {
   if (typeof payload.fromMe !== 'boolean') return invalid('FROM_ME');
   // Só o ACK de uma saída do próprio número é evidência de entrega.
@@ -177,12 +137,12 @@ export function normalizeWahaEvent(body: unknown, context: WahaEventContext): Wa
   if (!envelope || typeof envelope.event !== 'string' || typeof envelope.session !== 'string') return invalid('ENVELOPE');
   if (envelope.session !== context.session) return ignored('SESSION');
   if (envelope.event === 'session.status') return ignored('SESSION_STATUS');
-  if (envelope.event !== 'message' && envelope.event !== 'message.ack' && !POLL_EVENTS.has(envelope.event)) return ignored('EVENT_TYPE');
+  // Votos de enquete (poll.vote) também caem aqui: a confirmação por enquete foi descontinuada.
+  if (envelope.event !== 'message' && envelope.event !== 'message.ack') return ignored('EVENT_TYPE');
   if (envelope.engine !== 'GOWS') return invalid('ENGINE', 403);
   if (object(envelope.me)?.id !== context.accountId) return invalid('ACCOUNT', 403);
   const payload = object(envelope.payload);
   if (!payload) return invalid('PAYLOAD');
   const now = (context.now ?? new Date()).getTime();
-  if (POLL_EVENTS.has(envelope.event)) return normalizeVote(envelope.event as 'poll.vote' | 'poll.vote.failed', payload, context, now);
   return envelope.event === 'message' ? normalizeMessage(payload, context, now) : normalizeAck(payload, envelope, now);
 }

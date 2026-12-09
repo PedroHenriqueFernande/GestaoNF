@@ -8,9 +8,6 @@ import { NFSE_ENVIRONMENTS, type NfseEnvironment } from './nfse-environments.js'
 import type { NfseGroup, NfseSnapshot } from './nfse.types.js';
 import { normalizeSimplesTotalTax } from './simples-regime.js';
 
-// Versão do leiaute (TVerNFSe) aceita hoje pela SEFIN em Produção Restrita: em 07/12/2026 só "1.02" passou no esquema
-// (1.00, 1.01, 1.10 e 2.00 voltaram E1235), embora o pacote XSD publicado (20261124) ainda liste 1.00|1.01.
-export const NFSE_LAYOUT_VERSION = '1.02';
 // Chave de acesso de 50 posições como a SEFIN de fato gera: o código numérico final vem alfanumérico (ex.: ...00001BZXU5),
 // embora o TSChaveNFSe publicado só aceite dígitos nesse trecho.
 export const ACCESS_KEY_PATTERN = /^\d{8}[12][0-9A-Z]{14}\d{17}[0-9A-Z]{10}$/;
@@ -22,7 +19,7 @@ export const SUPPORTED_COMPETENCE_UNTIL = '2026-12-31';
 export const competenceSupported = (competence: string) => competence <= SUPPORTED_COMPETENCE_UNTIL;
 
 const schemaCache = new Map<string, Promise<Array<{ fileName: string; contents: string }>>>();
-/** Todos os XSD da pasta do pacote, lidos uma vez por pasta. O pacote oficial é copiado sem alterações, então os nomes não são fixados aqui. */
+/** Todos os XSD da pasta do pacote, lidos uma vez por pasta. O pacote oficial é copiado com correções locais comentadas ("GestaoNF <data>"); os nomes não são fixados aqui. */
 function packageSchemas(dir: string) {
   let cached = schemaCache.get(dir);
   if (!cached) {
@@ -98,7 +95,11 @@ export function buildDps(snapshot: NfseSnapshot, group: NfseGroup, number: strin
   if (subst && (!ACCESS_KEY_PATTERN.test(subst.accessKey) || !['01', '02', '03', '04', '05', '99'].includes(subst.reasonCode) || (subst.reasonCode === '99' && !subst.reasonText))) throw new Error('Dados de substituição inválidos.');
   const substitution = subst ? `<subst>${tag('chSubstda', subst.accessKey)}${tag('cMotivo', subst.reasonCode)}${tag('xMotivo', subst.reasonText)}</subst>` : '';
   const totalTax = totalTaxTag(snapshot);
-  const xml = `<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="${NFSE_LAYOUT_VERSION}"><infDPS Id="${id}">${tag('tpAmb', NFSE_ENVIRONMENTS[snapshot.environment].tpAmb)}${tag('dhEmi', fiscalIssuedAt)}${tag('verAplic', 'GestaoNF-1.0')}${tag('serie', String(series.number))}${tag('nDPS', number)}${tag('dCompet', group.competence)}${tag('tpEmit', '1')}${tag('finNFSe', '0')}${tag('cLocEmi', issuer.cityIbgeCode)}${substitution}<prest>${tag('CNPJ', issuer.taxId)}${snapshot.simplesOption === '2' ? '' : tag('IM', issuer.municipalRegistration)}<regTrib>${tag('opSimpNac', snapshot.simplesOption)}${snapshot.simplesOption === '3' ? tag('regApTribSN', snapshot.simplesTaxationRegime) : ''}${tag('regEspTrib', snapshot.specialTaxRegime)}</regTrib></prest><toma>${tag(customer.taxId.length === 11 ? 'CPF' : 'CNPJ', customer.taxId)}${tag('xNome', customer.name)}${address}${tag('email', customer.email)}</toma>${tag('indDest', '0')}<serv><locPrest>${tag('cLocPrestacao', group.municipalityIbgeCode)}</locPrest><cServ>${tag('cTribNac', group.nationalTaxCode)}${snapshot.simplesOption === '2' ? '' : tag('cTribMun', group.municipalTaxCode)}${tag('cNBS', group.nbsCode)}${tag('xDescServ', group.description)}</cServ></serv><valores><vServPrest>${tag('vServ', group.grossAmount)}</vServPrest>${group.discountAmount === '0.00' ? '' : `<vDescCondIncond>${tag('vDescIncond', group.discountAmount)}</vDescCondIncond>`}<trib><tribMun>${tag('tribISSQN', '1')}${tag('tpRetISSQN', '1')}</tribMun><totTrib>${totalTax}</totTrib></trib></valores></infDPS></DPS>`;
+  const layout = NFSE_ENVIRONMENTS[snapshot.environment].layoutVersion;
+  // NT 009 (1.02): finNFSe e indDest obrigatórios e cNBS antes de xDescServ. No 1.01 (NT 004) os dois não existem e cNBS vem depois (D16).
+  const nt009 = layout === '1.02';
+  const serviceText = nt009 ? `${tag('cNBS', group.nbsCode)}${tag('xDescServ', group.description)}` : `${tag('xDescServ', group.description)}${tag('cNBS', group.nbsCode)}`;
+  const xml = `<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="${layout}"><infDPS Id="${id}">${tag('tpAmb', NFSE_ENVIRONMENTS[snapshot.environment].tpAmb)}${tag('dhEmi', fiscalIssuedAt)}${tag('verAplic', 'GestaoNF-1.0')}${tag('serie', String(series.number))}${tag('nDPS', number)}${tag('dCompet', group.competence)}${tag('tpEmit', '1')}${nt009 ? tag('finNFSe', '0') : ''}${tag('cLocEmi', issuer.cityIbgeCode)}${substitution}<prest>${tag('CNPJ', issuer.taxId)}${snapshot.simplesOption === '2' ? '' : tag('IM', issuer.municipalRegistration)}<regTrib>${tag('opSimpNac', snapshot.simplesOption)}${snapshot.simplesOption === '3' ? tag('regApTribSN', snapshot.simplesTaxationRegime) : ''}${tag('regEspTrib', snapshot.specialTaxRegime)}</regTrib></prest><toma>${tag(customer.taxId.length === 11 ? 'CPF' : 'CNPJ', customer.taxId)}${tag('xNome', customer.name)}${address}${tag('email', customer.email)}</toma>${nt009 ? tag('indDest', '0') : ''}<serv><locPrest>${tag('cLocPrestacao', group.municipalityIbgeCode)}</locPrest><cServ>${tag('cTribNac', group.nationalTaxCode)}${snapshot.simplesOption === '2' ? '' : tag('cTribMun', group.municipalTaxCode)}${serviceText}</cServ></serv><valores><vServPrest>${tag('vServ', group.grossAmount)}</vServPrest>${group.discountAmount === '0.00' ? '' : `<vDescCondIncond>${tag('vDescIncond', group.discountAmount)}</vDescCondIncond>`}<trib><tribMun>${tag('tribISSQN', '1')}${tag('tpRetISSQN', '1')}</tribMun><totTrib>${totalTax}</totTrib></trib></valores></infDPS></DPS>`;
   return { id, xml };
 }
 

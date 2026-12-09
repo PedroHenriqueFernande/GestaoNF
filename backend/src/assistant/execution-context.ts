@@ -8,8 +8,8 @@ import type { DbExecutor } from './db-types.js';
 /** Autoridade de uma execução do Nero. Sempre montada pelo sistema; a IA nunca preenche estes campos. */
 export type ExecutionContext = {
   channel: 'WHATSAPP';
-  /** Como o usuário decide uma proposta. Ausente = botões (Meta); `POLL` = enquete enviada com o resumo (WAHA). */
-  confirmation?: 'BUTTONS' | 'POLL';
+  /** Como o usuário decide uma proposta. Ausente = botões (Meta); `TEXT` = resposta escrita ao resumo (WAHA). Nunca enquete. */
+  confirmation?: 'BUTTONS' | 'TEXT';
   userId: string;
   companyId: string;
   companyLinkId: string;

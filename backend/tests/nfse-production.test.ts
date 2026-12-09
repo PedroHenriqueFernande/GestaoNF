@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { ConflictException, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { createServer } from 'node:https';
 import { createServer as createTcpServer } from 'node:net';
@@ -13,15 +13,15 @@ import type { DatabaseService } from '../src/database/database.module.js';
 import { NfseWorkerService, type OperatorAlert } from '../src/jobs/nfse-worker.service.js';
 import { NfseRejectionsService } from '../src/fiscal/nfse-rejections.service.js';
 import { NationalNfseClient, NationalTransportError, classifyTransportFailure, nationalErrorCodes, transmit } from '../src/fiscal/nfse-national.client.js';
-import { SIMPLES_TOTAL_TAX_CONTRACT_ERROR, SUPPORTED_COMPETENCE_UNTIL, buildDps, competenceSupported, validateFiscalXml } from '../src/fiscal/nfse-contract.js';
+import { ACCESS_KEY_PATTERN, SIMPLES_TOTAL_TAX_CONTRACT_ERROR, SUPPORTED_COMPETENCE_UNTIL, buildDps, competenceSupported, signXml, validateFiscalXml } from '../src/fiscal/nfse-contract.js';
 import { nfsePreviewSchema } from '../src/fiscal/nfse.schemas.js';
-import { buildCancellationRequest } from '../src/fiscal/nfse-event-contract.js';
+import { buildCancellationRequest, signEvent, validateEventXml } from '../src/fiscal/nfse-event-contract.js';
 import { PDFDocument as PdfLib } from 'pdf-lib';
 import { danfseContent, danfseFlow, danfseMeasure, nfseDocumentPdf } from '../src/fiscal/nfse-pdf.js';
 import { DANFSE, DANFSE_BLOCKS, DANFSE_HEADER } from '../src/fiscal/danfse-layout.js';
 import { NFSE_MESSAGES, withSefinDetail } from '../src/fiscal/nfse-messages.js';
 import { NFSE_ENVIRONMENTS, asNfseEnvironment, environmentConfig } from '../src/fiscal/nfse-environments.js';
-import { ALT_SCHEMA_DIR, HOMOLOGATION_BASE_URL, PRODUCTION_BASE_URL, TEST_PRODUCTION_HOST, COMPETENCE, emitAndAuthorize, officialNfseResponse, sefinStub, type SefinRequest, accessKey, addSeries, createConfirmedSale, createIsolatedDatabase, createWorld, enableProduction, lookupStub, salesService, seedCancellationEvent, type NationalCall, testCredential, testPfx, fiscalServices, newCnpj, type World, type Sale, previewAndEmit, seedEmission, setCompanyEnvironment, setMeEpp, preserveFiscalEnv, saleCancellationService, restoreProduction, withoutProductionPackage, type TestDb } from './nfse-fixtures.js';
+import { ALT_SCHEMA_DIR, CITY, enableHomologation, HOMOLOGATION_BASE_URL, PRODUCTION_BASE_URL, TEST_PRODUCTION_HOST, COMPETENCE, emitAndAuthorize, officialNfseResponse, sefinStub, type SefinRequest, accessKey, addSeries, createConfirmedSale, createIsolatedDatabase, createWorld, enableProduction, lookupStub, salesService, seedCancellationEvent, type NationalCall, testCredential, testPfx, fiscalServices, newCnpj, type World, type Sale, previewAndEmit, seedEmission, setCompanyEnvironment, setMeEpp, preserveFiscalEnv, saleCancellationService, restoreProduction, withoutProductionPackage, type TestDb } from './nfse-fixtures.js';
 
 let database: Awaited<ReturnType<typeof createIsolatedDatabase>>;
 let db: TestDb;
@@ -1410,4 +1410,132 @@ describe('desistir da substituição depois da limpeza da 0074 (Spec Alíquota D
   it('mudança fiscal visível continua bloqueando com SALE_CHANGED', async () => {
     expect(await discardAfterCleanup(saleId => db.execute(sql`UPDATE sale_items SET tax_snapshot = jsonb_set(tax_snapshot, '{issRatePercent}', '"3.0000"') WHERE sale_id = ${saleId}`))).toBe('SALE_CHANGED');
   });
+});
+
+describe('pacote de produção 1.01 (D16)', () => {
+  const contracts = new URL('../src/fiscal/contracts/', import.meta.url);
+  const read = (dir: string, name: string) => readFileSync(new URL(`${dir}/${name}`, contracts), 'utf8');
+  it('pacote oficial 20260209 só com as correções locais comentadas (série sem âncoras e chave alfanumérica)', () => {
+    const names = readdirSync(new URL('production-20260209/', contracts)).sort();
+    expect(names).toEqual(['CNC_v1.00.xsd', 'DPS_v1.01.xsd', 'NFSe_v1.01.xsd', 'evento_v1.01.xsd', 'pedRegEvento_v1.01.xsd', 'tiposCnc_v1.00.xsd', 'tiposComplexos_v1.01.xsd', 'tiposEventos_v1.01.xsd', 'tiposSimples_v1.01.xsd', 'xmldsig-core-schema.xsd']);
+    // 1 (TSSerieDPS) + 4 (TSChaveNFSe, TSIdNFSe, TSIdPedRegEvt, TSIdEvento), todas datadas 08/12/2026
+    expect(names.map(n => read('production-20260209', n)).join('\n').match(/GestaoNF \d{2}\/\d{2}\/\d{4}/g)).toEqual(Array(5).fill('GestaoNF 08/12/2026'));
+    const simple = read('production-20260209', 'tiposSimples_v1.01.xsd');
+    expect(simple).toContain('<xs:pattern value="1\\.00|1\\.01"/>'); // TVerNFSe oficial, sem o 1.02 da homologação
+    expect(simple).toContain('<xs:pattern value="0{0,4}\\d{1,5}"/>');
+  });
+  it('nenhum pacote tem padrão com âncora ^ ou $ (o libxml2 lê como literal)', () => {
+    for (const dir of readdirSync(contracts, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name))
+      for (const name of readdirSync(new URL(`${dir}/`, contracts)).filter(n => n.endsWith('.xsd')))
+        expect(read(dir, name), `${dir}/${name}`).not.toMatch(/<xs:pattern value="\^|\$"\s*\/>/);
+  });
+});
+
+describe('leiaute por ambiente (D16)', () => {
+  const nbs = (JSON.parse(readFileSync(new URL('../src/fiscal/contracts/homologation-20261124/nbs-codes.json', import.meta.url), 'utf8')) as string[])[0];
+  async function fullMeEpp() {
+    const world = await createWorld(db);
+    await setMeEpp(db, world, '6.00');
+    const sale = await createConfirmedSale(db, world);
+    const base = await fiscalServices(db, world).previews.build(world.company, sale.id, {});
+    const snapshot = { ...base, issuer: { ...base.issuer, municipalRegistration: '12345' },
+      customer: { ...base.customer, cityIbgeCode: CITY, postalCode: '20000000', street: 'Rua A', number: '1', district: 'Centro', email: 'cliente@example.test' } };
+    return { world, snapshot, group: { ...snapshot.groups[0], nbsCode: nbs, municipalTaxCode: '001', discountAmount: '10.00' } };
+  }
+  it('registro: produção 1.01 no pacote oficial; homologação 1.02', () => {
+    expect(NFSE_ENVIRONMENTS.PRODUCTION).toMatchObject({ tpAmb: '1', layoutVersion: '1.01', contractId: 'national-production-20260209', schemaDir: 'production-20260209', allowedHost: TEST_PRODUCTION_HOST });
+    expect(NFSE_ENVIRONMENTS.HOMOLOGATION).toMatchObject({ layoutVersion: '1.02', schemaDir: 'homologation-20261124' });
+  });
+  it('mesma DPS: produção em 1.01 (sem finNFSe/indDest, cNBS após xDescServ) e homologação em 1.02, cada uma válida no próprio pacote', async () => {
+    const { world, snapshot, group } = await fullMeEpp();
+    const subst = { documentId: randomUUID(), accessKey: accessKey(world.issuerTaxId, 1), reasonCode: '99', reasonText: 'Correção de dados do tomador' };
+    for (const variant of [snapshot, { ...snapshot, substitution: subst }]) {
+      const production = buildDps({ ...variant, environment: 'PRODUCTION' }, group, '1', variant.generatedAt).xml;
+      const homologation = buildDps({ ...variant, environment: 'HOMOLOGATION' }, group, '1', variant.generatedAt).xml;
+      expect(production).toContain('versao="1.01"');
+      expect(production).not.toMatch(/<finNFSe>|<indDest>/);
+      expect(production).toMatch(/<\/xDescServ><cNBS>/);
+      expect(homologation).toContain('versao="1.02"');
+      expect(homologation).toMatch(/<finNFSe>0<\/finNFSe>[\s\S]*<indDest>0<\/indDest>[\s\S]*<\/cNBS><xDescServ>/);
+      expect(await validateFiscalXml(production, 'DPS', 'PRODUCTION')).toEqual({ valid: true, errors: [] });
+      expect(await validateFiscalXml(homologation, 'DPS', 'HOMOLOGATION')).toEqual({ valid: true, errors: [] });
+    }
+  });
+  it('a DPS de um leiaute não passa no pacote do outro (os pacotes realmente divergem)', async () => {
+    const { snapshot, group } = await fullMeEpp();
+    const production = buildDps({ ...snapshot, environment: 'PRODUCTION' }, group, '1', snapshot.generatedAt).xml;
+    const homologation = buildDps({ ...snapshot, environment: 'HOMOLOGATION' }, group, '1', snapshot.generatedAt).xml;
+    expect((await validateFiscalXml(production, 'DPS', 'HOMOLOGATION')).valid).toBe(false);
+    expect((await validateFiscalXml(homologation, 'DPS', 'PRODUCTION')).valid).toBe(false);
+  });
+  it('pedido de cancelamento assinado leva a versão do ambiente e é válido no pacote dele (inclusive chave alfanumérica)', async () => {
+    const taxId = newCnpj(); const { key, cert } = testCredential();
+    const alphanumeric = `${CITY}22${taxId}${'0'.repeat(17)}00001BZXU5`; // código numérico final alfanumérico, como a SEFIN gera
+    expect(alphanumeric).toHaveLength(50);
+    for (const [environment, versao] of [['PRODUCTION', '1.01'], ['HOMOLOGATION', '1.02']] as const)
+      for (const chave of [accessKey(taxId, 1), alphanumeric]) {
+        const signed = signEvent(buildCancellationRequest({ accessKey: chave, authorTaxId: taxId, reasonCode: '1', reasonText: 'Erro de digitação no valor', environment, at: new Date('2026-12-08T12:00:00Z') }), key, cert, 'RSA_SHA256');
+        expect(signed).toContain(`versao="${versao}"`);
+        expect(await validateEventXml(signed, 'pedRegEvento', environment), `${environment} ${chave}`).toEqual({ valid: true, errors: [] });
+        // evento devolvido pela SEFIN, que embute o pedido: o Id dele (EVT + chave + tipo + sequência) também leva a chave
+        const pedido = signed.replace(/^<\?xml[^>]*\?>/, '');
+        const evento = signXml(`<?xml version="1.0" encoding="UTF-8"?><evento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="${versao}"><infEvento Id="EVT${chave}101101001"><verAplic>ADN-1.0</verAplic><ambGer>${environment === 'PRODUCTION' ? '1' : '2'}</ambGer><nSeqEvento>1</nSeqEvento><dhProc>2026-12-08T12:00:05+00:00</dhProc><nDFSe>1</nDFSe>${pedido}</infEvento></evento>`, 'infEvento', key, cert, 'RSA_SHA256');
+        expect(await validateEventXml(evento, 'evento', environment), `evento ${environment} ${chave}`).toEqual({ valid: true, errors: [] });
+      }
+  });
+  it('nota real 1.01: enviada em 1.01, autorizada sem aviso de esquema e com DANFSe', async () => {
+    enableProduction();
+    const world = await createWorld(db, 'PRODUCTION');
+    const sale = await createConfirmedSale(db, world);
+    const calls: SefinRequest[] = [];
+    const { dps, document } = await emitAndAuthorize(fiscalServices(db, world, sefinStub(calls)), world, sale.id);
+    expect(calls[0].xml).toContain('versao="1.01"');
+    expect(document).toMatchObject({ environment: 'PRODUCTION', status: 'AUTHORIZED' });
+    expect(await validateFiscalXml(document.officialXml, 'NFSe', 'PRODUCTION')).toEqual({ valid: true, errors: [] });
+    expect(await db.select().from(s.nfseEvents).where(and(eq(s.nfseEvents.dpsId, dps.id), eq(s.nfseEvents.action, 'SCHEMA_WARNING')))).toEqual([]);
+    expect(danfseContent({ officialXml: document.officialXml, status: 'AUTHORIZED' }).qrUrl).toContain(document.accessKey);
+    // chave com o código final alfanumérico (TSIdNFSe e TSChaveNFSe corrigidos no pacote de produção)
+    const alphanumeric = `${document.accessKey.slice(0, 40)}00001BZXU5`;
+    expect(await validateFiscalXml(document.officialXml.replaceAll(document.accessKey, alphanumeric), 'NFSe', 'PRODUCTION')).toEqual({ valid: true, errors: [] });
+  }, 30_000); // emissão real; sob a suíte inteira em paralelo passa dos 5 s padrão
+
+  const KEY = '[0-9]{8}(1[0-9]{14}|2[0-9A-Z]{14})[0-9]{17}[0-9A-Z]{10}';
+  const ALNUM_CNPJ = '12ABC34501DE35';
+  const alnumKey = `${CITY}22${ALNUM_CNPJ}${'0'.repeat(17)}00001BZXU5`;
+  it('os dois pacotes usam a mesma regra de chave nos 4 tipos', () => {
+    const pattern = (dir: string, type: string) => new RegExp(`<xs:simpleType name="${type}">[\\s\\S]*?<xs:pattern value="([^"]+)"`)
+      .exec(readFileSync(new URL(`../src/fiscal/contracts/${dir}/tiposSimples_v1.01.xsd`, import.meta.url), 'utf8'))?.[1];
+    for (const dir of ['homologation-20261124', 'production-20260209'])
+      expect({ chave: pattern(dir, 'TSChaveNFSe'), nfse: pattern(dir, 'TSIdNFSe'), pedido: pattern(dir, 'TSIdPedRegEvt'), evento: pattern(dir, 'TSIdEvento') }, dir)
+        .toEqual({ chave: KEY, nfse: `NFS${KEY}`, pedido: `PRE${KEY}[0-9]{6}`, evento: `EVT${KEY}[0-9]{9}` });
+    expect(ACCESS_KEY_PATTERN.test(alnumKey)).toBe(true);
+  });
+  it('homologação: chave com CNPJ e cauda alfanuméricos passa no cancelamento, na substituta e na NFS-e', async () => {
+    const { key, cert } = testCredential();
+    const signed = signEvent(buildCancellationRequest({ accessKey: alnumKey, authorTaxId: ALNUM_CNPJ, reasonCode: '1', reasonText: 'Erro de digitação no valor', environment: 'HOMOLOGATION', at: new Date('2026-12-08T12:00:00Z') }), key, cert, 'RSA_SHA256');
+    expect(await validateEventXml(signed, 'pedRegEvento', 'HOMOLOGATION')).toEqual({ valid: true, errors: [] });
+    const { snapshot, group } = await fullMeEpp();
+    const substitute = buildDps({ ...snapshot, environment: 'HOMOLOGATION', substitution: { documentId: randomUUID(), accessKey: alnumKey, reasonCode: '01', reasonText: null } }, group, '1', snapshot.generatedAt).xml;
+    expect(await validateFiscalXml(substitute, 'DPS', 'HOMOLOGATION')).toEqual({ valid: true, errors: [] });
+    enableHomologation();
+    const world = await createWorld(db);
+    const { document } = await emitAndAuthorize(fiscalServices(db, world, sefinStub([])), world, (await createConfirmedSale(db, world)).id);
+    const tail = `${document.accessKey.slice(0, 40)}00001BZXU5`;
+    expect(await validateFiscalXml(document.officialXml.replaceAll(document.accessKey, tail), 'NFSe', 'HOMOLOGATION')).toEqual({ valid: true, errors: [] });
+  }, 30_000); // emissão real; sob a suíte inteira em paralelo passa dos 5 s padrão
+  it('produção: tomador com CNPJ alfanumérico barra a prévia com XML_SCHEMA e não reserva número (D16 item 4)', async () => {
+    enableProduction();
+    const world = await createWorld(db, 'PRODUCTION');
+    const services = fiscalServices(db, world);
+    const numeric = await services.previews.create(world.company, world.owner, (await createConfirmedSale(db, world)).id, randomUUID(), {});
+    expect(numeric.issues.map(i => i.code)).not.toContain('XML_SCHEMA'); // controle
+    await db.update(s.customers).set({ kind: 'PJ', taxId: ALNUM_CNPJ }).where(eq(s.customers.id, world.customer.id));
+    const sale = await createConfirmedSale(db, world);
+    const preview = await services.previews.create(world.company, world.owner, sale.id, randomUUID(), {});
+    expect(preview.issues.map(i => i.code)).toContain('XML_SCHEMA');
+    await expect(services.issuance.emit(world.company, world.owner, sale.id, preview.id, randomUUID())).rejects.toBeInstanceOf(UnprocessableEntityException);
+    expect(await db.select().from(s.nfseDps).where(eq(s.nfseDps.companyId, world.company))).toEqual([]);
+    const [series] = await db.select().from(s.nfseSeries).where(eq(s.nfseSeries.id, world.series.id));
+    expect(series.nextNumber).toBe(1n);
+  }, 30_000); // emissão real; sob a suíte inteira em paralelo passa dos 5 s padrão
 });

@@ -3,11 +3,14 @@
  * Sem pacote registrado num ambiente, a emissão nele fica indisponível (docs/operations/nfse-producao.md).
  */
 export type NfseEnvironment = 'HOMOLOGATION' | 'PRODUCTION';
+export type NfseLayoutVersion = '1.01' | '1.02';
 export type EnvironmentDefinition = {
   label: string;
   tpAmb: '1' | '2';
+  /** Versão do leiaute (atributo versao, TVerNFSe) aceita pelos endpoints do ambiente; o montador traduz a versão em campos (nfse-contract.ts). */
+  layoutVersion: NfseLayoutVersion;
   contractId: string | null;
-  /** Pasta em ./contracts com o pacote XSD oficial, copiado sem alterações. */
+  /** Pasta em ./contracts com o pacote XSD oficial; correção local só comentada com `GestaoNF <data>`. */
   schemaDir: string | null;
   allowedHost: string | null;
   urlVariable: string;
@@ -16,11 +19,11 @@ export type EnvironmentDefinition = {
 
 // Só os testes alteram este objeto (tests/nfse-fixtures.ts). O código da aplicação apenas lê.
 export const NFSE_ENVIRONMENTS: Record<NfseEnvironment, EnvironmentDefinition> = {
-  HOMOLOGATION: { label: 'homologação', tpAmb: '2', contractId: 'national-homologation-20261124', schemaDir: 'homologation-20261124', allowedHost: 'sefin.producaorestrita.nfse.gov.br', urlVariable: 'NFSE_SEFIN_HOMOLOGATION_URL', enabledVariable: 'NFSE_HOMOLOGATION_ENABLED' },
-  // Provisório (decisão do Pedro em 08/12/2026): a SEFIN implantou a 1.02 em produção nesse dia, mas o pacote XSD 1.02 oficial
-  // ainda não saiu. Valida com o pacote de homologação (o mesmo que a Produção Restrita aceitou em 1.02) até a publicação;
-  // ao sair, copiar o pacote para contracts/production-<AAAAMMDD>/ e trocar contractId e schemaDir (docs/operations/nfse-producao.md).
-  PRODUCTION: { label: 'produção', tpAmb: '1', contractId: 'national-production-provisional-20261208', schemaDir: 'homologation-20261124', allowedHost: 'sefin.nfse.gov.br', urlVariable: 'NFSE_SEFIN_PRODUCTION_URL', enabledVariable: 'NFSE_PRODUCTION_ENABLED' },
+  // A Produção Restrita só aceita 1.02: em 07/12/2026 só "1.02" passou no esquema (1.00, 1.01, 1.10 e 2.00 voltaram E1235),
+  // embora o pacote XSD publicado (20261124) ainda liste 1.00|1.01 (o 1.02 foi acrescentado localmente, comentado no XSD).
+  HOMOLOGATION: { label: 'homologação', tpAmb: '2', layoutVersion: '1.02', contractId: 'national-homologation-20261124', schemaDir: 'homologation-20261124', allowedHost: 'sefin.producaorestrita.nfse.gov.br', urlVariable: 'NFSE_SEFIN_HOMOLOGATION_URL', enabledVariable: 'NFSE_HOMOLOGATION_ENABLED' },
+  // D16 (08/12/2026): produção no leiaute 1.01 (NT 004) até a SEFIN publicar os endpoints e o pacote 1.02. Troca: docs/operations/nfse-producao.md, "Troca do leiaute de produção".
+  PRODUCTION: { label: 'produção', tpAmb: '1', layoutVersion: '1.01', contractId: 'national-production-20260209', schemaDir: 'production-20260209', allowedHost: 'sefin.nfse.gov.br', urlVariable: 'NFSE_SEFIN_PRODUCTION_URL', enabledVariable: 'NFSE_PRODUCTION_ENABLED' },
 };
 
 export function asNfseEnvironment(value: string | null | undefined): NfseEnvironment {

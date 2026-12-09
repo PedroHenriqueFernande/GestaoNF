@@ -4,7 +4,7 @@ import { buildInstructions, NERO_PROMPT_VERSION, ONLY_ON_WEB_GUIDANCE } from '..
 import { NOT_ALLOWED_GUIDANCE } from '../src/permissions/actor.js';
 
 const companies = [{ label: 'Empresa A', today: '2026-12-08' }];
-const write = buildInstructions({ companies, focus: 'Empresa A', canWrite: true, pendingSummaries: [], confirmation: 'POLL' });
+const write = buildInstructions({ companies, focus: 'Empresa A', canWrite: true, pendingSummaries: [], confirmation: 'TEXT' });
 const readOnly = buildInstructions({ companies, focus: 'Empresa A', canWrite: false, pendingSummaries: [] });
 
 describe('prompt: XMLs das notas e e-mail da contabilidade', () => {

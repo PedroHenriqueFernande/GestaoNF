@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { UnrecoverableError } from 'bullmq';
-import { assistantActions, integrationOutbox, whatsappConnections, whatsappLinks, whatsappOutboundMessages, whatsappSendAttempts, whatsappSessions } from '@gestaonf/database/schema';
-import { and, eq, gt, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
-import { WAHA_PROPOSAL_POLL } from '../assistant/actions/waha-action-command.js';
+import { integrationOutbox, whatsappConnections, whatsappLinks, whatsappOutboundMessages, whatsappSendAttempts, whatsappSessions } from '@gestaonf/database/schema';
+import { and, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.module.js';
 import { STAGING_EXPIRED, WahaPdfStagingService, WahaStagingError } from '../assistant/documents/waha-pdf-staging.service.js';
 import { applyWahaEvidence, lockWahaCorrelation } from './waha-ack.js';
@@ -57,24 +56,6 @@ export class WahaDeliveryService {
     return link?.userId ?? '';
   }
 
-  /**
-   * Enquete de proposta: só sai com a proposta ainda pendente e no prazo, e só depois de o resumo ter saído. Fora disso
-   * ela seria uma pergunta sem contexto. Qualquer outro tipo de saída segue sem condição.
-   */
-  private async pollGate(job: SendJob, message: OutboundRow): Promise<'OK' | 'PROPOSAL_CLOSED' | 'PREDECESSOR_NOT_SENT'> {
-    if (message.messageType !== 'POLL') return 'OK';
-    if (!message.assistantActionId) return 'PROPOSAL_CLOSED';
-    const [open] = await this.database.db.select({ id: assistantActions.id }).from(assistantActions)
-      .where(and(eq(assistantActions.id, message.assistantActionId), eq(assistantActions.status, 'AWAITING_CONFIRMATION'), gt(assistantActions.confirmationExpiresAt, new Date()))).limit(1);
-    if (!open) return 'PROPOSAL_CLOSED';
-    const [box] = await this.database.db.select({ predecessor: sql<string | null>`${integrationOutbox.payload}->>'predecessorLogicalKey'` }).from(integrationOutbox)
-      .where(eq(integrationOutbox.id, job.outboxId)).limit(1);
-    if (!box?.predecessor) return 'PREDECESSOR_NOT_SENT';
-    const [predecessor] = await this.database.db.select({ id: whatsappOutboundMessages.id }).from(whatsappOutboundMessages)
-      .where(and(eq(whatsappOutboundMessages.logicalKey, box.predecessor), inArray(whatsappOutboundMessages.status, ['SENT', 'DELIVERED', 'READ']))).limit(1);
-    return predecessor ? 'OK' : 'PREDECESSOR_NOT_SENT';
-  }
-
   /** Falha terminal antes de qualquer tentativa: nada foi despachado; os bytes preparados são apagados. */
   private async failTerminal(job: SendJob, message: OutboundRow, code: string): Promise<never> {
     await this.database.db.transaction(async (tx) => {
@@ -94,8 +75,8 @@ export class WahaDeliveryService {
     // A resposta herda o prazo da entrada de origem (não ganha uma hora nova); sem origem, vale o enfileiramento.
     const deadline = (message.originAt ?? message.createdAt).getTime() + RESPONSE_WINDOW_MS;
     if (Date.now() >= deadline) { await ops.cancel('DELIVERY_EXPIRED'); return; }
-    const gate = await this.pollGate(job, message);
-    if (gate !== 'OK') { await ops.cancel(gate); return; }
+    // A confirmação por enquete foi descontinuada: uma enquete antiga ainda na fila nunca é enviada.
+    if (message.messageType === 'POLL') { await ops.cancel('POLL_DISCONTINUED'); return; }
     if (message.messageType === 'INTERACTIVE') {
       // Botões não têm despacho WAHA: nada sai e nada é reenviado.
       return this.failTerminal(job, message, 'WAHA_MESSAGE_TYPE_UNSUPPORTED');
@@ -149,9 +130,6 @@ export class WahaDeliveryService {
 
     // Revogação entre o claim e o POST: nada foi despachado ainda.
     if (!await this.links.canSend(message)) { await this.notSent(job, message, claim, ops); return; }
-    // A proposta pode ter sido decidida ou o resumo ter deixado de valer entre a primeira checagem e o claim.
-    const lateGate = await this.pollGate(job, message);
-    if (lateGate !== 'OK') { await this.notSent(job, message, claim, ops, lateGate); return; }
     const chatId = message.chatId ?? `${message.recipientId}@c.us`;
     if (pdf && isStagedDocument(message.document)) {
       // O PDF pode ter vencido ou sido apagado (corte, varredura) entre a leitura e o claim: nada sai.
@@ -160,7 +138,6 @@ export class WahaDeliveryService {
       pdf = null;
       return this.settle(job, message, claim, result, deadline);
     }
-    if (message.messageType === 'POLL') return this.settle(job, message, claim, await this.waha.sendPoll(chatId, WAHA_PROPOSAL_POLL), deadline);
     const result = await this.waha.sendText(chatId, message.body);
     return this.settle(job, message, claim, result, deadline);
   }

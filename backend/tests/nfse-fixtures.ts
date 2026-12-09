@@ -234,12 +234,9 @@ export function preserveFiscalEnv() {
   const saved = Object.fromEntries(FISCAL_ENV_KEYS.map(key => [key, process.env[key]]));
   return () => { for (const key of FISCAL_ENV_KEYS) { if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key]; } };
 }
-/**
- * Nota real habilitada para teste. Até a ativação (Spec §12) a entrada PRODUCTION do registro é nula; o teste usa o pacote de
- * homologação, cujo XSD aceita tpAmb 1, e um host próprio. Depois da ativação continua igual, para não depender do pacote real.
- */
+/** Nota real habilitada para teste com o registro real de produção (pacote e leiaute, D16) e as variáveis do ambiente. */
 export function enableProduction() {
-  Object.assign(NFSE_ENVIRONMENTS.PRODUCTION, { contractId: 'test-production', schemaDir: 'homologation-20261124', allowedHost: TEST_PRODUCTION_HOST });
+  restoreProduction();
   Object.assign(process.env, { NFSE_PRODUCTION_ENABLED: 'true', NFSE_SEFIN_PRODUCTION_URL: PRODUCTION_BASE_URL });
 }
 /** Produção sem pacote registrado, como antes da ativação, independentemente do conteúdo real do registro. */

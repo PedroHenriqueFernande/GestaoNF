@@ -602,7 +602,7 @@ describe('gravações de usuários pelo Nero', () => {
 });
 
 describe('prompt: usuários', () => {
-  const text = buildInstructions({ companies: [{ label: 'Empresa A', today: '2026-12-07' }, { label: 'Empresa B', today: '2026-12-07' }], focus: 'Empresa A', canWrite: true, pendingSummaries: [], confirmation: 'POLL' });
+  const text = buildInstructions({ companies: [{ label: 'Empresa A', today: '2026-12-07' }, { label: 'Empresa B', today: '2026-12-07' }], focus: 'Empresa A', canWrite: true, pendingSummaries: [], confirmation: 'TEXT' });
   const line = (needle: string) => text.split('\n').find((item) => item.includes(needle)) ?? '';
 
   it('consultas e lista de NOT_ALLOWED_GUIDANCE incluem usuários, sem perder os temas da C2', () => {
@@ -614,7 +614,7 @@ describe('prompt: usuários', () => {
     expect(text).toContain('Para cancelar ou reenviar convite ou desativar usuário, use antes consultar_usuarios para achar a pessoa.');
     expect(text).toContain("'Tiro o acesso só da <nome da empresa> ou de todas as empresas da conta?'");
     expect(text).toContain('Nunca proponha desativar o titular da conta.');
-    expect(buildInstructions({ companies: [{ label: 'Empresa A', today: '2026-12-07' }, { label: 'Empresa B', today: '2026-12-07' }], focus: 'Empresa A', canWrite: false, pendingSummaries: [], confirmation: 'POLL' })).not.toContain('use antes consultar_usuarios');
+    expect(buildInstructions({ companies: [{ label: 'Empresa A', today: '2026-12-07' }, { label: 'Empresa B', today: '2026-12-07' }], focus: 'Empresa A', canWrite: false, pendingSummaries: [], confirmation: 'TEXT' })).not.toContain('use antes consultar_usuarios');
   });
 
   it('texto fixo para o que fica no site, e-mail mascarado e segurança reescrita', () => {

@@ -5,18 +5,35 @@ Ativação da emissão real (tpAmb 1), reversão, chave dos certificados e respo
 Escopo: competências até 12/2026 (a partir de 01/01/2027 a emissão é bloqueada até a adequação ao IBS/CBS).
 
 ## Ativação
-> **Estado em 08/12/2026 (provisório):** a SEFIN marcou as Releases 1-3 da NT 009 (leiaute 1.02) como implantadas em produção em 08/12/2026, sem publicar o pacote XSD 1.02 nem a página de endpoints. Por decisão do Pedro, a entrada `PRODUCTION` foi registrada com o pacote de homologação (`homologation-20261124`, já aceito em 1.02 na Produção Restrita), `contractId: 'national-production-provisional-20261208'` e host `sefin.nfse.gov.br`. Handshake com `sefin.nfse.gov.br:443`: TLS 1.2 conclui; TLS 1.3 é recusado (reset). Quando o pacote oficial sair, executar os passos 3 e 4 com ele e conferir a URL (passo 1).
+> **Estado atual (D16, 08/12/2026):** produção no leiaute **1.01 (NT 004)**, com o pacote oficial `esquemas-xsd-v1.01-20260209` em `contracts/production-20260209/` (fonte: https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/esquemas-xsd-v1.01-20260209.zip). Correções locais comentadas: série sem âncoras e chave alfanumérica. A homologação segue em 1.02. Limitação: CNPJ alfanumérico não emite em produção até a troca. Handshake com `sefin.nfse.gov.br:443`: TLS 1.2 conclui; TLS 1.3 é recusado (reset).
 
-1. Confirmar no Portal Nacional a publicação dos endpoints da SEFIN e do ADN para o leiaute 1.02 e do pacote XSD 1.02 de produção. Registrar URL, data e versão.
+1. Confirmar no Portal Nacional os endpoints da SEFIN e do ADN de produção em vigor (hoje no leiaute 1.01). Registrar URL, data e versão. A publicação dos endpoints e do pacote XSD 1.02 é tratada em "Troca do leiaute de produção (1.01 → 1.02)".
 2. Conferir no Swagger de produção: `POST /nfse`, `GET /dps/{id}`, `GET /nfse/{chave}`, `POST`/`GET` de eventos e os campos `dpsXmlGZipB64`, `nfseXmlGZipB64`, `pedidoRegistroEventoXmlGZipB64` e o formato da consulta de eventos. Divergência = ajuste em `backend/src/fiscal/nfse-national.client.ts` antes de seguir.
-3. Copiar o pacote oficial, sem alterações, para `backend/src/fiscal/contracts/production-<AAAAMMDD>/`.
-4. Preencher a entrada `PRODUCTION` de `backend/src/fiscal/nfse-environments.ts`: `contractId: 'national-production-<AAAAMMDD>'`, `schemaDir: 'production-<AAAAMMDD>'`, `allowedHost: '<host publicado>'`. As tabelas `services.json` e `nbs-codes.json` continuam únicas.
+3. Pacote de produção já copiado em `backend/src/fiscal/contracts/production-20260209/` (D16): conferir que a pasta está íntegra (10 XSD, correções locais só as comentadas com `GestaoNF 08/12/2026`).
+4. Entrada `PRODUCTION` de `backend/src/fiscal/nfse-environments.ts` já registrada: `layoutVersion: '1.01'`, `contractId: 'national-production-20260209'`, `schemaDir: 'production-20260209'`, `allowedHost: 'sefin.nfse.gov.br'`. Conferir o host na URL do passo 6. As tabelas `services.json` e `nbs-codes.json` continuam únicas, na pasta da homologação.
 5. Confirmar que a migração 0069 (índices parciais de pendência fiscal) foi aplicada no banco de produção. Os índices acompanham a trava da empresa: sem eles, a consulta de pendência varre `nfse_dps` e `nfse_document_events` enquanto a linha da empresa está travada e alonga a fila das emissões. Nunca aplicar a 0069 depois da ativação.
 6. No `.env` do servidor: `NFSE_SEFIN_PRODUCTION_URL=<base publicada>` e `NFSE_PRODUCTION_ENABLED=true`. Reiniciar API e worker.
 7. Rodar `npm run test -w @gestaonf/api -- nfse-production` e `npm run typecheck -w @gestaonf/api`.
 8. Empresa piloto: Tipo de emissão = Produção; criar a série de produção com o próximo número livre (perguntar se o CNPJ já emitiu por outro software); executar o teste de conexão.
 9. Emitir a nota piloto de baixo valor, competência 12/2026. Conferir no Portal Nacional, baixar XML e DANFSe, escanear o QR Code e comparar o DANFSe com o Anexo I da NT 008. Na comparação com o Anexo I, a margem impressa é de 0,30 cm, conforme as posições da tabela 2.4.5. O item 2.2.2 pede de 0,15 a 0,20 cm. Esse desvio é conhecido e aceito. Só reabrir se a SEFIN ou o município apontarem a margem.
 10. Cancelar uma nota piloto e conferir no Portal.
+
+## Troca do leiaute de produção (1.01 → 1.02)
+A produção emite no leiaute 1.01 (D16) até a SEFIN publicar os endpoints e o pacote XSD 1.02 (adequação recomendada até 01/01/2027; a Release 4 da NT 009 é de 24/12/2026). A troca é configuração: o montador não muda.
+
+1. Confirmar no Portal a publicação dos endpoints 1.02 de produção e do pacote XSD 1.02. Registrar URL, data e versão.
+2. Conferir que não há pendência assinada em produção. Esta consulta só lê; se houver pendência, reconciliar ou esperar antes da troca (o snapshot não grava o leiaute: o XML é montado e assinado com o registro vigente, então um já assinado e pendente na troca ficaria no leiaute errado):
+   ```sql
+   SELECT 'dps', id, status FROM nfse_dps WHERE environment = 'PRODUCTION' AND status IN ('RESERVED','READY','SENDING','UNKNOWN')
+   UNION ALL
+   SELECT 'evento', id, status FROM nfse_document_events WHERE environment = 'PRODUCTION' AND status IN ('PENDING','READY','SENDING','UNKNOWN');
+   ```
+3. Copiar o pacote para `backend/src/fiscal/contracts/production-<AAAAMMDD>/`. Correção local só para âncoras `^`/`$` (o libxml2 as lê como literais) e chave alfanumérica, sempre comentada com `GestaoNF <data>`. Conferir no pacote novo os 4 tipos de chave (TSChaveNFSe, TSIdNFSe, TSIdPedRegEvt, TSIdEvento) com a regra da D16. O teste "os dois pacotes usam a mesma regra de chave" só olha os pacotes listados nele: incluir a pasta nova.
+4. Na entrada `PRODUCTION`: `layoutVersion: '1.02'`, `contractId: 'national-production-<AAAAMMDD>'`, `schemaDir: 'production-<AAAAMMDD>'` e, se mudar, `allowedHost`. Atualizar o teste "registro: produção 1.01…" e as expectativas `1.01` da etapa E11 em `backend/tests/nfse-production.test.ts`. O montador não muda.
+5. Pôr a URL nova em `NFSE_SEFIN_PRODUCTION_URL` e reiniciar API e worker.
+5a. Logo depois do reinício, repetir a consulta de pendências do passo 2. DPS ou evento assinado em 1.01 entre a consulta e o reinício vai para o endpoint 1.02. O esperado é a recusa E1235: DPS REJECTED e número pulado (D14), sem efeito fiscal; o evento recusado pode ser pedido de novo. Registrar os IDs e conferir o desfecho de cada um.
+6. Rodar `npm run test -w @gestaonf/api -- nfse-production` e `npm run typecheck -w @gestaonf/api`. Emitir e cancelar uma nota piloto.
+7. Retirar `production-20260209/` só quando nenhuma pendência de produção depender dele.
 
 ## Reversão
 `NFSE_PRODUCTION_ENABLED=false` e reiniciar API e worker. A emissão em produção passa a mostrar "Emissão de nota real indisponível no momento. Contate o suporte."

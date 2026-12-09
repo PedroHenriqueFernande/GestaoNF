@@ -61,7 +61,7 @@ services:
       WAHA_PUBLIC_URL: http://127.0.0.1:${NERO_WAHA_DASHBOARD_PORT:-3002}
       # Retorno ao GestãoNF. Compose completo: a própria API. API no host: host.docker.internal e a porta da API no host.
       WHATSAPP_HOOK_URL: ${NERO_WAHA_CONTAINER_HOOK_URL:-http://api:${API_PORT:-4030}/integrations/whatsapp/waha/webhook}
-      WHATSAPP_HOOK_EVENTS: message,message.ack,session.status,poll.vote,poll.vote.failed
+      WHATSAPP_HOOK_EVENTS: message,message.ack,session.status
       WHATSAPP_HOOK_HMAC_KEY: ${NERO_WAHA_WEBHOOK_SECRET:?Defina NERO_WAHA_WEBHOOK_SECRET}
       WHATSAPP_HOOK_RETRIES_POLICY: exponential
       WHATSAPP_HOOK_RETRIES_DELAY_SECONDS: "2"
