@@ -177,6 +177,19 @@ export function fiscalServices(db: TestDb, world: World, call: NationalCall = as
   return { database, workerDatabase, certificates, national, previews, issuance, actions, events, processor, readiness };
 }
 
+/**
+ * Simula uma venda com vários serviços emitida antes da trava MULTIPLE_SERVICES_UNSUPPORTED: a prévia deixa de trazer só esse erro.
+ * Serve aos testes de vendas com mais de uma nota (worker, cancelamento, envio de XML), caminho que continua existindo para notas antigas.
+ */
+export function allowLegacyMultipleServices(previews: NfsePreviewService) {
+  const build = previews.build.bind(previews);
+  previews.build = async (...args: Parameters<NfsePreviewService['build']>) => {
+    const snapshot = await build(...args);
+    snapshot.issues = snapshot.issues.filter(issue => issue.code !== 'MULTIPLE_SERVICES_UNSUPPORTED');
+    return snapshot;
+  };
+}
+
 export async function previewAndEmit(services: ReturnType<typeof fiscalServices>, world: World, saleId: string) {
   const preview = await services.previews.create(world.company, world.owner, saleId, randomUUID(), {});
   return services.issuance.emit(world.company, world.owner, saleId, preview.id, randomUUID());

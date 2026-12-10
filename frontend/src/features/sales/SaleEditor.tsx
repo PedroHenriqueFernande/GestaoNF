@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
-import type { FormEvent, KeyboardEvent, RefObject } from 'react';
+import type { FocusEvent, FormEvent, KeyboardEvent, MouseEvent, RefObject } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Building2, CalendarDays, ChevronDown, Plus, Trash2, UsersRound, X } from 'lucide-react';
 import { PERMISSION_DENIED_MESSAGE } from '@gestaonf/permissions';
@@ -15,6 +15,16 @@ import { blockSignKeys, discountCents, discountPercent, fieldIds, fixed, grossCe
 import { SaleDiscardDialog } from './SaleDiscardDialog';
 import { saleActions } from './sale-permissions';
 import { LEAVE_MESSAGE, useSaleAutosave, type SaveState } from './useSaleAutosave';
+
+/**
+ * Campos numéricos da venda: ao entrar no campo (clique ou Tab), o valor inteiro fica selecionado e o que for digitado
+ * substitui o "0,00" em vez de ir para o fim dele. O primeiro mouseup após o foco é cancelado para o clique não desfazer a seleção.
+ */
+const selectOnFocus = {
+  onFocus: (event: FocusEvent<HTMLInputElement>) => { event.currentTarget.select(); event.currentTarget.dataset.selectOnFocus = 'pending'; },
+  onMouseUp: (event: MouseEvent<HTMLInputElement>) => { if (event.currentTarget.dataset.selectOnFocus === 'pending') event.preventDefault(); delete event.currentTarget.dataset.selectOnFocus; },
+  onBlur: (event: FocusEvent<HTMLInputElement>) => { delete event.currentTarget.dataset.selectOnFocus; },
+};
 
 const methods: { value: PaymentMethod; label: string }[] = [
   { value: 'PIX', label: 'PIX' }, { value: 'CASH', label: 'Dinheiro' }, { value: 'CREDIT_CARD', label: 'Cartão de crédito' },
@@ -38,6 +48,8 @@ function followReferenceDiscount(line: ItemLine): ItemLine {
   const discountAmount = (cents / 100).toFixed(2);
   return { ...line, discountBasis: 'AMOUNT', discountAmount, discountPercent: discountPercent(discountAmount, grossCents(line)) };
 }
+/** Recebimento novo (o que já vem na venda e o do botão de adicionar) nasce "Já recebida"; sem `finance.receive`, "Pendente", que é o que essa pessoa pode salvar. */
+const newPaymentState = (canReceive: boolean): PaymentLine['state'] => canReceive ? 'PAID' : 'PENDING';
 /** A parcela que o servidor conta como baixa na criação (D6): no rascunho, toda "Já recebida"; no "Editar venda", só a que ainda não era. */
 const needsReceivePermission = (line: PaymentLine, confirmedEdit: boolean) => line.state === 'PAID' && !(confirmedEdit && line.initiallyPaid);
 function changeItem(line: ItemLine, field: 'quantity' | 'unitPrice' | 'discountAmount' | 'discountPercent', value: string): ItemLine {
@@ -90,7 +102,7 @@ export function SaleEditor({ companyId, companies, draft, userId, onCompanyChang
   });
   const [ruleChanged, setRuleChanged] = useState(false);
   const [serviceDraft, setServiceDraft] = useState<ItemLine | null>(null);
-  const [payments, setPayments] = useState<PaymentLine[]>(draft?.installments.map((part) => ({ key: crypto.randomUUID(), id: part.id, paycode: part.paycode, hasHistory: part.movements.length > 0, initiallyPaid: !!part.initialReceivedOn, paidAmount: part.paidAmount, paymentMethod: part.paymentMethod, amount: part.amount, dueOn: part.dueOn ?? today(), state: part.initialReceivedOn ? 'PAID' : 'PENDING', receivedOn: part.initialReceivedOn ?? today() })) ?? [{ key: crypto.randomUUID(), paymentMethod: 'PIX', amount: '', dueOn: today(), state: 'PENDING', receivedOn: today() }]);
+  const [payments, setPayments] = useState<PaymentLine[]>(draft?.installments.map((part) => ({ key: crypto.randomUUID(), id: part.id, paycode: part.paycode, hasHistory: part.movements.length > 0, initiallyPaid: !!part.initialReceivedOn, paidAmount: part.paidAmount, paymentMethod: part.paymentMethod, amount: part.amount, dueOn: part.dueOn ?? today(), state: part.initialReceivedOn ? 'PAID' : 'PENDING', receivedOn: part.initialReceivedOn ?? today() })) ?? [{ key: crypto.randomUUID(), paymentMethod: 'PIX', amount: '', dueOn: today(), state: newPaymentState(canReceive), receivedOn: today() }]);
   const receiptBlocked = !canReceive && payments.some((line) => needsReceivePermission(line, confirmedEdit));
   const [soldOn, setSoldOn] = useState(draft ? draft.soldOn ?? '' : today());
   const [workOrderNumber, setWorkOrderNumber] = useState(draft?.workOrderNumber ?? '');
@@ -228,7 +240,7 @@ export function SaleEditor({ companyId, companies, draft, userId, onCompanyChang
   }
 
   function addPayment() {
-    setPayments((current) => [...current, { key: crypto.randomUUID(), paymentMethod: 'PIX', amount: '', dueOn: today(), state: 'PENDING', receivedOn: today() }]);
+    setPayments((current) => [...current, { key: crypto.randomUUID(), paymentMethod: 'PIX', amount: '', dueOn: today(), state: newPaymentState(canReceive), receivedOn: today() }]);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -393,10 +405,10 @@ export function SaleEditor({ companyId, companies, draft, userId, onCompanyChang
             <div className="sale-lines-head"><span>Serviço</span><span>Quantidade</span><span>Valor unitário</span><span>Desconto R$</span><span>Desconto %</span><span>Total</span><span /></div>
             {items.map((line) => <div key={line.key} className="sale-item-line">
               <strong title={line.name}>{line.name}</strong>
-              <label className="sale-item-input"><span>Quantidade</span><input id={fieldIds.quantity(line.key)} type="number" min="0.0001" step="any" aria-label={`Quantidade de ${line.name}`} value={line.quantity} disabled={saving} onKeyDown={numberKeys} onChange={(event) => setItems((current) => current.map((entry) => { if (entry.key !== line.key) return entry; const next = changeItem(entry, 'quantity', numberValue(event.target.value)); return priceLocked(entry, canChangePrice) ? followReferenceDiscount(next) : next; }))} /></label>
-              <label className="sale-item-input"><span>Valor unitário</span><input id={fieldIds.unitPrice(line.key)} type="number" readOnly={priceLocked(line, canChangePrice)} aria-describedby={priceLocked(line, canChangePrice) ? 'sale-price-hint' : undefined} min={confirmedEdit ? '0' : '0.01'} step="0.01" aria-label={`Valor unitário de ${line.name}`} value={line.unitPrice} disabled={saving} onKeyDown={numberKeys} onChange={(event) => setItems((current) => current.map((entry) => entry.key === line.key ? changeItem(entry, 'unitPrice', numberValue(event.target.value)) : entry))} /></label>
-              <label className="sale-item-input"><span>Desconto R$</span><input id={fieldIds.discountAmount(line.key)} type="number" readOnly={priceLocked(line, canChangePrice)} aria-describedby={priceLocked(line, canChangePrice) ? 'sale-price-hint' : undefined} min="0" step="0.01" aria-label={`Desconto em reais de ${line.name}`} value={line.discountAmount} disabled={saving} onKeyDown={numberKeys} onChange={(event) => setItems((current) => current.map((entry) => entry.key === line.key ? changeItem(entry, 'discountAmount', numberValue(event.target.value)) : entry))} /></label>
-              <label className="sale-item-input"><span>Desconto %</span><input id={fieldIds.discountPercent(line.key)} type="number" readOnly={priceLocked(line, canChangePrice)} aria-describedby={priceLocked(line, canChangePrice) ? 'sale-price-hint' : undefined} min="0" max="100" step="0.01" aria-label={`Desconto percentual de ${line.name}`} value={line.discountPercent} disabled={saving} onKeyDown={numberKeys} onChange={(event) => setItems((current) => current.map((entry) => entry.key === line.key ? changeItem(entry, 'discountPercent', numberValue(event.target.value)) : entry))} /></label>
+              <label className="sale-item-input"><span>Quantidade</span><input {...selectOnFocus} id={fieldIds.quantity(line.key)} type="number" min="0.0001" step="any" aria-label={`Quantidade de ${line.name}`} value={line.quantity} disabled={saving} onKeyDown={numberKeys} onChange={(event) => setItems((current) => current.map((entry) => { if (entry.key !== line.key) return entry; const next = changeItem(entry, 'quantity', numberValue(event.target.value)); return priceLocked(entry, canChangePrice) ? followReferenceDiscount(next) : next; }))} /></label>
+              <label className="sale-item-input"><span>Valor unitário</span><input {...selectOnFocus} id={fieldIds.unitPrice(line.key)} type="number" readOnly={priceLocked(line, canChangePrice)} aria-describedby={priceLocked(line, canChangePrice) ? 'sale-price-hint' : undefined} min={confirmedEdit ? '0' : '0.01'} step="0.01" aria-label={`Valor unitário de ${line.name}`} value={line.unitPrice} disabled={saving} onKeyDown={numberKeys} onChange={(event) => setItems((current) => current.map((entry) => entry.key === line.key ? changeItem(entry, 'unitPrice', numberValue(event.target.value)) : entry))} /></label>
+              <label className="sale-item-input"><span>Desconto R$</span><input {...selectOnFocus} id={fieldIds.discountAmount(line.key)} type="number" readOnly={priceLocked(line, canChangePrice)} aria-describedby={priceLocked(line, canChangePrice) ? 'sale-price-hint' : undefined} min="0" step="0.01" aria-label={`Desconto em reais de ${line.name}`} value={line.discountAmount} disabled={saving} onKeyDown={numberKeys} onChange={(event) => setItems((current) => current.map((entry) => entry.key === line.key ? changeItem(entry, 'discountAmount', numberValue(event.target.value)) : entry))} /></label>
+              <label className="sale-item-input"><span>Desconto %</span><input {...selectOnFocus} id={fieldIds.discountPercent(line.key)} type="number" readOnly={priceLocked(line, canChangePrice)} aria-describedby={priceLocked(line, canChangePrice) ? 'sale-price-hint' : undefined} min="0" max="100" step="0.01" aria-label={`Desconto percentual de ${line.name}`} value={line.discountPercent} disabled={saving} onKeyDown={numberKeys} onChange={(event) => setItems((current) => current.map((entry) => entry.key === line.key ? changeItem(entry, 'discountPercent', numberValue(event.target.value)) : entry))} /></label>
               <span className="sale-line-total">{brl(lineTotalCents(line) / 100)}</span>
               <button type="button" className="sale-remove-line" disabled={saving} onClick={() => { autosave.now(); setItems(current => current.filter(entry => entry.key !== line.key)); }} aria-label={`Remover ${line.name}`}><Trash2 size={16} /></button>
             </div>)}
@@ -408,7 +420,7 @@ export function SaleEditor({ companyId, companies, draft, userId, onCompanyChang
           <header className="sale-section-heading"><div className="sale-section-number" aria-hidden="true">03</div><h2 id="sale-payment-heading">Formas de pagamento</h2></header>
           <div className="sale-payment-list">{payments.map((line, index) => <div key={line.key} className="sale-payment-card"><div className="sale-payment-card__title"><strong>{index === 0 ? 'Recebimento' : `Recebimento ${index + 1}`}{line.paycode && <small> · Código {line.paycode}</small>}</strong><button type="button" aria-label={`Remover recebimento ${index + 1}`} title={line.hasHistory ? 'Recebimento com histórico de baixas não pode ser removido' : 'Remover recebimento'} disabled={saving || line.hasHistory} onClick={() => { autosave.now(); setPayments(current => current.filter(entry => entry.key !== line.key)); }}><Trash2 size={15} /></button></div><div className="sale-payment-grid">
             <div className="sale-field"><span>Forma de pagamento</span><SaleDropdown label={`Forma de pagamento do recebimento ${index + 1}`} value={line.paymentMethod} options={methods} disabled={saving || (line.initiallyPaid && line.hasHistory)} onChange={(paymentMethod) => changePayment(line.key, { paymentMethod }, true)} /></div>
-            <label className="sale-field"><span>Valor</span><input id={fieldIds.amount(line.key)} aria-label={`Valor do recebimento ${index + 1}`} type="number" min={line.paidAmount && Number(line.paidAmount) > 0 ? line.paidAmount : '0.01'} step="0.01" value={line.amount} disabled={saving || (line.initiallyPaid && line.hasHistory)} onKeyDown={numberKeys} onChange={(event) => changePayment(line.key, { amount: numberValue(event.target.value) })} placeholder="0,00" /></label>
+            <label className="sale-field"><span>Valor</span><input {...selectOnFocus} id={fieldIds.amount(line.key)} aria-label={`Valor do recebimento ${index + 1}`} type="number" min={line.paidAmount && Number(line.paidAmount) > 0 ? line.paidAmount : '0.01'} step="0.01" value={line.amount} disabled={saving || (line.initiallyPaid && line.hasHistory)} onKeyDown={numberKeys} onChange={(event) => changePayment(line.key, { amount: numberValue(event.target.value) })} placeholder="0,00" /></label>
             <div className="sale-field"><span>Situação</span><SaleDropdown label={`Situação do recebimento ${index + 1}`} value={line.state} options={canReceive || line.state === 'PAID' ? paymentStates : paymentStates.filter((option) => option.value === 'PENDING')} disabled={saving || line.hasHistory} describedBy={!canReceive && needsReceivePermission(line, confirmedEdit) ? `sale-receipt-hint-${line.key}` : undefined} onChange={(state) => changePayment(line.key, { state }, true)} /></div>
             {line.state === 'PENDING' && <label className="sale-field"><span>Vencimento</span><input id={fieldIds.dueOn(line.key)} type="date" value={line.dueOn} disabled={saving} onChange={(event) => changePayment(line.key, { dueOn: event.target.value })} required={confirmedEdit} /></label>}
             {line.state === 'PAID' && <label className="sale-field"><span>Recebido em</span><input id={fieldIds.receivedOn(line.key)} type="date" value={line.receivedOn} disabled={saving || line.hasHistory || (!canReceive && needsReceivePermission(line, confirmedEdit))} onChange={(event) => changePayment(line.key, { receivedOn: event.target.value })} required={confirmedEdit} /></label>}
@@ -537,10 +549,10 @@ function SaleServiceModal({ service, line, canChangePrice, draftMode, onChange, 
       <header className="sale-service-modal__header"><div><span>ADICIONAR SERVIÇO</span><h2 id="sale-service-modal-title">{service.name}</h2><p>Defina os valores deste item antes de incluir na venda.</p></div><button type="button" data-workspace-close onClick={onClose} aria-label="Fechar janela"><X size={19} /></button></header>
       <form onSubmit={submitItem}>
         <div className="sale-service-modal__fields">
-          <label className="sale-field"><span>Quantidade</span><input onKeyDown={draftMode ? blockSignKeys : undefined} type="number" min="0.0001" step="any" value={line.quantity} onChange={(event) => { setError(''); onChange('quantity', event.target.value); }} required /></label>
-          <label className="sale-field"><span>Valor unitário (R$)</span><input onKeyDown={draftMode ? blockSignKeys : undefined} type="number" readOnly={locked} aria-describedby={locked ? 'sale-service-price-hint' : undefined} min={draftMode ? "0.01" : "0"} step="0.01" value={line.unitPrice} onChange={(event) => { setError(''); onChange('unitPrice', event.target.value); }} required /></label>
-          <label className="sale-field"><span>Desconto em R$</span><input onKeyDown={draftMode ? blockSignKeys : undefined} type="number" readOnly={locked} aria-describedby={locked ? 'sale-service-price-hint' : undefined} min="0" step="0.01" value={line.discountAmount} onChange={(event) => { setError(''); onChange('discountAmount', event.target.value); }} /></label>
-          <label className="sale-field"><span>Desconto em %</span><input onKeyDown={draftMode ? blockSignKeys : undefined} type="number" readOnly={locked} aria-describedby={locked ? 'sale-service-price-hint' : undefined} min="0" max="100" step="0.01" value={line.discountPercent} onChange={(event) => { setError(''); onChange('discountPercent', event.target.value); }} /></label>
+          <label className="sale-field"><span>Quantidade</span><input {...selectOnFocus} onKeyDown={draftMode ? blockSignKeys : undefined} type="number" min="0.0001" step="any" value={line.quantity} onChange={(event) => { setError(''); onChange('quantity', event.target.value); }} required /></label>
+          <label className="sale-field"><span>Valor unitário (R$)</span><input {...selectOnFocus} onKeyDown={draftMode ? blockSignKeys : undefined} type="number" readOnly={locked} aria-describedby={locked ? 'sale-service-price-hint' : undefined} min={draftMode ? "0.01" : "0"} step="0.01" value={line.unitPrice} onChange={(event) => { setError(''); onChange('unitPrice', event.target.value); }} required /></label>
+          <label className="sale-field"><span>Desconto em R$</span><input {...selectOnFocus} onKeyDown={draftMode ? blockSignKeys : undefined} type="number" readOnly={locked} aria-describedby={locked ? 'sale-service-price-hint' : undefined} min="0" step="0.01" value={line.discountAmount} onChange={(event) => { setError(''); onChange('discountAmount', event.target.value); }} /></label>
+          <label className="sale-field"><span>Desconto em %</span><input {...selectOnFocus} onKeyDown={draftMode ? blockSignKeys : undefined} type="number" readOnly={locked} aria-describedby={locked ? 'sale-service-price-hint' : undefined} min="0" max="100" step="0.01" value={line.discountPercent} onChange={(event) => { setError(''); onChange('discountPercent', event.target.value); }} /></label>
         </div>
         {!canChangePrice && <p id="sale-service-price-hint" className="sale-field-hint">{PERMISSION_DENIED_MESSAGE}</p>}
         <div className="sale-service-modal__summary"><div><span>Valor bruto</span><strong>{brl(grossCents(line) / 100)}</strong></div><div><span>Desconto</span><strong>{brl((discountCents(line.discountAmount) || 0) / 100)}</strong></div><div><span>Total do item</span><strong>{brl(lineTotalCents(line) / 100)}</strong></div></div>

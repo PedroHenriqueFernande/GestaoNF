@@ -22,7 +22,7 @@ import { danfseContent, danfseFlow, danfseMeasure, nfseDocumentPdf } from '../sr
 import { DANFSE, DANFSE_BLOCKS, DANFSE_HEADER } from '../src/fiscal/danfse-layout.js';
 import { NFSE_MESSAGES, withSefinDetail } from '../src/fiscal/nfse-messages.js';
 import { NFSE_ENVIRONMENTS, asNfseEnvironment, environmentConfig } from '../src/fiscal/nfse-environments.js';
-import { ALT_SCHEMA_DIR, CITY, enableHomologation, HOMOLOGATION_BASE_URL, PRODUCTION_BASE_URL, TEST_PRODUCTION_HOST, COMPETENCE, emitAndAuthorize, officialNfseResponse, sefinStub, type SefinRequest, accessKey, addSeries, createConfirmedSale, createIsolatedDatabase, createWorld, enableProduction, lookupStub, salesService, seedCancellationEvent, type NationalCall, testCredential, testPfx, fiscalServices, newCnpj, type World, type Sale, previewAndEmit, seedEmission, setCompanyEnvironment, setMeEpp, preserveFiscalEnv, saleCancellationService, restoreProduction, withoutProductionPackage, holdCompanyLock, waitForLockWait, saleRowIsFree, type TestDb } from './nfse-fixtures.js';
+import { ALT_SCHEMA_DIR, CITY, enableHomologation, HOMOLOGATION_BASE_URL, PRODUCTION_BASE_URL, TEST_PRODUCTION_HOST, COMPETENCE, emitAndAuthorize, officialNfseResponse, sefinStub, type SefinRequest, accessKey, addSeries, createConfirmedSale, createIsolatedDatabase, createWorld, enableProduction, lookupStub, salesService, seedCancellationEvent, type NationalCall, testCredential, testPfx, fiscalServices, newCnpj, type World, type Sale, previewAndEmit, allowLegacyMultipleServices, seedEmission, setCompanyEnvironment, setMeEpp, preserveFiscalEnv, saleCancellationService, restoreProduction, withoutProductionPackage, holdCompanyLock, waitForLockWait, saleRowIsFree, type TestDb } from './nfse-fixtures.js';
 
 let database: Awaited<ReturnType<typeof createIsolatedDatabase>>;
 let db: TestDb;
@@ -479,6 +479,7 @@ describe('trava da empresa na emissão (teste 8)', () => {
     const sale = await createConfirmedSale(db, world, [{ serviceId: world.service.id, amount: '100.00' }, { serviceId: world.secondService.id, amount: '50.00' }]);
     const calls: SefinRequest[] = [];
     const services = fiscalServices(db, world, sefinStub(calls));
+    allowLegacyMultipleServices(services.previews);
     const emission = await previewAndEmit(services, world, sale.id);
     const rows = await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id)).orderBy(s.nfseDps.dpsNumber);
     expect(rows).toHaveLength(2);
@@ -1815,5 +1816,24 @@ describe('notas e arquivos da venda (Spec Nero NFS-e RN29)', () => {
     const [doc2] = await db.insert(s.nfseDocuments).values({ ...docBase, dpsId: dps2.id, number: '2', accessKey: accessKey(world.issuerTaxId, 2), authorizedAt: new Date(Date.now() - 60_000) }).returning();
     await db.update(s.nfseDocuments).set({ authorizedAt: new Date() }).where(eq(s.nfseDocuments.id, first.document!.id));
     expect((await emissionDocuments(db, world.company, first.emission.id)).map(note => note.id)).toEqual([first.document!.id, doc2.id]);
+  });
+});
+
+describe('venda com mais de um serviço não emite', () => {
+  const M = 'Não é possível emitir uma nota fiscal com dois serviços adicionados. Separe-os em vendas diferentes.';
+
+  it('dois serviços na venda: MULTIPLE_SERVICES_UNSUPPORTED bloqueia a emissão', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world, [{ serviceId: world.service.id, amount: '60.00' }, { serviceId: world.service.id, amount: '40.00' }]);
+    const preview = await fiscalServices(db, world).previews.create(world.company, world.owner, sale.id, randomUUID(), {});
+    expect(preview.issues).toContainEqual(expect.objectContaining({ code: 'MULTIPLE_SERVICES_UNSUPPORTED', message: M, field: 'items', target: 'sale', severity: 'ERROR' }));
+    expect(preview.canEmit).toBe(false);
+  });
+
+  it('um serviço na venda: sem o bloqueio', async () => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const preview = await fiscalServices(db, world).previews.create(world.company, world.owner, sale.id, randomUUID(), {});
+    expect(preview.issues.map(i => i.code)).not.toContain('MULTIPLE_SERVICES_UNSUPPORTED');
   });
 });

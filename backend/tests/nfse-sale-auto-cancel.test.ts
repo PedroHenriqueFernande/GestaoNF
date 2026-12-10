@@ -9,7 +9,7 @@ import { SalesService } from '../src/sales/sales.service.js';
 import { saleFiscalState } from '../src/fiscal/sale-fiscal-state.js';
 import { NationalTransportError } from '../src/fiscal/nfse-national.client.js';
 import { seedMember } from './helpers/crm-test-env.js';
-import { cancelNote, createConfirmedSale, createIsolatedDatabase, createWorld, COMPETENCE, emitAndAuthorize, fiscalServices, paymentsService, preserveFiscalEnv, previewAndEmit, type NationalCall, saleCancellationService, salesService, sefinStub, seedEmission, setCompanySetting, type SefinRequest, type TestDb, type World } from './nfse-fixtures.js';
+import { cancelNote, createConfirmedSale, createIsolatedDatabase, createWorld, COMPETENCE, emitAndAuthorize, fiscalServices, paymentsService, preserveFiscalEnv, previewAndEmit, allowLegacyMultipleServices, type NationalCall, saleCancellationService, salesService, sefinStub, seedEmission, setCompanySetting, type SefinRequest, type TestDb, type World } from './nfse-fixtures.js';
 
 let env: Awaited<ReturnType<typeof createIsolatedDatabase>>;
 let db: TestDb;
@@ -88,6 +88,7 @@ describe('pedido de cancelamento: retrato e permissão (T9, T19)', () => {
     await setCompanySetting(db, world.company, { cancelSaleOnNfseCancel: true });
     const sale = await createConfirmedSale(db, world, [{ serviceId: world.service.id, amount: '60.00' }, { serviceId: world.secondService.id, amount: '40.00' }]);
     const services = fiscalServices(db, world, sefinStub([]));
+    allowLegacyMultipleServices(services.previews);
     const emission = await previewAndEmit(services, world, sale.id);
     const dpsRows = await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id));
     for (const dps of dpsRows) expect(await services.processor.process(world.company, dps.id)).toBe('DONE');
@@ -238,6 +239,7 @@ describe('efeito na venda (T11 a T15, T17)', () => {
     await setCompanySetting(db, world.company, { cancelSaleOnNfseCancel: true });
     const sale = await createConfirmedSale(db, world, [{ serviceId: world.service.id, amount: '60.00' }, { serviceId: world.secondService.id, amount: '40.00' }]);
     const services = fiscalServices(db, world, sefinStub([]));
+    allowLegacyMultipleServices(services.previews);
     const emission = await previewAndEmit(services, world, sale.id);
     const dpsRows = await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id));
     expect(dpsRows).toHaveLength(2);

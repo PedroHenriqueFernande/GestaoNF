@@ -107,6 +107,8 @@ export class NfsePreviewService {
       group.items.push({ id: item.id, serviceId: item.serviceId, name: item.serviceNameSnapshot, quantity: item.quantity, unitPrice: item.unitPrice, grossAmount: item.grossAmount, discountAmount: item.discountAmount, totalAmount: item.totalAmount });
     }
     if (!items.length) add('SERVICES_REQUIRED', 'A venda precisa ter um serviço.', 'items', 'sale');
+    // Uma nota por venda e um serviço por nota: venda com mais de um item não emite (vale para emissão normal e substituição).
+    if (items.length > 1) add('MULTIPLE_SERVICES_UNSUPPORTED', 'Não é possível emitir uma nota fiscal com dois serviços adicionados. Separe-os em vendas diferentes.', 'items', 'sale');
     const groupedTotal = [...groups.values()].reduce((total, group) => total + cents(group.totalAmount), 0n);
     const wholeSale = included.length === items.length;
     const includedTotal = included.reduce((total, { item }) => total + cents(item.totalAmount), 0n);

@@ -10,7 +10,7 @@ import type { OutboundMimeType } from '../src/whatsapp/whatsapp-outbound.service
 import { NeroNfseFollowupService } from '../src/assistant/fiscal/nfse-followup.service.js';
 import { NeroRetentionService } from '../src/assistant/nero-retention.service.js';
 import { NFSE_TEXT } from '../src/assistant/nfse-texts.js';
-import { createConfirmedSale, createIsolatedDatabase, createWorld, emitAndAuthorize, seedEmission, type TestDb } from './nfse-fixtures.js';
+import { createConfirmedSale, createIsolatedDatabase, createWorld, emitAndAuthorize, allowLegacyMultipleServices, seedEmission, type TestDb } from './nfse-fixtures.js';
 import { RecordingDelivery, proposed } from './helpers/nero-xml-kit.js';
 import { nfseNero } from './helpers/nero-nfse-kit.js';
 
@@ -89,6 +89,7 @@ describe('aviso final (RN22, RN25, M1 a M7b)', () => {
   it('parcial (M4) e recusada (M5)', async () => {
     const { world, nero, sweeper, emitted, messages, state } = await setup();
     const two = await createConfirmedSale(db, world, [{ serviceId: world.service.id, amount: '60.00' }, { serviceId: world.secondService.id, amount: '40.00' }]);
+    allowLegacyMultipleServices(nero.fiscal.previews);
     const partial = await emitted(two);
     const dps = await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, partial.emissionId)).orderBy(s.nfseDps.dpsNumber);
     await nero.fiscal.processor.process(world.company, dps[0].id);

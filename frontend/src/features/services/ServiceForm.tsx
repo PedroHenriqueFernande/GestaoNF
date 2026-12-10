@@ -16,7 +16,9 @@ const serviceSchema = z.object({
   internalCode: z.string().max(20, 'Limite de 20 caracteres.'),
   description: z.string().max(SERVICE_DESCRIPTION_MAX, `Limite de ${SERVICE_DESCRIPTION_MAX} caracteres.`),
   suggestedUnitPrice: z.string().refine((value) => !value.trim() || /^(?:0|[1-9]\d{0,12})(?:[.,]\d{1,2})?$/.test(value.trim()), 'Use um valor positivo com até 2 casas decimais.'),
-  nationalTaxCode: z.string().refine((value) => !value || /^\d{6}$/.test(value), 'Informe os 6 dígitos do cTribNac.'),
+  nationalTaxCode: z.string().refine((value) => !value || /^\d{6}$/.test(value), 'Informe os 6 dígitos do código.'),
+  // Só no frontend por enquanto: ainda não vai para a API (fora do payload).
+  operationIndicatorCode: z.string().refine((value) => !value || /^\d{6}$/.test(value), 'Informe os 6 dígitos do código.'),
   nbsCode: z.string().refine((value) => !value || /^\d{9}$/.test(value), 'Informe os 9 dígitos da NBS.'),
   simplesActivityCode: z.enum(['', '07', '08', '09', '10', '11', '12', '13', '14', '90']),
   municipalTaxCode: z.string().refine((value) => !value || /^\d{3}$/.test(value), 'Informe os 3 dígitos.'),
@@ -32,6 +34,7 @@ function defaults(service?: Service): Values {
     description: service?.description ?? '',
     suggestedUnitPrice: service?.suggestedUnitPrice?.replace('.', ',') ?? '',
     nationalTaxCode: service?.nationalTaxCode ?? '',
+    operationIndicatorCode: '',
     nbsCode: service?.nbsCode ?? '',
     simplesActivityCode: service?.simplesActivityCode ?? '',
     municipalTaxCode: '',
@@ -95,6 +98,8 @@ export function ServiceForm({ companyId, service, companyChoice, canEditPrice, o
   const company = useQuery({ queryKey: ['company', companyId], queryFn: () => api.company(companyId), enabled: validCompany && !accessRevoked });
   const companyProfile = validCompany ? company.data : undefined;
   const cityIbgeCode = companyProfile?.cityIbgeCode ?? null;
+  // MEI não usa a categoria do Simples: o campo some e o valor já salvo é preservado.
+  const isMei = companyProfile?.simplesNationalOption === '2';
   const savedCodes = useQuery({ queryKey: ['municipal-tax-codes', companyId, service?.id], queryFn: () => api.municipalTaxCodes(companyId, service!.id), enabled: validCompany && !!service && !accessRevoked });
   const savedCode = savedCodes.data?.find((item) => item.municipalityIbgeCode === cityIbgeCode)?.municipalTaxCode ?? '';
   // Ao abrir um serviço, o campo recebe o código já salvo para a cidade da empresa (sem sobrescrever o que já foi digitado).
@@ -165,22 +170,23 @@ export function ServiceForm({ companyId, service, companyChoice, canEditPrice, o
           {!service && !!companyId && !validCompany && <p className="inline-error" role="alert">A empresa selecionada está indisponível para este cadastro. Selecione outro destino ou feche a operação. Os dados preenchidos foram preservados.</p>}
           {companyError && <small className="field-error" role="alert">{companyError}</small>}
           <div className="form-grid">
-            <div className="form-grid service-form__name-row">
-              <Field label="Nome do serviço" required error={errors.name?.message}><Controller name="name" control={form.control} render={({ field }) => <input {...field} ref={(element) => { field.ref(element); nameRef.current = element; }} placeholder="Ex.: Consultoria técnica" aria-invalid={!!errors.name} />} /></Field>
-              <Field label="Código de tributação nacional (cTribNac)" error={errors.nationalTaxCode?.message} hint="6 dígitos, sem pontuação."><input placeholder="000000" inputMode="numeric" maxLength={6} aria-invalid={!!errors.nationalTaxCode} {...form.register('nationalTaxCode', { onChange: (event) => { event.target.value = event.target.value.replace(/\D/g, '').slice(0, 6); } })} /></Field>
-            </div>
             <div className="form-grid form-grid--two">
+              <Field label="Nome do serviço" required error={errors.name?.message}><Controller name="name" control={form.control} render={({ field }) => <input {...field} ref={(element) => { field.ref(element); nameRef.current = element; }} placeholder="Ex.: Consultoria técnica" aria-invalid={!!errors.name} />} /></Field>
               <Field label="Código interno" error={errors.internalCode?.message}><input placeholder="Ex.: SERV-001" aria-invalid={!!errors.internalCode} {...form.register('internalCode')} /></Field>
-              <Field label="Valor do serviço" error={errors.suggestedUnitPrice?.message} hint={priceLocked ? PERMISSION_DENIED_MESSAGE : undefined}><input placeholder="0,00" inputMode="decimal" readOnly={priceLocked} aria-invalid={!!errors.suggestedUnitPrice} {...form.register('suggestedUnitPrice')} /></Field>
+            </div>
+            <div className="form-grid service-form__tax-row">
+              <Field label="Código de tributação nacional" error={errors.nationalTaxCode?.message} hint="6 dígitos, sem pontuação."><input placeholder="000000" inputMode="numeric" maxLength={6} aria-invalid={!!errors.nationalTaxCode} {...form.register('nationalTaxCode', { onChange: (event) => { event.target.value = event.target.value.replace(/\D/g, '').slice(0, 6); } })} /></Field>
+              <Field label="Código indicador de operação" error={errors.operationIndicatorCode?.message} hint="6 dígitos, sem pontuação."><input placeholder="000000" inputMode="numeric" maxLength={6} aria-invalid={!!errors.operationIndicatorCode} {...form.register('operationIndicatorCode', { onChange: (event) => { event.target.value = event.target.value.replace(/\D/g, '').slice(0, 6); } })} /></Field>
+              <Field label="Código NBS" error={errors.nbsCode?.message} hint="9 dígitos, quando aplicável."><input placeholder="000000000" inputMode="numeric" maxLength={9} aria-invalid={!!errors.nbsCode} {...form.register('nbsCode', { onChange: (event) => { event.target.value = event.target.value.replace(/\D/g, '').slice(0, 9); } })} /></Field>
             </div>
           </div>
           <div className="form-grid form-grid--two">
             <Field label="Código municipal" error={errors.municipalTaxCode?.message} hint={company.isSuccess && !cityIbgeCode ? 'Informe o CEP da empresa para usar.' : undefined}>
               <input placeholder="000" inputMode="numeric" maxLength={3} disabled={!cityIbgeCode} title={companyProfile?.cityName ? `Código de tributação do serviço em ${companyProfile.cityName}` : undefined} aria-invalid={!!errors.municipalTaxCode} {...form.register('municipalTaxCode', { onChange: (event) => { event.target.value = event.target.value.replace(/\D/g, '').slice(0, 3); } })} />
             </Field>
-            <Field label="Código NBS" error={errors.nbsCode?.message} hint="9 dígitos, quando aplicável."><input placeholder="000000000" inputMode="numeric" maxLength={9} aria-invalid={!!errors.nbsCode} {...form.register('nbsCode', { onChange: (event) => { event.target.value = event.target.value.replace(/\D/g, '').slice(0, 9); } })} /></Field>
+            <Field label="Valor do serviço" error={errors.suggestedUnitPrice?.message} hint={priceLocked ? PERMISSION_DENIED_MESSAGE : undefined}><input placeholder="0,00" inputMode="decimal" readOnly={priceLocked} aria-invalid={!!errors.suggestedUnitPrice} {...form.register('suggestedUnitPrice')} /></Field>
           </div>
-          <Field label="Categoria da atividade no Simples Nacional" error={errors.simplesActivityCode?.message} hint="Opcional. Indica como este serviço se enquadra no Simples. Confirme a categoria com seu contador.">
+          {!isMei && <Field label="Categoria da atividade no Simples Nacional" error={errors.simplesActivityCode?.message} hint="Opcional. Indica como este serviço se enquadra no Simples. Confirme a categoria com seu contador.">
             <select {...form.register('simplesActivityCode')}><option value="">Não informado</option>
               <option value="07">Serviços tributados exclusivamente pelo Anexo III</option>
               <option value="08">Contabilidade com ISS fixo no município - Anexo III</option>
@@ -192,7 +198,7 @@ export function ServiceForm({ companyId, service, companyChoice, canEditPrice, o
               <option value="14">Serviços tributados pelo Anexo IV</option>
               <option value="90">Operações não tributadas</option>
             </select>
-          </Field>
+          </Field>}
           <Field label="Descrição" error={errors.description?.message} hint={`${descriptionLength}/${SERVICE_DESCRIPTION_MAX} caracteres`}><textarea className="service-form__description" rows={3} maxLength={SERVICE_DESCRIPTION_MAX} placeholder="Descreva o serviço..." aria-invalid={!!errors.description} {...form.register('description')} /></Field>
         </div>
         {saveFeedback && <div className="drawer__save-feedback" role="alert">{saveFeedback}</div>}

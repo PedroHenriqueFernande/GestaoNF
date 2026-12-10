@@ -145,9 +145,12 @@
 :root.service-form-scroll-gutter{background-color:color-mix(in srgb,#11232d 44%,var(--workspace-bg))}
 .service-form__body{display:grid;gap:14px;align-content:start;padding-top:24px}
 .field textarea.service-form__description{resize:none}
-/* Nome do serviço largo e código municipal (3 dígitos) estreito, lado a lado. */
-.service-form__name-row{grid-template-columns:minmax(0,1fr) 240px}
-@media(max-width:480px){.service-form__name-row{grid-template-columns:minmax(0,1fr)}}
+/* Códigos fiscais do serviço (tributação nacional, indicador de operação e NBS) em três colunas. */
+/* Subgrid: rótulo, campo, dica e erro dividem as mesmas faixas nas três colunas. Se um rótulo quebra em duas linhas, os campos continuam alinhados e o rótulo curto encosta no campo. */
+.service-form__tax-row{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:0}
+.service-form__tax-row>.field{display:grid;grid-row:span 4;grid-template-rows:subgrid;row-gap:6px}
+.service-form__tax-row>.field>span{align-self:end}
+@media(max-width:480px){.service-form__tax-row{grid-template-columns:minmax(0,1fr);row-gap:14px}.service-form__tax-row>.field{display:flex;grid-row:auto}}
 /* Texto só para leitores de tela (ex.: h1 das páginas sem título visível). */
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
 

@@ -141,7 +141,7 @@ function XmlDeliveryForm({ companyId, canOpenCompany, onAccessError, onNotice }:
             {!data ? <dd className="xml-delivery__value xml-delivery__value--muted">Consultando...</dd>
               : data.accountingEmail.configured ? <dd className="xml-delivery__value xml-delivery__email">{data.accountingEmail.masked}</dd>
                 : <>
-                  <dd className="xml-delivery__value xml-delivery__value--warning">E-mail da contabilidade não cadastrado</dd>
+                  <dd className="xml-delivery__value xml-delivery__value--error">E-mail da contabilidade não cadastrado</dd>
                   <dd className="xml-delivery__row-action">{canOpenCompany
                     ? <Link className="button button--secondary" to="/empresa">Cadastrar e-mail</Link>
                     : <span>Peça a quem administra a empresa para cadastrar.</span>}</dd>
