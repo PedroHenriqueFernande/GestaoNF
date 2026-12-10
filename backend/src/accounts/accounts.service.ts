@@ -20,23 +20,22 @@ export class AccountsService {
   }
   list(userId: string) { return this.database.db.select({ id: accounts.id, name: accounts.name, status: accounts.status, planCode: accountSubscriptions.planCode, additionalUsersPerCompany: accountSubscriptions.additionalUsersPerCompany }).from(accounts).innerJoin(accountSubscriptions, eq(accountSubscriptions.accountId, accounts.id)).where(eq(accounts.ownerUserId, userId)); }
   create(userId: string, name: string, key: string) { return this.database.db.transaction(tx => this.createInTx(tx, userId, name, key)); }
-  async createInTx(tx: AccountTx, userId: string, name: string, key: string) {
+  async createInTx(tx: AccountTx, userId: string, name: string, key: string, activate = localAccountActivationAllowed()) {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`account-create:${userId}`},0))`);
     const hash = createHash('sha256').update(name).digest('hex');
     const [existing] = await tx.select().from(accounts).where(and(eq(accounts.ownerUserId, userId), eq(accounts.requestKey, key)));
     if (existing) { if (existing.requestHash !== hash) throw new ConflictException('Chave usada em outra contratação'); return existing; }
-    const local = localAccountActivationAllowed();
-    const [account] = await tx.insert(accounts).values({ ownerUserId: userId, name, requestKey: key, requestHash: hash, status: local ? 'ACTIVE' : 'PENDING' }).returning();
-    await tx.insert(accountSubscriptions).values({ accountId: account.id, status: local ? 'ACTIVE' : 'PENDING', source: local ? 'LEGACY_DEV' : 'PENDING' });
-    await tx.insert(userManagementEvents).values({ accountId: account.id, actorUserId: userId, eventType: local ? 'LOCAL_ACCOUNT_ACTIVATED' : 'ACCOUNT_CREATED' });
+    const [account] = await tx.insert(accounts).values({ ownerUserId: userId, name, requestKey: key, requestHash: hash, status: activate ? 'ACTIVE' : 'PENDING' }).returning();
+    await tx.insert(accountSubscriptions).values({ accountId: account.id, status: activate ? 'ACTIVE' : 'PENDING', source: activate ? 'LEGACY_DEV' : 'PENDING' });
+    await tx.insert(userManagementEvents).values({ accountId: account.id, actorUserId: userId, eventType: activate ? 'LOCAL_ACCOUNT_ACTIVATED' : 'ACCOUNT_CREATED' });
     return account;
   }
   async companyAccount(tx: AccountTx, userId: string, name: string, requestedId?: string) {
     if (requestedId) return (await this.owner(requestedId, userId, tx, true, true)).account.id;
     const [available] = await tx.select({ id: accounts.id }).from(accounts).innerJoin(accountSubscriptions, eq(accountSubscriptions.accountId, accounts.id)).where(and(eq(accounts.ownerUserId, userId), eq(accounts.status, 'ACTIVE'), eq(accountSubscriptions.status, 'ACTIVE'), sql`(${accountSubscriptions.source}='LEGACY_DEV' OR ${accountSubscriptions.currentPeriodEndsAt}>now())`)).orderBy(accounts.createdAt).limit(1);
     if (available) return (await this.owner(available.id, userId, tx, true, true)).account.id;
-    if (!localAccountActivationAllowed()) throw new ForbiddenException('Abra uma contratação e ative seu plano antes de cadastrar a empresa');
-    return (await this.createInTx(tx, userId, name, 'local-default-account')).id;
+    // Sem cobrança implementada: quem não tem contratação ativa recebe a padrão já habilitada, em qualquer ambiente.
+    return (await this.createInTx(tx, userId, name, 'local-default-account', true)).id;
   }
   // Server-internal boundary for a future verified billing integration. No public activation endpoint.
   async applySubscription(accountId: string, expectedVersion: number, eventKey: string, input: { status: 'PENDING' | 'ACTIVE' | 'SUSPENDED' | 'CANCELED'; source: 'BILLING' | 'MANUAL'; additionalUsersPerCompany: number; currentPeriodEndsAt: string | null }) {

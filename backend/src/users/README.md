@@ -33,7 +33,9 @@ EMAIL_PAYLOAD_PREVIOUS_KEYS=
 
 A chave real foi gerada no `.env` local, sem ser gravada no código ou impressa. Preserve-a entre reinícios para que a fila seja legível por API e worker. Em uma rotação, mantenha as chaves anteriores em `EMAIL_PAYLOAD_PREVIOUS_KEYS`, um mapa JSON de ID para chave Base64, até os respectivos envios terminarem. O histórico público não recebe esses valores.
 
-`ACCOUNTS_ALLOW_LOCAL_ACTIVATION=true` é um recurso explícito de desenvolvimento e é ignorado quando NODE_ENV=production. Em produção, a criação de contratação começa PENDING e não oferece endpoint público para marcar pagamento ou plano como ativo.
+`ACCOUNTS_ALLOW_LOCAL_ACTIVATION=true` é um recurso explícito de desenvolvimento e é ignorado quando NODE_ENV=production. Em produção, a contratação aberta por `POST /accounts` começa PENDING e não há endpoint público para marcar pagamento ou plano como ativo.
+
+O cadastro de empresa não exige pagamento: quem não tem contratação ativa recebe a contratação padrão já habilitada ao cadastrar a primeira empresa, em qualquer ambiente (`AccountsService.companyAccount`). Ela é gravada como `ACTIVE` com origem `LEGACY_DEV`, sem prazo de vigência. Quando a cobrança existir, essas contratações precisam de uma regra de migração.
 
 Sem domínio próprio, o Resend só envia e-mail real ao endereço da sua conta Resend. Destinatários externos são recusados e não consomem reserva. [Restrição do Resend](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain). Não há dependência de webhook para o aceite de convites.
 
