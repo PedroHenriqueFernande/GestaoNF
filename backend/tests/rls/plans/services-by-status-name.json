@@ -1,0 +1,8 @@
+[
+  [
+    "Index Only Scan services (services_company_status_name_id_idx) [policy]"
+  ],
+  [
+    "Index Scan services (services_company_status_name_id_idx) [policy]"
+  ]
+]

@@ -10,4 +10,4 @@ COPY packages/permissions packages/permissions
 COPY shared/finance shared/finance
 COPY backend backend
 WORKDIR /app/backend
-CMD ["sh", "-c", "npm run db:migrate --prefix database && npm run start"]
+CMD ["npm", "run", "start"]

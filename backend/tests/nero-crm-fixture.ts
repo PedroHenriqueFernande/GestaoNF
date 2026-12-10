@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto';
 import * as s from '@gestaonf/database/schema';
 import type { PermissionKey } from '@gestaonf/permissions';
 import { createContext, createTestDatabase, seedCompany, seedMember, type TestDb } from './helpers/crm-test-env.js';
+import { asCompany } from './rls/context-kit.js';
 import { SalesModule } from '../src/sales/sales.module.js';
 import { SalesService } from '../src/sales/sales.service.js';
 import { SalesPaymentsService } from '../src/sales/sales-payments.service.js';
@@ -84,6 +85,8 @@ export async function setupNeroCrm(prefix: string) {
   const FORM_FIELDS = [{ id: 'name', system: true, label: 'Nome' }, { id: 'phone', system: true, label: 'Telefone' }, { id: 'email', system: true, label: 'E-mail' }];
 
   const member = (permissions: PermissionKey[]) => seedMember(db, seed, 'COLLABORATOR', permissions);
+  /** Helpers de domínio rodam como o titular na empresa alvo, como faria a rota HTTP (Spec RLS 00, R23). */
+  const inCompany = <T>(companyId: string | undefined, fn: () => PromiseLike<T>) => asCompany(companyId ?? seed.companyId, seed.ownerId, fn);
   /** Outra empresa da mesma conta, com o titular como membro. */
   async function secondCompany(tradeName = 'Segunda empresa') {
     const [company] = await db.insert(s.companies).values({ accountId: seed.accountId, tradeName }).returning();
@@ -92,14 +95,14 @@ export async function setupNeroCrm(prefix: string) {
   }
   /** Lead real pelo domínio de captação (cria contato, entrada e negociação). */
   async function lead(name: string, options: { phone?: string; email?: string; companyId?: string; serviceId?: string } = {}) {
-    return leadCapture.create({ userId: seed.ownerId, companyId: options.companyId ?? seed.companyId },
-      createLeadSchema.parse({ lead: { name, phone: options.phone, email: options.email }, interest: { primaryServiceId: options.serviceId ?? null } }), randomUUID());
+    return inCompany(options.companyId, () => leadCapture.create({ userId: seed.ownerId, companyId: options.companyId ?? seed.companyId },
+      createLeadSchema.parse({ lead: { name, phone: options.phone, email: options.email }, interest: { primaryServiceId: options.serviceId ?? null } }), randomUUID()));
   }
   /** Reunião real pelo domínio (aceita conflito; sem lembretes). Horários com offset, ex.: 2030-01-15T10:00:00-03:00. */
   async function meeting(contactId: string, startsAt: string, endsAt: string, options: { opportunityId?: string | null; assignedUserId?: string; companyId?: string } = {}) {
-    const created = await meetings.create({ userId: seed.ownerId, companyId: options.companyId ?? seed.companyId }, createMeetingSchema.parse({
+    const created = await inCompany(options.companyId, () => meetings.create({ userId: seed.ownerId, companyId: options.companyId ?? seed.companyId }, createMeetingSchema.parse({
       contactId, opportunityId: options.opportunityId ?? null, assignedUserId: options.assignedUserId, startsAt, endsAt, reminderMinutes: [], allowConflict: true,
-    }), randomUUID());
+    }), randomUUID()));
     return String(created.meetingId);
   }
   /** Contexto de execução do Nero com vínculo, evento, execução e conversa reais (FKs de assistant_actions). */
@@ -122,13 +125,13 @@ export async function setupNeroCrm(prefix: string) {
   }
   /** Proposta emitida (SENT) pelo domínio, para a negociação. Itens padrão: 1 × serviço da fixture pelo preço do catálogo. */
   async function proposal(opportunityId: string, options: { companyId?: string; items?: Record<string, unknown>[] } = {}) {
-    const created = await proposals.create(owner(options.companyId), createProposalSchema.parse({ opportunityId,
-      items: options.items ?? [{ serviceId: service.id, quantity: '1.0000', unitPrice: '1000.00' }] }), randomUUID());
+    const created = await inCompany(options.companyId, () => proposals.create(owner(options.companyId), createProposalSchema.parse({ opportunityId,
+      items: options.items ?? [{ serviceId: service.id, quantity: '1.0000', unitPrice: '1000.00' }] }), randomUUID()));
     return String(created.proposalId);
   }
   async function acceptedProposal(opportunityId: string, options: { companyId?: string; items?: Record<string, unknown>[] } = {}) {
     const id = await proposal(opportunityId, options);
-    await proposals.transition(owner(options.companyId), id, 'accept', { expectedVersion: await proposalVersion(id) }, randomUUID());
+    await inCompany(options.companyId, async () => proposals.transition(owner(options.companyId), id, 'accept', { expectedVersion: await proposalVersion(id) }, randomUUID()));
     return id;
   }
   /** Rascunho de pedido convertido pelo domínio (caminho do site). */
@@ -136,7 +139,7 @@ export async function setupNeroCrm(prefix: string) {
     const id = await acceptedProposal(opportunityId);
     const actor = await resolveActor(db, seed.ownerId, seed.companyId);
     if (!actor) throw new Error('Titular sem acesso à empresa de teste');
-    const converted = await proposals.convert(owner(), id, { expectedVersion: await proposalVersion(id) }, randomUUID(), actor);
+    const converted = await inCompany(undefined, async () => proposals.convert(owner(), id, { expectedVersion: await proposalVersion(id) }, randomUUID(), actor));
     return { proposalId: id, saleId: String(converted.saleId), orderCode: String(converted.orderCode) };
   }
   /** Configura outra etapa do mesmo funil como etapa de proposta enviada (cria uma se o funil só tiver a de entrada); devolve a etapa. */
@@ -156,7 +159,7 @@ export async function setupNeroCrm(prefix: string) {
   }
   /** Formulário real (campos fixos, mais `extraFields`). `status: 'INACTIVE'` desativa direto no banco. */
   async function form(name: string, options: { companyId?: string; status?: 'ACTIVE' | 'INACTIVE'; extraFields?: Record<string, unknown>[] } = {}) {
-    const created = await forms.create(owner(options.companyId), createFormSchema.parse({ name, fields: [...FORM_FIELDS, ...(options.extraFields ?? [])] }), randomUUID());
+    const created = await inCompany(options.companyId, () => forms.create(owner(options.companyId), createFormSchema.parse({ name, fields: [...FORM_FIELDS, ...(options.extraFields ?? [])] }), randomUUID()));
     if (options.status === 'INACTIVE') await db.update(s.crmForms).set({ status: 'INACTIVE' }).where(eq(s.crmForms.id, String(created.id)));
     return { id: String(created.id), slug: String(created.slug) };
   }

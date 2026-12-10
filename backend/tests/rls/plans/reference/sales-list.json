@@ -1,0 +1,9 @@
+[
+  [
+    "Index Scan sales (sales_company_customer_date_id_idx)",
+    "Index Scan users (users_pkey)"
+  ],
+  [
+    "Index Scan sales (sales_company_customer_date_id_idx)"
+  ]
+]

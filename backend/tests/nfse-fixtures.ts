@@ -3,7 +3,7 @@ import forge from 'node-forge';
 import { and, eq, lt, sql } from 'drizzle-orm';
 import * as s from '@gestaonf/database/schema';
 import { ALL_PERMISSIONS } from '@gestaonf/permissions';
-import { createTestDatabase, type TestDb } from './helpers/crm-test-env.js';
+import { appDatabaseOf, createTestDatabase, type TestDb } from './helpers/crm-test-env.js';
 import { NFSE_ENVIRONMENTS, type NfseEnvironment } from '../src/fiscal/nfse-environments.js';
 import { SalesService } from '../src/sales/sales.service.js';
 import type { DatabaseService } from '../src/database/database.module.js';
@@ -159,6 +159,8 @@ export type NationalCall = (request: SefinRequest) => Promise<{ status: number; 
 export function fiscalServices(db: TestDb, world: World, call: NationalCall = async () => { throw new Error('sem chamada fiscal neste teste'); }, hooks: { beforeSigning?: () => Promise<void> } = {}) {
   enableHomologation();
   const database = { db } as unknown as DatabaseService;
+  /** Caminho de worker (nfse-worker, acompanhamento do Nero): gestaonf_app sem contexto, como em produção (Spec RLS 00, R17 e R23). */
+  const workerDatabase = appDatabaseOf(db);
   const certificates = { withSigningCredential: async (_companyId: string, use: (credential: { certificateId: string; key: string; cert: string; pfx: Buffer; passphrase: string }) => Promise<unknown>) => {
     await hooks.beforeSigning?.(); // permite simular um descarte entre o claim da DPS e a assinatura
     return use({ certificateId: world.certificateId, ...testCredential(), pfx: Buffer.alloc(0), passphrase: '' });
@@ -169,10 +171,10 @@ export function fiscalServices(db: TestDb, world: World, call: NationalCall = as
   const previews = new NfsePreviewService(database, certificates as never);
   const issuance = new NfseIssuanceService(database, previews);
   const actions = new NfseDocumentActionsService(database, previews);
-  const events = new NfseEventProcessorService(database, certificates as never, national);
-  const processor = new NfseProcessorService(database, certificates as never, national, {} as never);
+  const events = new NfseEventProcessorService(workerDatabase, certificates as never, national);
+  const processor = new NfseProcessorService(workerDatabase, certificates as never, national, {} as never);
   const readiness = new NfseReadinessService(database, certificates as never, national);
-  return { database, certificates, national, previews, issuance, actions, events, processor, readiness };
+  return { database, workerDatabase, certificates, national, previews, issuance, actions, events, processor, readiness };
 }
 
 export async function previewAndEmit(services: ReturnType<typeof fiscalServices>, world: World, saleId: string) {
@@ -289,8 +291,11 @@ export async function cancelNote(services: ReturnType<typeof fiscalServices>, wo
 export function paymentsService(db: TestDb) {
   return new SalesPaymentsService({ db } as unknown as DatabaseService, salesService(db));
 }
+/** Só o nfse-worker chama `apply` em produção: gestaonf_app sem contexto (Spec RLS 00, R23). */
 export function saleCancellationService(db: TestDb) {
-  return new SaleNfseCancellationService({ db } as unknown as DatabaseService, salesService(db), paymentsService(db));
+  const worker = appDatabaseOf(db);
+  const sales = new SalesService(worker, { syncSaleInTx: async () => undefined } as never, { resolveTax: async () => null } as never);
+  return new SaleNfseCancellationService(worker, sales, new SalesPaymentsService(worker, sales));
 }
 
 /** Segura a trava fiscal da empresa noutra conexão, como uma emissão do site no meio da transação (Spec Nero NFS-e D23). */

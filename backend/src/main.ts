@@ -19,6 +19,7 @@ config({ path: fileURLToPath(new URL('../../.env', import.meta.url)) });
 
 async function bootstrap() {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL não configurada');
+  if (!process.env.SYSTEM_DATABASE_URL) throw new Error('SYSTEM_DATABASE_URL não configurada');
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error('JWT_SECRET deve ter pelo menos 32 caracteres');
   const https = localHttpsOptions();
   const trustProxy = trustProxySetting();

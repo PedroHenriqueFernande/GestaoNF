@@ -1,16 +1,9 @@
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Global, Module, type INestApplicationContext } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
-import { config } from 'dotenv';
+import type { INestApplicationContext } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
-import postgres from 'postgres';
-import { drizzle } from 'drizzle-orm/postgres-js';
-import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { and, asc, eq } from 'drizzle-orm';
 import * as s from '@gestaonf/database/schema';
-import { DatabaseService } from '../src/database/database.module.js';
 import { CrmModule } from '../src/crm/crm.module.js';
 import { LeadCaptureService } from '../src/crm/lead-capture.service.js';
 import { OpportunitiesService } from '../src/crm/opportunities.service.js';
@@ -22,25 +15,20 @@ import type { Actor } from '../src/permissions/actor.js';
 import { createEntrySchema, createLeadSchema, statusSchema } from '../src/crm/crm.schemas.js';
 import { createMeetingSchema, meetingStatusSchema, rescheduleMeetingSchema, updateMeetingSchema } from '../src/crm/meeting.schemas.js';
 import { createProposalSchema } from '../src/crm/proposal.schemas.js';
+import { createContext, createTestDatabase, type TestDb } from './helpers/crm-test-env.js';
+import { companyContext, withContext, type InContext } from './rls/context-kit.js';
 
 // Escopo: automações de status do CRM e o entorno (Spec "Status automáticos do CRM", seção 13).
-config({ path: fileURLToPath(new URL('../../.env', import.meta.url)), quiet: true });
-const databaseName = `gestaonf_crm_status_test_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
-let admin: ReturnType<typeof postgres>, client: ReturnType<typeof postgres>, db: ReturnType<typeof drizzle<typeof s>>;
+let env: Awaited<ReturnType<typeof createTestDatabase>>;
+let db: TestDb;
 let app: INestApplicationContext;
-let leads: LeadCaptureService, cards: OpportunitiesService, meetings: MeetingsService, proposals: ProposalsService, sales: SalesService;
+let leads: InContext<LeadCaptureService>, cards: InContext<OpportunitiesService>, meetings: InContext<MeetingsService>, proposals: InContext<ProposalsService>, sales: InContext<SalesService>;
 let owner: string, company: string, service: string, actor: Actor;
 
 const STATUSES = ['NEW', 'CONTACTING', 'QUALIFIED', 'DISQUALIFIED', 'LOST', 'WON'] as const;
 type Status = typeof STATUSES[number];
 const REQUALIFIED: readonly Status[] = ['NEW', 'CONTACTING', 'LOST', 'DISQUALIFIED'];
 const ctx = () => ({ userId: owner, companyId: company });
-
-@Global()
-@Module({ providers: [{ provide: DatabaseService, useFactory: () => ({ db }) }], exports: [DatabaseService] })
-class TestDatabaseModule {}
-@Module({ imports: [TestDatabaseModule, CrmModule] })
-class TestAppModule {}
 
 async function newLead() {
   return leads.create(ctx(), createLeadSchema.parse({ lead: { name: 'Maria' }, interest: { primaryServiceId: service } }), randomUUID());
@@ -116,31 +104,18 @@ async function confirmedSale(proposalId: string) {
 }
 
 beforeAll(async () => {
-  const databaseUrl = process.env.CRM_TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-  if (!databaseUrl) throw new Error('Defina DATABASE_URL para o teste isolado');
-  admin = postgres(databaseUrl, { max: 1, onnotice: () => {} });
-  await admin.unsafe(`CREATE DATABASE "${databaseName}"`);
-  const url = new URL(databaseUrl); url.pathname = `/${databaseName}`;
-  client = postgres(url.toString(), { max: 10, onnotice: () => {} });
-  const migrationsFolder = fileURLToPath(new URL('../database/drizzle', import.meta.url));
-  for (const migration of readMigrationFiles({ migrationsFolder })) for (const statement of migration.sql) await client.unsafe(statement);
-  db = drizzle(client, { schema: s });
   vi.stubEnv('JWT_SECRET', 'crm-status-isolated-test-secret-with-32-characters');
-  app = await NestFactory.createApplicationContext(TestAppModule, { logger: false });
-  leads = app.get(LeadCaptureService); cards = app.get(OpportunitiesService); meetings = app.get(MeetingsService);
-  proposals = app.get(ProposalsService); sales = app.get(SalesService);
+  env = await createTestDatabase('crm_status');
+  await env.migrate();
+  db = env.db;
+  app = await createContext(db, CrmModule);
+  // Domínio como gestaonf_app, na empresa criada pelo beforeEach do teste corrente.
+  const scoped = <T extends object>(service: T) => withContext(service, () => companyContext(company, owner));
+  leads = scoped(app.get(LeadCaptureService)); cards = scoped(app.get(OpportunitiesService)); meetings = scoped(app.get(MeetingsService));
+  proposals = scoped(app.get(ProposalsService)); sales = scoped(app.get(SalesService));
 }, 60_000);
 
-afterAll(async () => {
-  if (app) await app.close();
-  if (client) await client.end();
-  if (admin) {
-    if (!/^gestaonf_crm_status_test_[a-f0-9]{12}$/.test(databaseName)) throw new Error('Banco isolado inválido');
-    await admin.unsafe(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`);
-    await admin.end();
-  }
-  vi.unstubAllEnvs();
-});
+afterAll(async () => { await app?.close(); await env?.drop(); vi.unstubAllEnvs(); });
 
 beforeEach(async () => {
   // Cada teste usa empresa nova: configurações do CRM e contadores começam do padrão.

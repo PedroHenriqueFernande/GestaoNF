@@ -8,6 +8,7 @@ import * as s from '@gestaonf/database/schema';
 import { setupNeroCrm, type CrmFixture } from './nero-crm-fixture.js';
 import { ProposalsService } from '../src/crm/proposals.service.js';
 import { resolveActor } from '../src/permissions/permission-resolver.js';
+import { companyContext, withContext } from './rls/context-kit.js';
 
 // A fila define os próximos códigos; vazia, volta ao sorteio real.
 const { queue } = vi.hoisted(() => ({ queue: [] as string[] }));
@@ -35,7 +36,7 @@ describe('convert HTTP com o código do pedido esgotado', () => {
     const version = await f.proposalVersion(id);
     const actor = await resolveActor(f.db, f.seed.ownerId, f.seed.companyId);
     if (!actor) throw new Error('Titular sem acesso à empresa de teste');
-    const proposals = f.app.get(ProposalsService);
+    const proposals = withContext(f.app.get(ProposalsService), companyContext(f.seed.companyId, f.seed.ownerId));
     const ctx = { userId: f.seed.ownerId, companyId: f.seed.companyId };
 
     queue.push(...Array.from({ length: 16 }, () => '66666'));

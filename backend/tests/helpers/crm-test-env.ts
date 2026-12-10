@@ -5,21 +5,59 @@ import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fa
 import { config } from 'dotenv';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import postgres from 'postgres';
+import postgres, { type Sql } from 'postgres';
+import { assertLocalTestTarget } from '@gestaonf/database/migration-target';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { sql } from 'drizzle-orm';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import * as s from '@gestaonf/database/schema';
 import type { PermissionKey } from '@gestaonf/permissions';
-import { DatabaseService } from '../../src/database/database.module.js';
+import { APP_SQL_CLIENT, DatabaseService } from '../../src/database/database.module.js';
+import { SYSTEM_SQL_CLIENT, SystemDatabaseService } from '../../src/database/system-database.service.js';
+import { TenantContextModule } from '../../src/database/tenant-context.interceptor.js';
 
 config({ path: fileURLToPath(new URL('../../../.env', import.meta.url)), quiet: true });
 
 export type TestDb = ReturnType<typeof drizzle<typeof s>>;
 
+type RoleClients = { appClient: Sql; systemClient: Sql; appListeners: Set<(entry: RecordedQuery) => void> };
+const roleClients = new WeakMap<object, RoleClients>();
+
+export type RecordedQuery = { query: string; parameters: unknown[] };
+const WRAPPER_SQL = /^\s*(set local app\.|begin\b|commit\b|rollback\b)/i;
+
+/**
+ * Grava o SQL que o papel app manda ao banco até `stop()`, sem BEGIN/COMMIT nem o SET LOCAL do contexto.
+ * Use no lugar de espiar `client.unsafe`: com contexto, as consultas vão por `begin`/`tx.unsafe` e não passam pelo cliente raiz.
+ */
+export function recordAppQueries(db: TestDb) {
+  const queries: RecordedQuery[] = [];
+  const listener = (entry: RecordedQuery) => { if (!WRAPPER_SQL.test(entry.query)) queries.push(entry); };
+  const { appListeners } = roleClientsOf(db);
+  appListeners.add(listener);
+  return { queries, stop: () => { appListeners.delete(listener); } };
+}
+
+/** Clientes dos papéis de runtime do banco temporário (Spec 00, R22). */
+export function roleClientsOf(db: TestDb): RoleClients {
+  const clients = roleClients.get(db);
+  if (!clients) throw new Error('Banco de teste desconhecido: crie-o com createTestDatabase');
+  return clients;
+}
+
+function roleUrl(adminBase: string, variable: 'DATABASE_URL' | 'SYSTEM_DATABASE_URL', database: string) {
+  const credentials = new URL(process.env[variable] ?? '');
+  const url = new URL(adminBase);
+  url.username = credentials.username;
+  url.password = credentials.password;
+  url.pathname = `/${database}`;
+  return url.toString();
+}
+
 export async function createTestDatabase(prefix: string) {
-  const base = process.env.CRM_TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-  if (!base) throw new Error('Defina DATABASE_URL para o teste isolado');
+  const base = process.env.CRM_TEST_DATABASE_URL ?? process.env.MIGRATION_DATABASE_URL;
+  if (!base) throw new Error('Defina MIGRATION_DATABASE_URL (dono) para o teste isolado');
+  assertLocalTestTarget(base);
   const name = `gestaonf_${prefix}_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
   if (!/^gestaonf_[a-z_]+_[a-f0-9]{12}$/.test(name)) throw new Error('Nome de banco isolado inválido');
 
@@ -38,10 +76,23 @@ export async function createTestDatabase(prefix: string) {
   // 10 por banco: a suíte roda arquivos em paralelo contra um Postgres com max_connections=100; o excedente espera na fila do driver.
   const client = postgres(url.toString(), { max: 10, onnotice: () => {} });
   const db = drizzle(client, { schema: s });
+  const appListeners = new Set<(entry: RecordedQuery) => void>();
+  // Papéis de runtime: conexão sob demanda e poucas por banco, para caber em max_connections com a suíte em paralelo.
+  // `debug` vê toda consulta da conexão, inclusive as que o cliente com contexto manda dentro de `begin` (recordAppQueries).
+  const appClient = postgres(roleUrl(base, 'DATABASE_URL', name), { max: 5, onnotice: () => {}, debug: (_connection, query, parameters) => {
+    for (const listener of appListeners) listener({ query, parameters: [...parameters] });
+  } });
+  const systemClient = postgres(roleUrl(base, 'SYSTEM_DATABASE_URL', name), { max: 2, onnotice: () => {} });
+  roleClients.set(db, { appClient, systemClient, appListeners });
   let applied = 0;
   return {
     db,
     client,
+    url: url.toString(),
+    appClient,
+    systemClient,
+    appUrl: roleUrl(base, 'DATABASE_URL', name),
+    systemUrl: roleUrl(base, 'SYSTEM_DATABASE_URL', name),
     /** Aplica as migrations pendentes. Com `count`, aplica só as próximas `count`. */
     async migrate(count = migrations.length - applied) {
       for (const migration of migrations.slice(applied, applied + count)) {
@@ -52,7 +103,7 @@ export async function createTestDatabase(prefix: string) {
     pending: () => migrations.length - applied,
     async drop() {
       try {
-        await client.end();
+        await Promise.all([appClient.end(), systemClient.end(), client.end()]);
         await admin.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
       } finally {
         await admin.end();
@@ -90,21 +141,31 @@ export async function seedMember(
   return user.id;
 }
 
-function databaseModule(db: TestDb): DynamicModule {
+/** `asAdmin` só para testes de migration parados numa versão anterior à 0081 (o papel app ainda não tem grants). */
+export type HarnessOptions = { asAdmin?: boolean };
+
+/** DatabaseService real como gestaonf_app, para testes que constroem serviços sem Nest. */
+export function appDatabaseOf(db: TestDb): DatabaseService {
+  return new DatabaseService(roleClientsOf(db).appClient);
+}
+
+function databaseModule(db: TestDb, options: HarnessOptions = {}): DynamicModule {
   @Global()
   @Module({})
   class TestDatabaseModule {}
 
-  return {
-    module: TestDatabaseModule,
-    global: true,
-    providers: [{ provide: DatabaseService, useFactory: () => ({ db }) }],
-    exports: [DatabaseService],
-  };
+  const exports = [DatabaseService, SystemDatabaseService];
+  if (options.asAdmin) {
+    return { module: TestDatabaseModule, global: true, exports,
+      providers: [{ provide: DatabaseService, useFactory: () => ({ db }) }, { provide: SystemDatabaseService, useFactory: () => ({ db }) }] };
+  }
+  const { appClient, systemClient } = roleClientsOf(db);
+  return { module: TestDatabaseModule, global: true, exports,
+    providers: [{ provide: APP_SQL_CLIENT, useValue: appClient }, { provide: SYSTEM_SQL_CLIENT, useValue: systemClient }, DatabaseService, SystemDatabaseService] };
 }
 
-export async function createContext(db: TestDb, feature: Type) {
-  @Module({ imports: [databaseModule(db), feature] })
+export async function createContext(db: TestDb, feature: Type, options: HarnessOptions = {}) {
+  @Module({ imports: [databaseModule(db, options), TenantContextModule, feature] })
   class TestApp {}
 
   return NestFactory.createApplicationContext(TestApp, { logger: false });
@@ -115,8 +176,9 @@ export async function createHttpApp(
   db: TestDb,
   feature: Type,
   prepare?: (app: NestFastifyApplication) => void | Promise<void>,
+  options: HarnessOptions = {},
 ) {
-  @Module({ imports: [databaseModule(db), feature] })
+  @Module({ imports: [databaseModule(db, options), TenantContextModule, feature] })
   class TestHttpApp {}
 
   const app = await NestFactory.create<NestFastifyApplication>(

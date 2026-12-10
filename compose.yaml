@@ -33,6 +33,22 @@ services:
       timeout: 3s
       retries: 12
 
+  # Execução única: cria/atualiza os papéis e aplica as migrations como dono. API e worker só sobem depois (Spec RLS 00, R4).
+  migrate:
+    profiles: ["full"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: ["sh", "-c", "npm run db:bootstrap && npm run db:migrate --prefix database"]
+    restart: "no"
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      DATABASE_URL: postgresql://gestaonf_app:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      SYSTEM_DATABASE_URL: postgresql://gestaonf_system:${SYSTEM_DB_PASSWORD:?Set SYSTEM_DB_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     profiles: ["full"]
     build:
@@ -40,7 +56,8 @@ services:
       dockerfile: backend/Dockerfile
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      DATABASE_URL: postgresql://gestaonf_app:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      SYSTEM_DATABASE_URL: postgresql://gestaonf_system:${SYSTEM_DB_PASSWORD:?Set SYSTEM_DB_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       API_PORT: ${API_PORT:-4030}
       NODE_ENV: ${NODE_ENV:-development}
@@ -125,6 +142,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "node", "scripts/healthcheck.mjs"]
       interval: 10s
@@ -140,7 +159,8 @@ services:
     command: ["npm", "run", "worker:start"]
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      DATABASE_URL: postgresql://gestaonf_app:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      SYSTEM_DATABASE_URL: postgresql://gestaonf_system:${SYSTEM_DB_PASSWORD:?Set SYSTEM_DB_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}
       REDIS_URL: redis://redis:6379
       NODE_ENV: ${NODE_ENV:-development}
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3001}
@@ -218,6 +238,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
   web:
     profiles: ["full"]

@@ -59,6 +59,7 @@ import { WhatsAppLinkService } from '../src/whatsapp/whatsapp-link.service.js';
 import { WhatsAppMediaService } from '../src/whatsapp/whatsapp-media.service.js';
 import { WhatsAppOutboundService } from '../src/whatsapp/whatsapp-outbound.service.js';
 import { createHttpApp, createTestDatabase, seedCompany, type TestDb } from './helpers/crm-test-env.js';
+import { asCompany } from './rls/context-kit.js';
 import { seedInvitation, seedPerson, userTablesSnapshot } from './helpers/users-test-kit.js';
 
 // Só o sorteio dos números de pedido é fixo (A, B e B-só); o filtro de empresa não é tocado.
@@ -162,12 +163,13 @@ beforeAll(async () => {
   salesService = app.get(SalesService);
   const confirmedSale = async (companyId: string, customerId: string, serviceId: string, amount: string) => {
     const actor = (await resolveActor(db, ownerId, companyId))!;
-    const created = await salesService.create(actor, randomUUID(), {
+    // Domínio como o titular na empresa alvo, como faria a rota HTTP (Spec RLS 00, R23).
+    const created = await asCompany(companyId, ownerId, () => salesService.create(actor, randomUUID(), {
       customerId, soldOn: '2030-01-10',
       items: [{ serviceId, quantity: '1.0000', unitPrice: amount, discountAmount: '0.00' }],
       installments: [{ paymentMethod: 'PIX', amount, dueOn: '2030-02-10' }],
-    }, 'test:create');
-    await salesService.confirm(actor, created.id, { expectedVersion: created.version, initialReceipts: [] }, 'test:confirm');
+    }, 'test:create'));
+    await asCompany(companyId, ownerId, () => salesService.confirm(actor, created.id, { expectedVersion: created.version, initialReceipts: [] }, 'test:confirm'));
     const [sale] = await db.select().from(s.sales).where(eq(s.sales.id, created.id));
     return sale;
   };

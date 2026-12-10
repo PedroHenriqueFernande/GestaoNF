@@ -1,6 +1,7 @@
 // backend/src/assistant/tools/registry.ts
 import { toolAllowed } from '../../permissions/actor.js';
-import type { ExecutionContext } from '../execution-context.js';
+import { runWithContext } from '../../database/tenant-context.js';
+import { tenantContextOf, type ExecutionContext } from '../execution-context.js';
 import type { ReadTool, WriteOperation } from './types.js';
 
 export class ToolRegistry {
@@ -9,7 +10,8 @@ export class ToolRegistry {
 
   registerRead(tool: ReadTool) {
     if (this.reads.has(tool.name) || this.writes.has(tool.name)) throw new Error(`Ferramenta duplicada: ${tool.name}`);
-    this.reads.set(tool.name, tool);
+    // R16: a leitura roda sob o contexto da execução por qualquer caminho (orquestrador, testes, "TODAS" empresa por empresa).
+    this.reads.set(tool.name, { ...tool, run: (ctx, args) => runWithContext(tenantContextOf(ctx), () => tool.run(ctx, args)) });
     return this;
   }
 

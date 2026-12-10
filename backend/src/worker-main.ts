@@ -10,6 +10,7 @@ config({ path: fileURLToPath(new URL('../../.env', import.meta.url)) });
 
 async function bootstrap() {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL não configurada');
+  if (!process.env.SYSTEM_DATABASE_URL) throw new Error('SYSTEM_DATABASE_URL não configurada');
   if (!process.env.REDIS_URL) throw new Error('REDIS_URL não configurada');
   const app = await NestFactory.createApplicationContext(WorkerModule, { logger: ['log', 'warn', 'error'] });
   const dispatcher = app.get(OutboxDispatcherService);

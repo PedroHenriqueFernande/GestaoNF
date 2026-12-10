@@ -1,0 +1,10 @@
+[
+  [
+    "Bitmap Heap Scan customers",
+    "Bitmap Index Scan (customers_company_created_id_idx) [policy]"
+  ],
+  [
+    "Bitmap Heap Scan customers",
+    "Bitmap Index Scan (customers_company_created_id_idx) [policy]"
+  ]
+]

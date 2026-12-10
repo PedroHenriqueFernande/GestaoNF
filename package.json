@@ -21,6 +21,7 @@
     "backend:test": "npm run test -w @gestaonf/api",
     "backend:test:e2e": "npm run test:e2e -w backend",
     "db:generate": "npm run db:generate -w backend/database",
+    "db:bootstrap": "npm run db:bootstrap -w @gestaonf/api",
     "db:migrate": "npm run db:migrate -w backend/database",
     "db:check": "npm run db:check -w backend/database",
     "db:typecheck": "npm run typecheck -w backend/database",

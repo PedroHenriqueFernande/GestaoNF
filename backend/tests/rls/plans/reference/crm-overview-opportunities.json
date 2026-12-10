@@ -1,0 +1,17 @@
+[
+  [
+    "Bitmap Heap Scan crm_opportunities",
+    "Bitmap Index Scan (crm_opportunities_status_idx)",
+    "Index Scan crm_lead_entries (crm_entries_date_idx)",
+    "Index Scan crm_contacts (crm_contacts_assignee_idx)",
+    "Index Scan crm_forms (crm_forms_command_uq)",
+    "Index Scan services (services_pkey)"
+  ],
+  [
+    "Bitmap Heap Scan crm_opportunities",
+    "Bitmap Index Scan (crm_opportunities_status_idx)",
+    "Index Scan crm_lead_entries (crm_entries_date_idx)",
+    "Index Scan crm_contacts (crm_contacts_assignee_idx)",
+    "Index Scan services (services_pkey)"
+  ]
+]

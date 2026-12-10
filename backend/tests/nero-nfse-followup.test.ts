@@ -43,7 +43,7 @@ async function setup(delivery: StagedDelivery | RecordingDelivery = new StagedDe
   const world = await createWorld(db);
   const nero = await nfseNero(db, world, { delivery });
   const ctx = await nero.context();
-  const sweeper = new NeroNfseFollowupService(nero.fiscal.database, nero.outbound, nero.conversations, delivery);
+  const sweeper = new NeroNfseFollowupService(nero.fiscal.workerDatabase, nero.outbound, nero.conversations, delivery);
   const confirm = async (tool: string, args: Record<string, unknown>) => {
     const p = proposed(await nero.actions.propose(ctx, [{ tool, args }]));
     expect(await nero.actions.confirm(p.actionId, ctx)).toMatchObject({ status: 'EXECUTED', followups: true });
@@ -171,7 +171,7 @@ describe('espera, prazo, acesso e concorrência (RN23, RN24, RN26, D22)', () => 
 
   it('dois varredores ao mesmo tempo: uma mensagem só', async () => {
     const { world, nero, sweeper, delivery, emitted, messages } = await setup();
-    const other = new NeroNfseFollowupService(nero.fiscal.database, nero.outbound, nero.conversations, delivery);
+    const other = new NeroNfseFollowupService(nero.fiscal.workerDatabase, nero.outbound, nero.conversations, delivery);
     const sale = await createConfirmedSale(db, world);
     const { followup, emissionId } = await emitted(sale);
     await nero.authorize(emissionId);

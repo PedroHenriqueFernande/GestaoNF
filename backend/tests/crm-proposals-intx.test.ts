@@ -8,6 +8,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import * as s from '@gestaonf/database/schema';
 import type { PermissionKey } from '@gestaonf/permissions';
 import { createContext, createTestDatabase, seedCompany, seedMember, type TestDb } from './helpers/crm-test-env.js';
+import { companyContext, withContext, type InContext } from './rls/context-kit.js';
 import { CrmModule } from '../src/crm/crm.module.js';
 import { LeadCaptureService } from '../src/crm/lead-capture.service.js';
 import { ProposalsService } from '../src/crm/proposals.service.js';
@@ -22,8 +23,8 @@ import { isPermissionDenial, PermissionDeniedException } from '../src/permission
 let database: Awaited<ReturnType<typeof createTestDatabase>>;
 let db: TestDb;
 let app: INestApplicationContext;
-let proposals: ProposalsService;
-let capture: LeadCaptureService;
+let proposals: InContext<ProposalsService>;
+let capture: InContext<LeadCaptureService>;
 let seed: Awaited<ReturnType<typeof seedCompany>>;
 let service: typeof s.services.$inferSelect;
 const ctx = () => ({ userId: seed.ownerId, companyId: seed.companyId });
@@ -34,8 +35,10 @@ beforeAll(async () => {
   db = database.db;
   await database.migrate();
   app = await createContext(db, CrmModule);
-  proposals = app.get(ProposalsService);
-  capture = app.get(LeadCaptureService);
+  // Domínio como gestaonf_app na empresa do beforeEach (Spec RLS 00, R23).
+  const scope = () => companyContext(seed.companyId, seed.ownerId);
+  proposals = withContext(app.get(ProposalsService), scope);
+  capture = withContext(app.get(LeadCaptureService), scope);
 }, 60_000);
 
 afterAll(async () => {

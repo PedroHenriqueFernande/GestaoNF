@@ -3,6 +3,7 @@ import { companies } from '@gestaonf/database/schema';
 import { eq } from 'drizzle-orm';
 import type { Actor } from '../permissions/actor.js';
 import { resolveActor } from '../permissions/permission-resolver.js';
+import type { TenantContext } from '../database/tenant-context.js';
 import type { DbExecutor } from './db-types.js';
 
 /** Autoridade de uma execução do Nero. Sempre montada pelo sistema; a IA nunca preenche estes campos. */
@@ -23,6 +24,11 @@ export type ExecutionContext = {
   timezone: string;
   today: string;
 };
+
+/** Contexto de banco de uma execução do Nero: o usuário que fala e a empresa escolhida (Spec RLS 00, R16 e R17). */
+export function tenantContextOf(ctx: Pick<ExecutionContext, 'userId' | 'companyId'>): TenantContext {
+  return { kind: 'user', userId: ctx.userId, companyIds: [ctx.companyId] };
+}
 
 export function localDate(timezone: string, now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);

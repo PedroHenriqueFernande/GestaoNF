@@ -25,6 +25,9 @@ import { NfseReadinessService } from '../src/fiscal/nfse-readiness.service.js';
 import { buildInstructions, NERO_PROMPT_VERSION, ONLY_ON_WEB_GUIDANCE } from '../src/assistant/prompt.js';
 import { NOT_ALLOWED_GUIDANCE } from '../src/permissions/actor.js';
 import { createNeroContext, createTestNeroRegistry } from './helpers/nero-test-kit.js';
+import { ToolRegistry } from '../src/assistant/tools/registry.js';
+import type { ReadTool } from '../src/assistant/tools/types.js';
+import { companyContext, withContext } from './rls/context-kit.js';
 
 @Module({ imports: [SalesModule, FinanceModule, CrmModule, CustomersModule, ServicesModule, ReportsModule, CompaniesModule, FiscalModule, UsersModule] })
 class CompanyFiscalFeature {}
@@ -84,9 +87,12 @@ beforeAll(async () => {
 
 afterAll(async () => { await close?.(); });
 
+/** Serviço direto como gestaonf_app, na empresa do teste (Spec RLS 00, R23). */
+const fiscalInCompany = () => withContext(app.get(FiscalService), companyContext(seed.companyId, seed.ownerId));
+
 describe('FiscalService.taxProfilesOverview', () => {
   it('escolhe a revisão vigente pela maior vigência até hoje e a próxima pela menor vigência futura', async () => {
-    const overview = await app.get(FiscalService).taxProfilesOverview(seed.companyId, '2026-12-07');
+    const overview = await fiscalInCompany().taxProfilesOverview(seed.companyId, '2026-12-07');
     const profile = overview.find((row) => row.id === profileId);
     expect(profile).toMatchObject({ id: profileId, name: 'ISS consultoria', scope: 'SERVICE', serviceName: 'Consultoria contábil', isDefault: true, status: 'ACTIVE' });
     expect(profile?.current).toMatchObject({ revision: 2, effectiveFrom: '2026-07-01', issRatePercent: '3.5000' });
@@ -94,10 +100,10 @@ describe('FiscalService.taxProfilesOverview', () => {
   });
 
   it('no próprio dia da vigência a revisão já vale; antes da primeira, não há vigente', async () => {
-    const onDay = (await app.get(FiscalService).taxProfilesOverview(seed.companyId, '2027-01-01')).find((row) => row.id === profileId);
+    const onDay = (await fiscalInCompany().taxProfilesOverview(seed.companyId, '2027-01-01')).find((row) => row.id === profileId);
     expect(onDay?.current).toMatchObject({ revision: 3 });
     expect(onDay?.next).toMatchObject({ revision: 4 });
-    const before = (await app.get(FiscalService).taxProfilesOverview(seed.companyId, '2025-12-31')).find((row) => row.id === profileId);
+    const before = (await fiscalInCompany().taxProfilesOverview(seed.companyId, '2025-12-31')).find((row) => row.id === profileId);
     expect(before?.current).toBeNull();
     expect(before?.next).toMatchObject({ revision: 1 });
   });
@@ -195,8 +201,10 @@ describe('consultar_empresa: alíquota do Simples (Spec Alíquota D13)', () => {
   });
 });
 
-const seriesTool = () => createSeriesTool(app.get(FiscalService), app.get(CompaniesService));
-const taxTool = () => createTaxProfilesTool(app.get(FiscalService), app.get(CompaniesService));
+/** Como em produção, a leitura passa pelo registro, que a executa sob o contexto da execução (Spec RLS 00, R16). */
+const registered = (tool: ReadTool): ReadTool => new ToolRegistry().registerRead(tool).all()[0] as ReadTool;
+const seriesTool = () => registered(createSeriesTool(app.get(FiscalService), app.get(CompaniesService)));
+const taxTool = () => registered(createTaxProfilesTool(app.get(FiscalService), app.get(CompaniesService)));
 const ownerContext = () => createNeroContext(db, { userId: seed.ownerId, companyId: seed.companyId, companyName: 'Empresa Fiscal' });
 
 describe('consultar_series', () => {

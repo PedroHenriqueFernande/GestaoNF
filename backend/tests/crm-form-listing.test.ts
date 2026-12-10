@@ -8,11 +8,12 @@ import { OpportunitiesService } from '../src/crm/opportunities.service.js';
 import { LeadCaptureService } from '../src/crm/lead-capture.service.js';
 import { createFormSchema } from '../src/crm/form.schemas.js';
 import { createLeadSchema, listSchema } from '../src/crm/crm.schemas.js';
-import { createHttpApp, createTestDatabase, seedCompany, seedMember } from './helpers/crm-test-env.js';
+import { createHttpApp, createTestDatabase, recordAppQueries, seedCompany, seedMember } from './helpers/crm-test-env.js';
 import { issueTokensAtCurrentVersion } from './helpers/auth-test-kit.js';
+import { companyContext, withContext, type InContext } from './rls/context-kit.js';
 
 let env: Awaited<ReturnType<typeof createTestDatabase>>, app: NestFastifyApplication;
-let forms: FormsService, subs: FormSubmissionService, opps: OpportunitiesService, capture: LeadCaptureService;
+let forms: FormsService, subs: FormSubmissionService, opps: InContext<OpportunitiesService>, capture: InContext<LeadCaptureService>;
 let seed: Awaited<ReturnType<typeof seedCompany>>;
 const ctx = () => ({ userId: seed.ownerId, companyId: seed.companyId });
 const fixed = [{ id: 'name', system: true, label: 'Nome' }, { id: 'phone', system: true, label: 'Telefone' }, { id: 'email', system: true, label: 'E-mail' }];
@@ -26,7 +27,10 @@ async function submit(f: { slug: string }, n: number) {
 beforeAll(async () => {
   vi.stubEnv('JWT_SECRET', 'crm-form-list-isolated-test-secret-with-32-characters');
   env = await createTestDatabase('crm_form_listing'); await env.migrate(); app = await createHttpApp(env.db, CrmModule);
-  forms = app.get(FormsService); subs = app.get(FormSubmissionService); opps = app.get(OpportunitiesService); capture = app.get(LeadCaptureService);
+  forms = app.get(FormsService); subs = app.get(FormSubmissionService);
+  // Domínio como gestaonf_app na empresa do beforeEach (Spec RLS 00, R23).
+  const scope = () => companyContext(seed.companyId, seed.ownerId);
+  opps = withContext(app.get(OpportunitiesService), scope); capture = withContext(app.get(LeadCaptureService), scope);
 });
 afterAll(async () => {
   try { await app?.close(); } finally { vi.unstubAllEnvs(); await env?.drop(); }
@@ -83,7 +87,7 @@ describe('CRM x formulários (D13, D14)', () => {
       `/crm/leads?${filters}`, `/crm/overview/leads?companies=all&${filters}`,
     ];
 
-    const queries = vi.spyOn(env.client, 'unsafe');
+    const recorder = recordAppQueries(env.db);
     try {
       for (const url of [...lists, leadRoute, `${leadRoute}/entries`]) {
         const result = await crmGet(url);
@@ -91,11 +95,11 @@ describe('CRM x formulários (D13, D14)', () => {
         expect(result.body, url).not.toContain('formResponse');
         if (lists.includes(url)) expect(result.json(), url).toMatchObject({ total: 1 });
       }
-      const selectSql = queries.mock.calls.map(([query]) => query).filter((query) => /^select\b/i.test(query));
+      const selectSql = recorder.queries.map(({ query }) => query).filter((query) => /^select\b/i.test(query));
       expect(selectSql.some((query) => query.includes('"crm_lead_entries"'))).toBe(true);
       expect(selectSql.every((query) => !query.includes('"form_response"'))).toBe(true);
     } finally {
-      queries.mockRestore();
+      recorder.stop();
     }
 
     const detail = await crmGet(detailRoute);

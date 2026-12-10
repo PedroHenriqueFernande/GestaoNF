@@ -1,0 +1,51 @@
+// backend/tests/rls/rls-catalog.test.ts
+import type { TransactionSql } from 'postgres';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createTestDatabase } from '../helpers/crm-test-env.js';
+import { PENDING_LIMIT, RLS_CATALOG } from './catalog.js';
+import { catalogProblems } from './catalog-check.js';
+
+let env: Awaited<ReturnType<typeof createTestDatabase>>;
+beforeAll(async () => { env = await createTestDatabase('rls_catalog'); await env.migrate(); });
+afterAll(async () => { await env?.drop(); });
+
+/** Aplica `change` e roda o F1 numa transação desfeita no fim: o banco do arquivo fica como estava. */
+async function problemsAfter(change: (tx: TransactionSql) => Promise<unknown>): Promise<string[]> {
+  const rollback = new Error('rollback');
+  let problems: string[] = [];
+  await env.client.begin(async (tx) => {
+    await change(tx);
+    problems = await catalogProblems(tx);
+    throw rollback;
+  }).catch((error: unknown) => { if (error !== rollback) throw error; });
+  return problems;
+}
+
+describe('F1: catálogo de RLS', () => {
+  it('as 92 tabelas estão classificadas e o banco confere com o catálogo', async () => {
+    expect(RLS_CATALOG).toHaveLength(92);
+    expect(new Set(RLS_CATALOG.map((entry) => entry.table)).size).toBe(92);
+    expect(await catalogProblems(env.client)).toEqual([]);
+  });
+  it('contagem de protegidas desta Spec', () => {
+    expect(RLS_CATALOG.filter((entry) => entry.state === 'protegida').map((entry) => entry.table).sort()).toEqual(['customers', 'service_municipal_tax_codes', 'services']);
+  });
+  it('pendentes iguais ao limite, que só diminui (M4)', () => {
+    expect(RLS_CATALOG.filter((entry) => entry.state === 'pendente')).toHaveLength(PENDING_LIMIT);
+  });
+  it('acusa tabela fora do catálogo, pendente com RLS e papel sem DML', async () => {
+    expect(await problemsAfter((tx) => tx.unsafe('create table rls_f1_probe (id int)'))).toEqual(['fora do catálogo: rls_f1_probe']);
+    expect(await problemsAfter((tx) => tx.unsafe('alter table crm_settings enable row level security'))).toEqual(['pendente com RLS ou policy: crm_settings']);
+    expect(await problemsAfter((tx) => tx.unsafe('revoke update on crm_settings from gestaonf_system'))).toEqual(['sem DML para gestaonf_system: crm_settings']);
+  });
+  it('acusa protegida sem FORCE, _app fora da forma, policy extra e _app restritiva', async () => {
+    expect(await problemsAfter((tx) => tx.unsafe('alter table customers no force row level security'))).toEqual(['protegida sem ENABLE/FORCE: customers']);
+    expect(await problemsAfter((tx) => tx.unsafe('alter policy customers_app on customers using (company_id = any (public.app_company_ids()))'))).toEqual(['policy _app fora do padrão: customers']);
+    expect(await problemsAfter((tx) => tx.unsafe('create policy customers_extra on customers for select to gestaonf_app using (true)'))).toEqual(['policies diferentes de _app e _system: customers']);
+    expect(await problemsAfter(async (tx) => {
+      await tx.unsafe('drop policy customers_app on customers');
+      await tx.unsafe(`create policy customers_app on customers as restrictive for all to gestaonf_app
+        using (company_id = any ((select public.app_company_ids())::uuid[])) with check (company_id = any ((select public.app_company_ids())::uuid[]))`);
+    })).toEqual(['policy _app fora do padrão: customers']);
+  });
+});

@@ -1,0 +1,36 @@
+[
+  [
+    "Index Only Scan companies (companies_pkey)",
+    "Bitmap Heap Scan customers",
+    "Bitmap Index Scan (customers_company_created_id_idx) [policy]"
+  ],
+  [
+    "Index Only Scan companies (companies_pkey)",
+    "Index Only Scan customers (customers_company_created_id_idx) [policy]"
+  ],
+  [
+    "Index Scan companies (companies_pkey)",
+    "Bitmap Heap Scan customers",
+    "Bitmap Index Scan (customers_company_created_id_idx) [policy]"
+  ],
+  [
+    "Index Scan companies (companies_pkey)",
+    "Bitmap Heap Scan customers",
+    "Bitmap Index Scan (customers_company_created_id_idx) [policy]"
+  ],
+  [
+    "Index Scan companies (companies_pkey)",
+    "Bitmap Heap Scan customers",
+    "Bitmap Index Scan (customers_company_created_id_idx) [policy]"
+  ],
+  [
+    "Index Scan companies (companies_pkey)",
+    "Bitmap Heap Scan customers",
+    "Bitmap Index Scan (customers_company_created_id_idx) [policy]"
+  ],
+  [
+    "Index Scan companies (companies_pkey)",
+    "Bitmap Heap Scan customers",
+    "Bitmap Index Scan (customers_company_created_id_idx) [policy]"
+  ]
+]

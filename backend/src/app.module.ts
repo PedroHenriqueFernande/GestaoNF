@@ -1,6 +1,7 @@
 import { Controller, Get, Inject, Module } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import { DatabaseModule, DatabaseService } from './database/database.module.js';
+import { TenantContextModule } from './database/tenant-context.interceptor.js';
 import { AuthModule } from './auth/auth.module.js';
 import { AccountAccessModule } from './account-access/account-access.module.js';
 import { CompaniesModule } from './companies/companies.module.js';
@@ -31,5 +32,5 @@ class HealthController {
 /** Módulos com rotas da aplicação. Os fitness tests de permissão percorrem exatamente esta lista. */
 export const featureModules = [AuthModule, AccountAccessModule, CompaniesModule, CustomersModule, ServicesModule, SalesModule, FinanceModule, WhatsAppModule, CrmModule, FilesModule, EmailsModule, UsersModule, ReportsModule, FiscalModule, ProfileModule, SupportModule];
 
-@Module({ imports: [DatabaseModule, ...featureModules], controllers: [HealthController] })
+@Module({ imports: [DatabaseModule, TenantContextModule, ...featureModules], controllers: [HealthController] })
 export class AppModule {}

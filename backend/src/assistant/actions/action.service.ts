@@ -6,8 +6,9 @@ import { and, asc, desc, eq, gt, inArray, isNull, like, not, sql } from 'drizzle
 import { z } from 'zod';
 import { derivedKey } from '../../common/derived-key.js';
 import { DatabaseService } from '../../database/database.module.js';
+import { runWithContext } from '../../database/tenant-context.js';
 import type { DbExecutor } from '../db-types.js';
-import type { ExecutionContext } from '../execution-context.js';
+import { tenantContextOf, type ExecutionContext } from '../execution-context.js';
 import { FileUnavailableError } from '../media/received-media.service.js';
 import { ToolRegistry } from '../tools/registry.js';
 import type { OperationLog, OperationResult } from '../tools/types.js';
@@ -108,7 +109,12 @@ export class ActionService {
     return results;
   }
 
-  async propose(ctx: ExecutionContext, operations: ProposedOperation[]): Promise<ProposeResult> {
+  /** R17: o ensaio, a gravação da proposta e o `beforeConfirm` rodam sob o contexto da empresa da execução. */
+  propose(ctx: ExecutionContext, operations: ProposedOperation[]): Promise<ProposeResult> {
+    return runWithContext(tenantContextOf(ctx), () => this.proposeInContext(ctx, operations));
+  }
+
+  private async proposeInContext(ctx: ExecutionContext, operations: ProposedOperation[]): Promise<ProposeResult> {
     if (!operations.length || operations.length > MAX_OPERATIONS) {
       return { ok: false, cause: { kind: 'VALIDATION', operationIndex: null, operation: null, message: `Envie de 1 a ${MAX_OPERATIONS} operações por confirmação`, fields: [] } };
     }
@@ -266,7 +272,11 @@ export class ActionService {
    * baixado e guardado) rodam fora dela, depois de uma pré-checagem sem trava. Se o resultado não for EXECUTED nem
    * ALREADY_EXECUTED, o que elas guardaram é desfeito.
    */
-  async confirm(actionId: string, ctx: ExecutionContext): Promise<ConfirmResult> {
+  confirm(actionId: string, ctx: ExecutionContext): Promise<ConfirmResult> {
+    return runWithContext(tenantContextOf(ctx), () => this.confirmInContext(actionId, ctx));
+  }
+
+  private async confirmInContext(actionId: string, ctx: ExecutionContext): Promise<ConfirmResult> {
     if (!isUuid(actionId)) return { status: 'NOT_PENDING', current: 'NOT_FOUND' };
     const undos: { undo(): Promise<void> }[] = [];
     const [current] = await this.database.db.select({ status: assistantActions.status, operations: assistantActions.operations, expiresAt: assistantActions.confirmationExpiresAt })

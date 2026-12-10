@@ -1,0 +1,20 @@
+[
+  [
+    "Index Scan sales (sales_company_finance_recent_idx)",
+    "Index Only Scan companies (companies_pkey)",
+    "Index Scan receivables (receivables_company_sale_idx)",
+    "Index Scan receivable_movements (receivable_movements_company_receivable_recorded_idx)",
+    "Index Scan receivables (receivables_company_sale_idx)",
+    "Index Scan receivable_movements (receivable_movements_company_receivable_recorded_idx)"
+  ],
+  [
+    "Index Scan sales (sales_company_finance_recent_idx)",
+    "Index Only Scan companies (companies_pkey)",
+    "Index Scan users (users_pkey)",
+    "Index Scan receivables (receivables_company_sale_idx)",
+    "Index Scan receivable_movements (receivable_movements_company_receivable_recorded_idx)",
+    "Index Scan receivables (receivables_company_sale_idx)",
+    "Index Scan receivable_movements (receivable_movements_company_receivable_recorded_idx)",
+    "Index Scan sale_items (sale_items_company_sale_position_uq)"
+  ]
+]

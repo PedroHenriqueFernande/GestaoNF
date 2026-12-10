@@ -125,7 +125,7 @@ describe('backfill de permissões', () => {
     // issueTokens usa a versão de autenticação (0077); este banco para na 0055, então a coluna entra provisória só para emitir o token.
     await env.db.execute(sql`ALTER TABLE users ADD COLUMN auth_version integer DEFAULT 1 NOT NULL`);
     await env.db.execute(sql`ALTER TABLE auth_sessions ADD COLUMN auth_version integer DEFAULT 1 NOT NULL`);
-    const app = await createHttpApp(env.db, UsersModule);
+    const app = await createHttpApp(env.db, UsersModule, undefined, { asAdmin: true });
     try {
       const { accessToken } = await issueTokensAtCurrentVersion(app, seed.ownerId);
       const headers = { authorization: `Bearer ${accessToken}` };

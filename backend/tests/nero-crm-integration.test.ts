@@ -12,6 +12,7 @@ import { ReportsReadService } from '../src/reports/reports-read.service.js';
 import { reportFiltersSchema } from '../src/reports/reports.schemas.js';
 import { resolveActor } from '../src/permissions/permission-resolver.js';
 import { setupNeroCrm, type CrmFixture } from './nero-crm-fixture.js';
+import { asCompany } from './rls/context-kit.js';
 
 let f: CrmFixture;
 let nero: ReturnType<CrmFixture['nero']>;
@@ -139,8 +140,8 @@ describe('auditoria e logs (seção 13, critério 15)', () => {
     const period = { from: day(-1), to: day(1) };
     const actor = await resolveActor(f.db, f.seed.ownerId, f.seed.companyId);
     if (!actor) throw new Error('Titular sem acesso à empresa de teste');
-    const byNero = await reports.read(actor, 'lead-entries', reportFiltersSchema.parse({ captureKind: 'NERO', ...period }), 'test:report');
-    const manual = await reports.read(actor, 'lead-entries', reportFiltersSchema.parse({ captureKind: 'MANUAL', ...period }), 'test:report');
+    const byNero = await asCompany(f.seed.companyId, f.seed.ownerId, () => reports.read(actor, 'lead-entries', reportFiltersSchema.parse({ captureKind: 'NERO', ...period }), 'test:report'));
+    const manual = await asCompany(f.seed.companyId, f.seed.ownerId, () => reports.read(actor, 'lead-entries', reportFiltersSchema.parse({ captureKind: 'MANUAL', ...period }), 'test:report'));
     expect(JSON.stringify(byNero)).toContain('Tais Relatorio');
     expect(JSON.stringify(manual)).not.toContain('Tais Relatorio');
   });

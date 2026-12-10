@@ -55,6 +55,7 @@ import type { CreateSaleInput } from '../src/sales/sales.schemas.js';
 import { MetaCloudClient } from '../src/whatsapp/meta-cloud.client.js';
 import { WhatsAppMediaService } from '../src/whatsapp/whatsapp-media.service.js';
 import { issueTokensAtCurrentVersion } from './helpers/auth-test-kit.js';
+import { asCompany, companyContext, withContext } from './rls/context-kit.js';
 
 class OfflineMeta extends MetaCloudClient {
   override async uploadMedia(): Promise<{ mediaId: string }> { throw new Error('Upload indisponível no teste de vendas'); }
@@ -93,11 +94,12 @@ export async function setupNeroSales(prefix: string) {
     installments: [{ paymentMethod: 'PIX', amount: '1000.00', dueOn: '2030-02-10' }], ...over,
   });
   async function draft(over: Partial<CreateSaleInput> = {}, userId = seed.ownerId) {
-    return sales.create(await actor(userId), randomUUID(), input(over), 'test:create');
+    // Domínio como o titular (ou o usuário dado) na empresa de teste, como faria a rota HTTP (Spec RLS 00, R23).
+    return asCompany(seed.companyId, userId, async () => sales.create(await actor(userId), randomUUID(), input(over), 'test:create'));
   }
   async function confirmed(over: Partial<CreateSaleInput> = {}) {
     const created = await draft(over);
-    return sales.confirm(await actor(), created.id, { expectedVersion: created.version, initialReceipts: [] }, 'test:confirm');
+    return asCompany(seed.companyId, seed.ownerId, async () => sales.confirm(await actor(), created.id, { expectedVersion: created.version, initialReceipts: [] }, 'test:confirm'));
   }
   async function row(saleId: string) {
     const [sale] = await db.select().from(s.sales).where(eq(s.sales.id, saleId));
@@ -106,13 +108,13 @@ export async function setupNeroSales(prefix: string) {
   /** Rascunho vindo de proposta aceita (negociação criada junto). Devolve venda, proposta e negociação. */
   async function proposalDraft() {
     const ctx = { userId: seed.ownerId, companyId: seed.companyId };
-    const created = await proposals.create(ctx, createProposalSchema.parse({ customerId: customer.id, createOpportunity: true,
-      items: [{ serviceId: service.id, quantity: '1.0000', unitPrice: '1000.00' }] }), randomUUID());
+    const created = await asCompany(seed.companyId, seed.ownerId, () => proposals.create(ctx, createProposalSchema.parse({ customerId: customer.id, createOpportunity: true,
+      items: [{ serviceId: service.id, quantity: '1.0000', unitPrice: '1000.00' }] }), randomUUID()));
     const proposalId = String(created.proposalId);
     const [issued] = await db.select().from(s.crmProposals).where(eq(s.crmProposals.id, proposalId));
-    await proposals.transition(ctx, proposalId, 'accept', { expectedVersion: issued.version }, randomUUID());
+    await asCompany(seed.companyId, seed.ownerId, () => proposals.transition(ctx, proposalId, 'accept', { expectedVersion: issued.version }, randomUUID()));
     const [accepted] = await db.select().from(s.crmProposals).where(eq(s.crmProposals.id, proposalId));
-    const converted = await proposals.convert(ctx, proposalId, { expectedVersion: accepted.version }, randomUUID(), await actor());
+    const converted = await asCompany(seed.companyId, seed.ownerId, async () => proposals.convert(ctx, proposalId, { expectedVersion: accepted.version }, randomUUID(), await actor()));
     const saleId = String(converted.saleId);
     const sale = await row(saleId);
     await db.update(s.sales).set({ soldOn: '2030-01-10' }).where(eq(s.sales.id, saleId));
@@ -151,6 +153,8 @@ export async function setupNeroSales(prefix: string) {
     });
     return { registry, actions: new ActionService(databaseService, registry) };
   }
-  return { db, app, seed, sales, dates, proposals, customer, service, actor, member, input, draft, confirmed, row, proposalDraft, neroContext, nero, request,
+  // Os testes chamam o domínio direto: como o titular na empresa de teste, como faria a rota HTTP (Spec RLS 00, R23). O registro do Nero usa os serviços reais.
+  const scope = companyContext(seed.companyId, seed.ownerId);
+  return { db, app, seed, sales: withContext(sales, scope), dates, proposals: withContext(proposals, scope), customer, service, actor, member, input, draft, confirmed, row, proposalDraft, neroContext, nero, request,
     async close() { try { await app.close(); } finally { await database.drop(); } } };
 }

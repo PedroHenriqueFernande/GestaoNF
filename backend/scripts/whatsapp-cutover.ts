@@ -16,8 +16,8 @@ import { parseWhatsAppProvider, WhatsAppConfigError, whatsappEnvironment, type W
  *            [--legacy-connection-id <UUID> ...]
  *
  * O ambiente é o de NODE_ENV (`production` = PRODUCTION); `activate` exige `--environment` igual a ele, e `status` o imprime.
- * O alvo é sempre o DATABASE_URL do ambiente do operador (o .env do projeto não é carregado). `--env-file` carrega
- * explicitamente outro arquivo de variáveis, inclusive o DATABASE_URL e as credenciais do provedor de destino.
+ * O alvo é sempre o SYSTEM_DATABASE_URL do ambiente do operador (o .env do projeto não é carregado). `--env-file` carrega
+ * explicitamente outro arquivo de variáveis, inclusive o SYSTEM_DATABASE_URL e as credenciais do provedor de destino.
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -36,7 +36,7 @@ function describeTarget(url: string) {
   try {
     const parsed = new URL(url);
     return `${parsed.hostname}:${parsed.port || '5432'}${parsed.pathname}`;
-  } catch { return fail('DATABASE_URL inválida', 2); }
+  } catch { return fail('SYSTEM_DATABASE_URL inválida', 2); }
 }
 
 /** Classe e código (SQLSTATE ou errno) da falha e da sua causa, nunca a mensagem, que pode conter dados ou URL. */
@@ -61,8 +61,8 @@ async function main() {
   const command = positionals[0];
   if (command !== 'status' && command !== 'activate') fail('Uso: whatsapp-cutover.ts status | activate --provider X --expected-current Y --apply', 2);
   if (values['env-file']) config({ path: values['env-file'], quiet: true });
-  const url = process.env.DATABASE_URL?.trim();
-  if (!url) fail('DATABASE_URL não informada: o alvo do corte precisa ser explícito no ambiente do operador', 2);
+  const url = process.env.SYSTEM_DATABASE_URL?.trim();
+  if (!url) fail('SYSTEM_DATABASE_URL não informada: o alvo do corte precisa ser explícito no ambiente do operador', 2);
   console.log(`Alvo: ${describeTarget(url)}`);
   const legacy = values['legacy-connection-id'] ?? [];
   if (legacy.some((id) => !UUID.test(id))) fail('--legacy-connection-id deve ser um UUID', 2);

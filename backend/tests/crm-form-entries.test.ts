@@ -17,6 +17,7 @@ import { OpportunitiesService } from '../src/crm/opportunities.service.js';
 import { createFormSchema } from '../src/crm/form.schemas.js';
 import { createLeadSchema } from '../src/crm/crm.schemas.js';
 import { createHttpApp, createTestDatabase, seedCompany } from './helpers/crm-test-env.js';
+import { asCompany } from './rls/context-kit.js';
 
 let env: Awaited<ReturnType<typeof createTestDatabase>>;
 let app: NestFastifyApplication;
@@ -119,9 +120,9 @@ describe('customerCandidates (D7)', () => {
     const other = await seedCompany(env.db, 'Outra');
     await env.db.insert(s.customers).values({ companyId: other.companyId, name: 'Diego Ramos' });
     const [contact] = await env.db.select().from(s.crmContacts).where(eq(s.crmContacts.id, lead.leadId));
-    const found = await reads.customerCandidates({ companyId: seed.companyId }, contact);
+    const found = await asCompany(seed.companyId, seed.ownerId, () => reads.customerCandidates({ companyId: seed.companyId }, contact));
     expect(found.map((row) => row.id).sort()).toEqual([byName.id, byEmail.id].sort());
-    const prefill = await reads.prefill(ctx(), { opportunityId: lead.opportunityId });
+    const prefill = await asCompany(seed.companyId, seed.ownerId, () => reads.prefill(ctx(), { opportunityId: lead.opportunityId }));
     const fromPrefill = 'customerCandidates' in prefill ? prefill.customerCandidates : undefined;
     expect(fromPrefill?.map((row) => row.id).sort()).toEqual([byName.id, byEmail.id].sort());
   });

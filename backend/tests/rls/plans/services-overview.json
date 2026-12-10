@@ -1,0 +1,9 @@
+[
+  [
+    "Bitmap Heap Scan services",
+    "Bitmap Index Scan (services_company_created_id_idx) [policy]"
+  ],
+  [
+    "Index Only Scan services (services_company_status_name_id_idx) [policy]"
+  ]
+]

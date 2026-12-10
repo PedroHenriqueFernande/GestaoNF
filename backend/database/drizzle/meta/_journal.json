@@ -568,6 +568,20 @@
       "when": 1796840622854,
       "tag": "0080_signup_ticket",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1796858917197,
+      "tag": "0081_rls_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1796870996023,
+      "tag": "0082_rls_pilot",
+      "breakpoints": true
     }
   ]
 }

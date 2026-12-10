@@ -16,6 +16,7 @@ import { WahaTransientError } from '../src/whatsapp/waha.client.js';
 import { NOT_ALLOWED_GUIDANCE } from '../src/permissions/actor.js';
 import { resolveActor } from '../src/permissions/permission-resolver.js';
 import { call, CHAT, createMultiCompanyKit, say, type MultiCompanyKit, type Seeded } from './helpers/nero-multicompany-kit.js';
+import { asCompany } from './rls/context-kit.js';
 
 /**
  * Nero multiempresa (Spec 08/12/2026), por etapa. Banco real, serviços reais e o NiloService completo;
@@ -1405,12 +1406,13 @@ describe('Etapa 4: mídia e documentos', () => {
     const suffix = randomUUID().slice(0, 6);
     const [customer] = await sk.db.insert(s.customers).values({ companyId: company.companyId, name: `Cliente de mídia ${suffix}` }).returning();
     const [service] = await sk.db.insert(s.services).values({ companyId: company.companyId, name: `Serviço ${suffix}`, internalCode: `M${suffix}`, suggestedUnitPrice: '100.00' }).returning();
-    const created = await sk.sales.create(actor, randomUUID(), {
+    // Domínio como o titular na empresa alvo, como faria a rota HTTP (Spec RLS 00, R23).
+    const created = await asCompany(company.companyId, sk.ownerId, () => sk.sales.create(actor, randomUUID(), {
       customerId: customer.id, soldOn: '2030-01-10',
       items: [{ serviceId: service.id, quantity: '1.0000', unitPrice: '100.00', discountAmount: '0.00' }],
       installments: [{ paymentMethod: 'PIX', amount: '100.00', dueOn: '2030-02-10' }],
-    }, 'test:create');
-    await sk.sales.confirm(actor, created.id, { expectedVersion: created.version, initialReceipts: [] }, 'test:confirm');
+    }, 'test:create'));
+    await asCompany(company.companyId, sk.ownerId, () => sk.sales.confirm(actor, created.id, { expectedVersion: created.version, initialReceipts: [] }, 'test:confirm'));
     return (await sk.db.select().from(s.sales).where(eq(s.sales.id, created.id)))[0];
   }
   const attach = (empresa: string, pedido: string, arquivos: number[]) => call('propor_operacoes', {

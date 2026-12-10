@@ -1,0 +1,60 @@
+// backend/tests/rls/source-rules.test.ts
+import { spawnSync } from 'node:child_process';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createTestDatabase } from '../helpers/crm-test-env.js';
+
+const BACKEND = fileURLToPath(new URL('../../', import.meta.url));
+const sources = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
+  const path = join(dir, name);
+  return statSync(path).isDirectory() ? sources(path) : path.endsWith('.ts') ? [relative(BACKEND, path).replaceAll('\\', '/')] : [];
+});
+const ALL = [...sources(join(BACKEND, 'src')), ...sources(join(BACKEND, 'scripts'))];
+const read = (file: string) => readFileSync(join(BACKEND, file), 'utf8');
+
+/** F2: quem pode falar com o pool system (Spec mestra 3.3). Toda inclusão exige motivo na Spec do domínio. */
+const SYSTEM_ALLOWLIST = new Set([
+  'src/database/system-database.service.ts', // definição do pool
+  'src/database/database.module.ts',         // registro no módulo
+  'src/main.ts', 'src/worker-main.ts',        // só exigem a variável no boot
+  'scripts/db-bootstrap-roles.ts',            // lê nome e senha do papel
+  'scripts/users-preflight.ts', 'scripts/whatsapp-cutover.ts', // scripts de operador (R18)
+]);
+
+describe('F2: uso do pool system', () => {
+  it('só nos arquivos da allowlist', () => {
+    const offenders = ALL.filter((file) => /SystemDatabaseService|SYSTEM_DATABASE_URL|SYSTEM_SQL_CLIENT/.test(read(file)) && !SYSTEM_ALLOWLIST.has(file));
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe('F3: sem SET de sessão', () => {
+  it('contexto só por SET LOCAL em tenant-context.ts; nada de set_config, SET SESSION, SET app., RESET ALL ou RESET app.', () => {
+    expect(ALL.filter((file) => /set_config\s*\(/i.test(read(file)))).toEqual([]);
+    expect(ALL.filter((file) => /\bSET\s+LOCAL\s+app\./i.test(read(file)) && file !== 'src/database/tenant-context.ts')).toEqual([]);
+    expect(ALL.filter((file) => /\bSET\s+(SESSION\b|app\.)|\bRESET\s+(ALL\b|app\.)/i.test(read(file)))).toEqual([]);
+  });
+});
+
+describe('T-E6: scripts de operador no papel system', () => {
+  let env: Awaited<ReturnType<typeof createTestDatabase>>;
+  beforeAll(async () => { env = await createTestDatabase('rls_scripts'); await env.migrate(); });
+  afterAll(async () => { await env?.drop(); });
+
+  it('não leem DATABASE_URL nem MIGRATION_DATABASE_URL', () => {
+    for (const file of ['scripts/users-preflight.ts', 'scripts/whatsapp-cutover.ts']) {
+      expect(read(file)).toContain('SYSTEM_DATABASE_URL');
+      expect(read(file)).not.toMatch(/(?<![A-Z_])DATABASE_URL/);
+      expect(read(file)).not.toContain('MIGRATION_DATABASE_URL');
+    }
+  });
+  it('users-preflight roda como gestaonf_system', () => {
+    const result = spawnSync('npx', ['tsx', 'scripts/users-preflight.ts'], {
+      cwd: BACKEND, encoding: 'utf8', shell: process.platform === 'win32', env: { ...process.env, SYSTEM_DATABASE_URL: env.systemUrl },
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('Empresas verificadas: 0');
+  }, 60_000);
+});
