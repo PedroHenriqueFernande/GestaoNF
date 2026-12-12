@@ -123,6 +123,38 @@ test('Prévia, Emitir e o menu da venda continuam acessíveis com a sidebar aber
   }
 });
 
+test('menu do perfil mostra identificação e ações no cabeçalho móvel', async ({ page }) => {
+  await mockApi(page, true);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 401, height: 836 });
+  await page.goto('/portal-de-servicos');
+
+  const trigger = page.getByRole('button', { name: `Opções do perfil de ${user.name}` });
+  const panel = page.locator('#workspace-user-menu');
+  const profile = panel.getByRole('link', { name: 'Meu perfil' });
+  for (const width of [401, 320]) {
+    await page.setViewportSize({ width, height: 836 });
+    await trigger.click();
+    await expect(panel).toBeVisible();
+    await expectInside(panel, page.locator('.workspace-header'));
+    const email = panel.getByText(user.email, { exact: true });
+    expect(await email.evaluate(element => element.clientWidth)).toBeGreaterThan(100);
+    expect(await profile.evaluate(element => {
+      const range = document.createRange();
+      range.selectNode(element.lastChild!);
+      return range.getClientRects().length;
+    })).toBe(1);
+    await expect(panel.getByRole('button', { name: 'Sair' })).toBeVisible();
+    await expectNoPageOverflow(page);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+  }
+
+  await trigger.click();
+  await profile.click();
+  await expect(page).toHaveURL(/\/meu-perfil$/);
+});
+
 test('exportação do relatório e etapas do CRM cabem no espaço de seus painéis', async ({ page }) => {
   await mockApi(page, true);
   await page.setViewportSize({ width: 320, height: 660 });

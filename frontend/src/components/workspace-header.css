@@ -120,7 +120,14 @@
   .workspace-header__menu { display: grid; }
   .header-user__text { display: none; }
   .header-user .header-trigger { min-width: 0; padding: 0 8px 0 5px; }
-  .header-user__panel { left: auto; right: 0; min-width: 0; transform: translateY(-8px) scale(.97); transform-origin: top right; }
+  .header-user__panel {
+    left: auto;
+    right: 0;
+    width: min(280px, calc(100vw - 24px));
+    min-width: 0;
+    transform: translateY(-8px) scale(.97);
+    transform-origin: top right;
+  }
   .header-user__panel.is-open { transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {
