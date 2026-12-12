@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Camera, CircleAlert, RotateCcw, Trash2, UserRound } from 'lucide-react';
+import { Camera, CircleAlert, Crop, RotateCcw, Trash2, UserRound } from 'lucide-react';
 import { api, ApiError, type AvatarUpload, type Company, type User } from '../../api/client';
 import { WorkspaceLayout } from '../../components/WorkspaceLayout';
 import { UserAvatar } from '../../components/UserAvatar';
 import { putSignedUpload } from '../../api/signed-upload';
+import { AvatarCropDialog, type AvatarCropResult, type AvatarCropSource } from './AvatarCropDialog';
 import { SecuritySection } from './SecuritySection';
 import './profile.css';
 
-type Selection = { file: File; key: string; preview: string };
+type Selection = AvatarCropResult & { key: string; preview: string };
 type Ready = { key: string; id: string; expiresAt: string };
 
 export function ProfilePage({ user, companies }: { user: User; companies?: Company[] }) {
@@ -17,6 +18,7 @@ export function ProfilePage({ user, companies }: { user: User; companies?: Compa
   const [base, setBase] = useState(user);
   const [name, setName] = useState(user.name);
   const [selection, setSelection] = useState<Selection | null>(null);
+  const [cropSource, setCropSource] = useState<AvatarCropSource | null>(null);
   const [removePhoto, setRemovePhoto] = useState(false);
   const [ready, setReady] = useState<Ready | null>(null);
   const [phase, setPhase] = useState('');
@@ -51,13 +53,23 @@ export function ProfilePage({ user, companies }: { user: User; companies?: Compa
   function choose(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     if (!file) return;
+    event.target.value = '';
     if (!(['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) || file.size === 0 || file.size > 5 * 1024 * 1024) {
       setError('Escolha uma imagem JPEG, PNG ou WebP de até 5 MiB.');
-      event.target.value = '';
       return;
     }
+    setCropSource({ file });
+  }
+
+  function adjustPhoto() {
+    if (selection) setCropSource(selection.original);
+    else if (base.avatarId) setCropSource({ avatarId: base.avatarId });
+  }
+
+  function applyCrop(result: AvatarCropResult) {
     clearPhoto();
-    setSelection({ file, key: crypto.randomUUID(), preview: URL.createObjectURL(file) });
+    setSelection({ ...result, key: crypto.randomUUID(), preview: URL.createObjectURL(result.file) });
+    setCropSource(null);
     setRemovePhoto(false);
     setError(''); setSuccess(''); setConflict(false); setUncertain(false);
   }
@@ -87,7 +99,7 @@ export function ProfilePage({ user, companies }: { user: User; companies?: Compa
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (busyRef.current || !changed || !valid || conflict || uncertain) return;
+    if (busyRef.current || cropSource || !changed || !valid || conflict || uncertain) return;
     busyRef.current = true; setError(''); setSuccess('');
     let wantedAvatar: string | null = removePhoto ? null : base.avatarId;
     let patchStarted = false;
@@ -149,13 +161,36 @@ export function ProfilePage({ user, companies }: { user: User; companies?: Compa
     <main id="workspace-main" className="profile-main">
       <h1 className="sr-only">Meu perfil</h1>
       <form className="profile-card" onSubmit={(event) => { void save(event); }}>
-        <section className="profile-photo"><div className="profile-photo__image">{selection ? <img src={selection.preview} alt="Prévia da foto selecionada" /> : removePhoto ? <span aria-label="Sem foto"><UserRound size={34} /></span> : <UserAvatar user={user} />}</div><div><h2>Foto do perfil</h2><p>JPEG, PNG ou WebP, até 5 MiB. A foto será enviada ao salvar.</p><div className="profile-photo__actions"><input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={choose} hidden aria-label="Escolher foto" /><button type="button" className="button" disabled={busy} onClick={() => inputRef.current?.click()}><Camera size={16} />{selection || base.avatarId ? 'Substituir foto' : 'Escolher foto'}</button>{(selection || (base.avatarId && !removePhoto)) && <button type="button" className="button" disabled={busy} onClick={() => { clearPhoto(); setRemovePhoto(true); setError(''); }}><Trash2 size={16} />Remover foto</button>}</div></div></section>
+        <section className="profile-photo">
+          <div className="profile-photo__image">
+            {selection ? <img src={selection.preview} alt="Prévia da foto selecionada" />
+              : removePhoto ? <span aria-label="Sem foto"><UserRound size={34} /></span>
+              : <UserAvatar user={user} />}
+          </div>
+          <div>
+            <h2>Foto do perfil</h2>
+            <p>JPEG, PNG ou WebP, até 5 MiB. A foto será enviada ao salvar.</p>
+            <div className="profile-photo__actions">
+              <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={choose} hidden aria-label="Escolher foto" />
+              <button type="button" className="button" disabled={busy} onClick={() => inputRef.current?.click()}>
+                <Camera size={16} />{selection || base.avatarId ? 'Substituir foto' : 'Escolher foto'}
+              </button>
+              {(selection || (base.avatarId && !removePhoto)) && <>
+                <button type="button" className="button" disabled={busy} onClick={adjustPhoto}><Crop size={16} />Ajustar foto</button>
+                <button type="button" className="button" disabled={busy} onClick={() => { clearPhoto(); setRemovePhoto(true); setError(''); }}>
+                  <Trash2 size={16} />Remover foto
+                </button>
+              </>}
+            </div>
+          </div>
+        </section>
         <section className="profile-fields"><h2>Dados pessoais</h2><label htmlFor="profile-name">Nome</label><input id="profile-name" value={name} maxLength={200} required aria-invalid={!valid} aria-describedby={!valid ? 'profile-name-error' : undefined} disabled={busy} onChange={(event) => { setName(event.target.value); setSuccess(''); }} />{!valid && <small id="profile-name-error">Informe um nome de 1 a 200 caracteres.</small>}<label htmlFor="profile-email">E-mail</label><input id="profile-email" type="email" value={base.email} readOnly aria-readonly="true" /><small>O e-mail não pode ser alterado nesta página.</small></section>
         {phase && <p className="profile-message" role="status">{phase}{phase === 'Enviando foto…' ? ` ${progress}%` : ''}</p>}
         {error && <div className="profile-message profile-message--error" role="alert"><CircleAlert size={17} />{error}{(conflict || uncertain) && <button type="button" onClick={() => { void loadCurrent(); }}>Carregar estado atual</button>}</div>}
         {success && <p className="profile-message profile-message--success" role="status">{success}</p>}
         <footer className="profile-actions"><button type="button" className="button" disabled={busy || !changed} onClick={cancel}><RotateCcw size={16} />Cancelar alterações</button><button type="submit" className="button button--primary" disabled={busy || !changed || !valid || conflict || uncertain}>Salvar alterações</button></footer>
       </form>
+      {cropSource && <AvatarCropDialog source={cropSource} onCancel={() => setCropSource(null)} onApply={applyCrop} />}
       <SecuritySection />
     </main>
   </WorkspaceLayout>;

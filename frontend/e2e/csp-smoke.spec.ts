@@ -38,6 +38,7 @@ async function mockBackend(page: Page, options: { signedIn: boolean }) {
   let signedIn = options.signedIn;
   let current: TestUser = { ...user };
   const storage: string[] = [];
+  let storedPhoto = PNG;
   await page.route('**:4030/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -66,8 +67,11 @@ async function mockBackend(page: Page, options: { signedIn: boolean }) {
     const method = route.request().method();
     if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: storageCors });
     storage.push(method);
-    if (method === 'PUT') return route.fulfill({ status: 200, headers: storageCors, body: '' });
-    return route.fulfill({ status: 200, headers: storageCors, contentType: 'image/png', body: PNG });
+    if (method === 'PUT') {
+      storedPhoto = route.request().postDataBuffer() ?? PNG;
+      return route.fulfill({ status: 200, headers: storageCors, body: '' });
+    }
+    return route.fulfill({ status: 200, headers: storageCors, contentType: 'image/png', body: storedPhoto });
   });
   await page.route('https://viacep.com.br/**', (route) => route.fulfill({
     status: 200,
@@ -161,13 +165,43 @@ test('consulta de CEP ao ViaCEP permitida pela CSP', async ({ page }) => {
   expect(violations).toEqual([]);
 });
 
-test('Meu Perfil: prévia em blob:, envio ao storage e foto pela URL assinada, sem violação', async ({ page }) => {
+test('Meu Perfil: enquadrar, enviar ao storage e ajustar a foto salva, sem violação da CSP', async ({ page }) => {
   const violations = await watchCsp(page);
   const { storage } = await mockBackend(page, { signedIn: true });
   await page.goto('/meu-perfil');
   await expect(page.getByRole('heading', { name: 'Dados pessoais' })).toBeVisible();
 
-  await page.getByLabel('Escolher foto').setInputFiles({ name: 'foto.png', mimeType: 'image/png', buffer: PNG });
+  const encoded = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 160;
+    const painter = canvas.getContext('2d')!;
+    painter.fillStyle = 'red';
+    painter.fillRect(0, 0, 160, 160);
+    painter.fillStyle = 'blue';
+    painter.fillRect(160, 0, 160, 160);
+    return canvas.toDataURL().split(',')[1];
+  });
+  await page.getByLabel('Escolher foto').setInputFiles({ name: 'foto.png', mimeType: 'image/png', buffer: Buffer.from(encoded, 'base64') });
+  const editor = page.getByRole('dialog', { name: 'Ajustar foto' });
+  const preview = editor.locator('canvas');
+  const pixel = () => preview.evaluate((canvas: HTMLCanvasElement) => Array.from(canvas.getContext('2d')!.getImageData(384, 256, 1, 1).data));
+  await expect.poll(pixel).toEqual([0, 0, 255, 255]);
+  await editor.getByLabel('Zoom').press('End');
+  const bounds = (await preview.boundingBox())!;
+  await page.mouse.move(bounds.x + bounds.width / 4, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + 3 * bounds.width / 4, bounds.y + bounds.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(pixel).toEqual([255, 0, 0, 255]);
+  await editor.getByRole('button', { name: 'Aplicar' }).click();
+  expect(storage).not.toContain('PUT');
+
+  await page.getByRole('button', { name: 'Ajustar foto' }).click();
+  await expect(editor.getByLabel('Zoom')).toHaveValue('3');
+  await expect.poll(pixel).toEqual([255, 0, 0, 255]);
+  await editor.press('Escape');
+  await expect(page.getByRole('button', { name: 'Ajustar foto' })).toBeFocused();
   await expect(page.getByRole('img', { name: 'Prévia da foto selecionada' })).toHaveAttribute('src', /^blob:/);
   await page.getByRole('button', { name: 'Salvar alterações' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Alterações salvas.' })).toBeVisible();
@@ -177,5 +211,24 @@ test('Meu Perfil: prévia em blob:, envio ao storage e foto pela URL assinada, s
   await expect(page.getByLabel(`Foto de ${user.name}`).locator('img').first())
     .toHaveAttribute('src', `${STORAGE_ORIGIN}/avatars/${AVATAR_ID}?assinatura=get`);
 
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.getByRole('button', { name: 'Ajustar foto' }).click();
+  await expect(editor.getByLabel('Zoom')).toHaveValue('1');
+  await expect.poll(pixel).toEqual([255, 0, 0, 255]);
+  await editor.getByRole('button', { name: 'Cancelar' }).click();
+
+  await page.getByLabel('Escolher foto').setInputFiles({ name: 'foto.png', mimeType: 'image/png', buffer: Buffer.from(encoded, 'base64') });
+  await expect.poll(pixel).toEqual([0, 0, 255, 255]);
+  const touch = await page.context().newCDPSession(page);
+  await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  const mobileBounds = (await preview.boundingBox())!;
+  const y = Math.round(mobileBounds.y + mobileBounds.height / 2);
+  const x = Math.round(mobileBounds.x + mobileBounds.width / 4);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + Math.round(mobileBounds.width / 2), y }] });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect.poll(pixel).toEqual([255, 0, 0, 255]);
+  await editor.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(page.getByRole('button', { name: 'Salvar alterações' })).toBeDisabled();
   expect(violations).toEqual([]);
 });
