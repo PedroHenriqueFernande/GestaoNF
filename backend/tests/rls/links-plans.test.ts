@@ -32,7 +32,7 @@ let m: LinksMatrix;
 type PlanCase = { run: () => Promise<unknown>; context: () => TenantContext; sql: RegExp; index: string };
 const inA1 = (): TenantContext => ({ kind: 'user', userId: m.u, companyIds: [m.a1] });
 const CASES: Record<string, PlanCase> = {
-  // R9: a consulta de vínculos depois do DEFINER, no contexto que o resolvedor monta (inclui o companyAvailable).
+  // R9: a consulta de vínculos depois do DEFINER, no contexto que o resolvedor monta (inclui companyReadable e companyOperational, que leem company_plans).
   'resolver-memberships': { run: () => resolveMemberships(database.db, m.u, 'all'),
     context: () => ({ kind: 'user', userId: m.u, companyIds: [m.a1, m.b1] }), sql: /\bcompany_users\b/, index: 'company_users_user_id_idx' },
   'companies-by-id': { run: () => runWithContext(inA1(), () => database.db.select({ id: s.companies.id }).from(s.companies).where(eq(s.companies.id, m.a1))),
@@ -58,6 +58,9 @@ async function seedLinksVolume(client: Sql) {
     select id, 'Conta ' || name, 'ACTIVE', 'volume', repeat('0', 64) from users where name between 'Volume 0001' and 'Volume 0200'`;
   await client`insert into account_subscriptions (account_id, status, source) select id, 'ACTIVE', 'LEGACY_DEV' from accounts where request_key = 'volume'`;
   await client`insert into companies (account_id, trade_name) select a.id, 'Fundo ' || g from accounts a, generate_series(1, 10) g where a.request_key = 'volume'`;
+  // Spec Planos 11.1 e 16: o acesso vem de company_plans; cada empresa do volume tem o seu plano Liberado, como as migradas na produção.
+  await client`insert into company_plans (account_id, company_id, state, exempt_reason, created_by_user_id)
+    select c.account_id, c.id, 'EXEMPT', 'Volume', a.owner_user_id from companies c join accounts a on a.id = c.account_id where a.request_key = 'volume'`;
   await client`insert into company_users (company_id, user_id, role)
     select c.id, a.owner_user_id, 'OWNER' from companies c join accounts a on a.id = c.account_id where a.request_key = 'volume'`;
   await client`with fundo as (select id, row_number() over (order by id) as n from companies where trade_name like 'Fundo %'),
@@ -68,7 +71,7 @@ async function seedLinksVolume(client: Sql) {
     select distinct c.account_id, cu.user_id, 'COLLABORATOR' from company_users cu join companies c on c.id = cu.company_id
     where c.trade_name like 'Fundo %' and cu.role = 'COLLABORATOR'`;
   // VACUUM, além do ANALYZE: com o mapa de visibilidade fixo, o planner não troca Bitmap Heap Scan por Index Only Scan entre execuções.
-  for (const table of ['users', 'accounts', 'account_subscriptions', 'account_members', 'companies', 'company_users']) await client.unsafe(`vacuum analyze ${table}`);
+  for (const table of ['users', 'accounts', 'account_subscriptions', 'account_members', 'companies', 'company_users', 'company_plans']) await client.unsafe(`vacuum analyze ${table}`);
 }
 
 beforeAll(async () => {

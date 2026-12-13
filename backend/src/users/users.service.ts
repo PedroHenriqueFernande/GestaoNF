@@ -10,7 +10,7 @@ import { runWithContext, type TenantContext } from '../database/tenant-context.j
 import { AccountOwnerRequiredException } from '../permissions/actor.js';
 import { userLinks } from '../permissions/permission-resolver.js';
 import { AccountsService } from '../accounts/accounts.service.js';
-import type { AccountTx } from '../accounts/account-policy.js';
+import { assertCompaniesOperational, type AccountTx } from '../accounts/account-policy.js';
 import { AuthService } from '../auth/auth.service.js';
 import { EmailsService } from '../emails/emails.service.js';
 import { assertCompanyLimit } from '../permissions/company-limit.js';
@@ -180,6 +180,7 @@ export class UsersService {
     return this.command(accountId, actor, key, 'INVITE', input, async (tx, { account }) => {
       const access: Access = { roleLabel: input.roleLabel, permissions: requireValidPermissions(input.permissions) };
       const destinations = await this.selected(tx, accountId, input.companyIds);
+      await assertCompaniesOperational(tx, input.companyIds);
       const [owner] = await tx.select({ email: users.email }).from(users).where(eq(users.id, account.ownerUserId));
       if (owner.email === input.email) throw conflict('OWNER_PROTECTED', {
         statusCode: 409, message: 'O titular da contratação já tem acesso a todas as empresas.',
@@ -245,6 +246,7 @@ export class UsersService {
       const access: Access = { roleLabel: input.roleLabel, permissions: requireValidPermissions(input.permissions) };
       const current = (await tx.select({ id: userInvitationCompanies.companyId }).from(userInvitationCompanies).where(eq(userInvitationCompanies.invitationId, id))).map(c => c.id).sort();
       const companiesChanged = current.join() !== input.companyIds.join();
+      if (companiesChanged) await assertCompaniesOperational(tx, input.companyIds.filter(id => !current.includes(id)));
       const invitedName = input.name ?? invite.invitedName;
       const changes = { ...access, invitedName };
       const updated = companiesChanged
@@ -385,6 +387,7 @@ export class UsersService {
   private async applyCompanies(tx: AccountTx, accountId: string, actor: string, userId: string, before: Awaited<ReturnType<UsersService['memberRows']>>, companyIds: string[], origin?: UserCommandOrigin) {
     const [user] = await tx.select().from(users).where(eq(users.id, userId));
     const selected = await this.selected(tx, accountId, companyIds);
+    await assertCompaniesOperational(tx, companyIds.filter(id => !before.some(r => r.status === 'ACTIVE' && r.companyId === id)));
     const pending = await tx.select().from(userInvitations).where(and(eq(userInvitations.accountId, accountId), eq(userInvitations.emailNormalized, user.email), eq(userInvitations.status, 'PENDING')));
     for (const i of pending) { await tx.update(userInvitations).set({ status: 'REVOKED', revokedAt: new Date() }).where(eq(userInvitations.id, i.id)); await this.cancelEmails(tx, i.id); await this.event(tx, accountId, actor, 'INVITATION_REVOKED', { invitationId: i.id }, origin); }
     const added = selected.filter(c => !before.some(r => r.companyId === c.id && r.status === 'ACTIVE'));

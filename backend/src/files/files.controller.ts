@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiBody, ApiHeader, ApiOperation, ApiQuery, ApiTags } fr
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { AccessGuard, CompanyGuard, type RequestContext } from '../auth/access.guard.js';
-import { AnyMember, RequireAllPermissions, RequirePermission } from '../permissions/permission.decorators.js';
+import { AnyMember, Download, RequireAllPermissions, RequirePermission } from '../permissions/permission.decorators.js';
 import { parseInput } from '../common/validate.js';
 import { beginUploadSchema, fileAccessSchema, fileIdSchema, fileListSchema, uploadKeySchema } from './files.schemas.js';
 import { FilesService } from './files.service.js';
@@ -36,6 +36,7 @@ export class FilesController {
   @ApiQuery({ name: 'kind', required: false, enum: ['ALL', 'IMAGE', 'PDF'] })
   list(@Req() request: RequestContext, @Query() query: unknown) { return this.files.list(this.ctx(request), parseInput(fileListSchema, query)); }
   @Get(':id/access')
+  @Download() // acesso ao anexo (Spec Planos 11.3)
   @RequirePermission('sales.attachments_view')
   @ApiOperation({ summary: 'Autoriza download temporário; PDF sempre como attachment' })
   @ApiQuery({ name: 'disposition', required: false, enum: ['inline', 'attachment'] })

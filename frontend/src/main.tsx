@@ -10,6 +10,7 @@ import { type ScreenId } from '@gestaonf/permissions';
 import { api, ApiError } from './api/client';
 import { Brand } from './components/Brand';
 import { installLockedFieldGuard } from './components/locked-fields';
+import { billingGate, isBillingDisabled } from './features/billing/billing-gate';
 import { landingPath } from './features/permissions/screens';
 import { anyCompanyCanOpen } from './features/permissions/usePermissions';
 import { refreshCompanyAccess } from './components/company-access-refresh';
@@ -35,11 +36,13 @@ const NoAccessPage = lazy(() => import('./features/permissions/NoAccessPage').th
 const UsersPage = lazy(() => import('./features/users/UsersPage').then((module) => ({ default: module.UsersPage })));
 const ProfilePage = lazy(() => import('./features/profile/ProfilePage').then((module) => ({ default: module.ProfilePage })));
 const AcceptInvitationPage = lazy(() => import('./features/users/AcceptInvitationPage').then((module) => ({ default: module.AcceptInvitationPage })));
+const PlansPage = lazy(() => import('./features/billing/PlansPage').then((module) => ({ default: module.PlansPage })));
+const PaymentPage = lazy(() => import('./features/billing/PaymentPage').then((module) => ({ default: module.PaymentPage })));
 const ResetPasswordPage = lazy(() => import('./features/auth/ResetPasswordPage').then((module) => ({ default: module.ResetPasswordPage })));
 
 /** Spec 8.3: negação de acesso recarrega as permissões efetivas; a tela se reajusta pelo SessionGate/WorkspaceLayout. */
 const refreshAccess = (error: unknown) => {
-  if (!(error instanceof ApiError) || (error.code !== 'PERMISSION_DENIED' && error.code !== 'ACCOUNT_OWNER_REQUIRED')) return;
+  if (!(error instanceof ApiError) || (error.code !== 'PERMISSION_DENIED' && error.code !== 'ACCOUNT_OWNER_REQUIRED' && error.code !== 'BILLING_REQUIRED' && error.code !== 'COMPANY_READ_ONLY')) return;
   // A mesma falha pode ser tratada também pelo filtro local; a fronteira comum
   // compartilha a recarga, inclusive quando o efeito local executar mais tarde.
   void refreshCompanyAccess(queryClient, error).catch(() => { /* SessionGate apresenta o erro de companies com tentativa explícita. */ });
@@ -56,12 +59,15 @@ queryClient.setQueryDefaults(['companies'], { refetchOnWindowFocus: true });
 /** `/nilo` é o endereço antigo do Nero: preserva a empresa pedida (`?empresa=`). */
 function NiloRedirect() { return <Navigate to={`/nero${useLocation().search}`} replace />; }
 
-type GatePage = ScreenId | 'no-access' | 'home';
+type GatePage = ScreenId | 'no-access' | 'home' | 'plans' | 'payment';
 
 function SessionGate({ page }: { page: GatePage }) {
-  useEffect(() => { document.title = `GestãoNF · ${page === 'profile' ? 'Meu perfil' : page === 'settings' ? 'Configurações' : page === 'fiscal-series' ? 'Séries fiscais' : page === 'fiscal-tax' ? 'Tributação' : page === 'fiscal-xml' ? 'Envio de XML' : page === 'services' ? 'Serviços' : page === 'company' ? 'Empresa' : page === 'sales' ? 'Portal de Serviços' : page === 'finance' ? 'Financeiro' : page === 'reports' ? 'Relatórios' : page === 'crm' ? 'CRM' : page === 'agenda' ? 'Agenda' : page === 'proposals' ? 'Propostas' : page === 'forms' ? 'Formulários' : page === 'nero' ? 'Nero' : page === 'no-access' ? 'Sem acesso' : page === 'users' ? 'Usuários' : 'Clientes'}`; }, [page]);
+  const location = useLocation();
+  useEffect(() => { document.title = `GestãoNF · ${page === 'profile' ? 'Meu perfil' : page === 'plans' ? 'Planos' : page === 'payment' ? 'Pagamento' : page === 'settings' ? 'Configurações' : page === 'fiscal-series' ? 'Séries fiscais' : page === 'fiscal-tax' ? 'Tributação' : page === 'fiscal-xml' ? 'Envio de XML' : page === 'services' ? 'Serviços' : page === 'company' ? 'Empresa' : page === 'sales' ? 'Portal de Serviços' : page === 'finance' ? 'Financeiro' : page === 'reports' ? 'Relatórios' : page === 'crm' ? 'CRM' : page === 'agenda' ? 'Agenda' : page === 'proposals' ? 'Propostas' : page === 'forms' ? 'Formulários' : page === 'nero' ? 'Nero' : page === 'no-access' ? 'Sem acesso' : page === 'users' ? 'Usuários' : 'Clientes'}`; }, [page]);
   const session = useQuery({ queryKey: ['me'], queryFn: api.me });
-  const companies = useQuery({ queryKey: ['companies'], queryFn: api.companies, enabled: session.isSuccess });
+  const companies = useQuery({ queryKey: ['companies'], queryFn: api.companies, enabled: session.isSuccess, refetchOnWindowFocus: true, refetchInterval: 15 * 60_000 });
+  // Sem empresa, o destino depende dos planos (Spec 12.1); com empresas, a lista basta.
+  const plans = useQuery({ queryKey: ['billing', 'plans'], queryFn: api.billingPlans, enabled: companies.isSuccess && companies.data.length === 0 });
   if (session.isPending) return <div className="startup"><Brand /><div className="loading-line" /><p>Carregando sua área de trabalho...</p></div>;
   if (session.error instanceof ApiError && session.error.status === 401) return <Suspense fallback={
     <div className="startup"><Brand /><div className="loading-line" /><p>Carregando acesso...</p></div>
@@ -70,7 +76,14 @@ function SessionGate({ page }: { page: GatePage }) {
   if (page === 'profile') return <Suspense fallback={<div className="startup"><Brand /><div className="loading-line" /></div>}><ProfilePage user={session.data} companies={companies.data} /></Suspense>;
   if (companies.isPending) return <div className="startup"><Brand /><div className="loading-line" /><p>Carregando suas empresas...</p></div>;
   if (companies.isError) return <div className="startup"><Brand /><p>Não foi possível carregar suas empresas.</p><button className="button button--primary" onClick={() => companies.refetch()}><RefreshCw size={16} /> Tentar novamente</button></div>;
-  if (page !== 'company' && companies.data.length === 0) return <Navigate to="/empresa" replace />;
+  const target = billingGate(page, companies.data, isBillingDisabled(plans.error) ? 'BILLING_OFF' : plans.data);
+  if (target === 'loading') {
+    if (plans.isError && !isBillingDisabled(plans.error)) return <div className="startup"><Brand /><p>Não foi possível carregar seus planos.</p><button className="button button--primary" onClick={() => plans.refetch()}><RefreshCw size={16} /> Tentar novamente</button></div>;
+    return <div className="startup"><Brand /><div className="loading-line" /><p>Carregando seus planos...</p></div>;
+  }
+  if (target && location.pathname !== target) return <Navigate to={target} replace />;
+  if (page === 'plans' || page === 'payment') return <Suspense fallback={<div className="startup"><Brand /><div className="loading-line" /></div>}>{page === 'plans'
+    ? <PlansPage user={session.data} companies={companies.data} /> : <PaymentPage user={session.data} companies={companies.data} />}</Suspense>;
   if (companies.data.length > 0 && page !== 'no-access') {
     const canOpen = (screen: ScreenId) => anyCompanyCanOpen(companies.data, screen);
     if (page === 'home' || !canOpen(page)) return <Navigate to={landingPath(canOpen)} replace />;
@@ -83,6 +96,8 @@ function SessionGate({ page }: { page: GatePage }) {
 const router = createBrowserRouter(createRoutesFromElements(
   <>
     <Route path="/meu-perfil" element={<SessionGate page="profile" />} />
+    <Route path="/planos" element={<SessionGate page="plans" />} />
+    <Route path="/pagamento" element={<SessionGate page="payment" />} />
     <Route path="/config" element={<SessionGate page="settings" />} />
     <Route path="/Clientes" element={<SessionGate page="customers" />} />
     <Route path="/serviço" element={<SessionGate page="services" />} />

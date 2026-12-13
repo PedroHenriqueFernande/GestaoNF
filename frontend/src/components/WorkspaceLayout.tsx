@@ -14,6 +14,8 @@ import { RegistrationDialog } from './RegistrationDialog';
 import { SupportWidget } from '../features/support/SupportWidget';
 import { HeaderNoticeSlot } from './ActionToast';
 import { NfseRejectionNotices } from '../features/fiscal/NfseRejectionNotices';
+import { BillingNotices } from '../features/billing/BillingNotices';
+import { ReadOnlyCompanyBar } from '../features/billing/ReadOnlyCompanyBar';
 import './dropdown.css';
 import './workspace-sidebar.css';
 import { confirmLeave } from './leave-guard';
@@ -44,6 +46,7 @@ export function WorkspaceLayout({ user, companies, operationCompanyId, supportCo
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [noticeSlot, setNoticeSlot] = useState<HTMLDivElement | null>(null);
+  const [billingSlot, setBillingSlot] = useState<HTMLDivElement | null>(null);
   const sidebarRef = useRef<HTMLElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
   const quick = useDropdown();
@@ -232,6 +235,8 @@ export function WorkspaceLayout({ user, companies, operationCompanyId, supportCo
         </div>
       </header>
       {contextRevoked && <div className="notice notice--error" role="alert">O acesso a esta empresa foi alterado. Os dados preenchidos foram preservados. Feche esta operação para continuar.</div>}
+      <div ref={setBillingSlot} className="billing-banner-slot" />
+      {!onboarding && companies && <ReadOnlyCompanyBar companies={companies} />}
       <HeaderNoticeSlot.Provider value={noticeSlot}>
       <WorkspaceAccessRevoked.Provider value={contextRevoked}>
         <div style={{ display: 'contents' }}
@@ -245,6 +250,7 @@ export function WorkspaceLayout({ user, companies, operationCompanyId, supportCo
       {/* A ajuda fica acessível em qualquer escopo; a empresa da conversa só é informada quando o contexto da tela a identifica. */}
       {!onboarding && <SupportWidget key={user.id} userId={user.id} companyId={supportCompanyId} />}
       {!onboarding && <NfseRejectionNotices key={user.id} userId={user.id} />}
+      {!onboarding && companies && <BillingNotices key={user.id} companies={companies} slot={noticeSlot} compactSlot={billingSlot} />}
     </div>
     {shortcutChoice && <RegistrationDialog eyebrow="AÇÃO RÁPIDA" title="Escolha a empresa" description="Selecione o destino deste cadastro." panelClassName="shortcut-company-choice" initialFocus="button[data-company-choice]" onClose={() => setShortcutChoice(null)}>
       {() => <>{quickActionCompanies(companies ?? [], shortcutChoice.screen, shortcutChoice.requires).map(target => <button key={target.id} data-company-choice type="button" className="button button--secondary" onClick={() => { navigate(shortcutPath(shortcutChoice, target.id)); setShortcutChoice(null); }}>{target.tradeName}</button>)}</>}

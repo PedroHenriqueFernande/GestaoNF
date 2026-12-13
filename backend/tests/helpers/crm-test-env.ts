@@ -15,6 +15,7 @@ import type { PermissionKey } from '@gestaonf/permissions';
 import { contextualClient } from '../../src/database/contextual-client.js';
 import { APP_SQL_CLIENT, DatabaseService } from '../../src/database/database.module.js';
 import { SYSTEM_SQL_CLIENT, SystemDatabaseService } from '../../src/database/system-database.service.js';
+import { seedExemptPlan } from './billing-seed.js';
 import { TenantContextModule } from '../../src/database/tenant-context.interceptor.js';
 
 config({ path: fileURLToPath(new URL('../../../.env', import.meta.url)), quiet: true });
@@ -127,6 +128,8 @@ export async function seedCompany(db: TestDb, tradeName = 'Empresa de teste') {
   // SQL explícito: o Drizzle listaria todas as colunas atuais de companies, e há testes que param o banco numa migration antiga.
   const [company] = await db.execute<{ id: string }>(sql`INSERT INTO companies (account_id, trade_name) VALUES (${account.id}, ${tradeName}) RETURNING id`);
   await db.insert(s.companyUsers).values({ companyId: company.id, userId: user.id, role: 'OWNER' });
+  // Spec Planos 16: sem plano a empresa é inacessível (seedExemptPlan não faz nada em banco anterior à 0083).
+  await seedExemptPlan(db, { accountId: account.id, companyId: company.id, ownerId: user.id });
   return { ownerId: user.id, accountId: account.id, companyId: company.id };
 }
 

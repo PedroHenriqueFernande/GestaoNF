@@ -7,6 +7,7 @@ import { UsersModule } from '../src/users/users.module.js';
 import { createHttpApp, createTestDatabase, seedCompany, seedMember, type TestDb } from './helpers/crm-test-env.js';
 import { linkNero, seedInvitation, seedNeroBacklog, seedPerson, stubInvitationEmailEnv } from './helpers/users-test-kit.js';
 import { issueTokensAtCurrentVersion } from './helpers/auth-test-kit.js';
+import { seedExemptPlan } from './helpers/billing-seed.js';
 
 /** T0 (Spec C1): comportamento das rotas de usuários do site. Verde antes e depois da refatoração de `command`. */
 let db: TestDb;
@@ -26,6 +27,7 @@ beforeAll(async () => {
   const [b] = await db.insert(s.companies).values({ accountId: seed.accountId, tradeName: 'Empresa B' }).returning();
   companyB = b.id;
   await db.insert(s.companyUsers).values({ companyId: companyB, userId: seed.ownerId, role: 'OWNER' });
+  await seedExemptPlan(db, { accountId: seed.accountId, companyId: companyB, ownerId: seed.ownerId });
 }, 90_000);
 
 afterAll(async () => {
@@ -45,6 +47,7 @@ async function freshAccount() {
   const fresh = await seedCompany(db, 'Empresa A');
   const [b] = await db.insert(s.companies).values({ accountId: fresh.accountId, tradeName: 'Empresa B' }).returning();
   await db.insert(s.companyUsers).values({ companyId: b.id, userId: fresh.ownerId, role: 'OWNER' });
+  await seedExemptPlan(db, { accountId: fresh.accountId, companyId: b.id, ownerId: fresh.ownerId });
   return { ...fresh, companyA: fresh.companyId, companyB: b.id };
 }
 const invite = (name: string, email: string, companyIds = [seed.companyId], key?: string) =>

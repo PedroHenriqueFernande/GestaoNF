@@ -21,12 +21,14 @@ type Props = {
   pendingId?: string;
   companyName: (companyId: string) => string | undefined;
   canMove: (card: CrmOpportunity) => boolean;
+  /** Empresas só em leitura (RN-24): o card é esmaecido. */
+  readOnlyIds: ReadonlySet<string>;
   onOpen: (card: CrmOpportunity) => void;
   onMove: (card: CrmOpportunity, status: CrmStatus) => Promise<boolean>;
   onPage: (status: CrmStatus, page: number) => void;
 };
 
-export function CrmKanban({ columns, statusOrder, pages, statusFilter, pendingId, companyName, canMove, onOpen, onMove, onPage }: Props) {
+export function CrmKanban({ columns, statusOrder, pages, statusFilter, pendingId, companyName, canMove, readOnlyIds, onOpen, onMove, onPage }: Props) {
   const drag = useRef<CrmOpportunity | null>(null);
   const [draggedId, setDraggedId] = useState<string>();
   const [destination, setDestination] = useState<CrmStatus>();
@@ -124,7 +126,7 @@ export function CrmKanban({ columns, statusOrder, pages, statusFilter, pendingId
           {(card) => {
             const moving = pendingId === card.id;
             const editable = canMove(card);
-            return <li key={card.id} className={'crm-kanban__card' + (moving || draggedId === card.id ? ' is-moving' : '')}
+            return <li key={card.id} className={'crm-kanban__card' + (moving || draggedId === card.id ? ' is-moving' : '') + (readOnlyIds.has(card.companyId) ? ' is-readonly' : '')}
               aria-busy={moving}>
               <div className="crm-kanban__card-top">
                 <button type="button" className="crm-kanban__open" onClick={() => onOpen(card)} disabled={moving}

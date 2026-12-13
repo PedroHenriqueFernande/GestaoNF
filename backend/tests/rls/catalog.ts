@@ -24,6 +24,9 @@ const PLANNED: Record<string, readonly string[]> = {
   '08': ['nero_conversations', 'nero_messages', 'assistant_runs', 'assistant_actions', 'nero_nfse_followups'],
   '09a': ['users', 'user_credentials', 'auth_sessions', 'password_reset_tokens', 'signup_requests', 'user_avatar_files'],
   '09b': ['public_request_limits', 'email_events', 'integration_outbox'],
+  // Spec Planos e Cobrança 11.6: sem RLS nesta entrega; acesso só pelo módulo billing. Entram no plano de RLS em andamento.
+  '10': ['company_plans', 'billing_charges', 'billing_pix_authorizations', 'billing_webhook_events', 'billing_effects', 'billing_plan_events',
+    'billing_checkout_requests'],
 };
 
 /** Tabelas já protegidas e o modo de cada uma. Cada Spec acrescenta as suas aqui, junto com a migration de ativação. */
@@ -33,8 +36,9 @@ const PROTECTED: Readonly<Record<string, RlsMode>> = {
   companies: 'vinculos', company_users: 'vinculos', accounts: 'vinculos', account_members: 'vinculos', account_subscriptions: 'vinculos',
 };
 
-/** M4: a lista de pendentes só diminui. Cada Spec que protege tabelas baixa este número; subir exige justificativa na Spec. */
-export const PENDING_LIMIT = 84;
+/** M4: a lista de pendentes só diminui. Cada Spec que protege tabelas baixa este número; subir exige justificativa na Spec.
+ *  91 = 84 do RLS 01 mais 7 tabelas de billing (Spec Planos e Cobrança 11.6). */
+export const PENDING_LIMIT = 91;
 
 export const RLS_CATALOG: readonly CatalogEntry[] = Object.entries(PLANNED).flatMap(([spec, tables]) =>
   tables.map((table) => (PROTECTED[table] ? { table, spec, state: 'protegida', mode: PROTECTED[table] } : { table, spec, state: 'pendente' })));

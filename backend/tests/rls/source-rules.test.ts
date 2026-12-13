@@ -67,6 +67,24 @@ describe('Spec 01: T-L7d, só os três pontos de inclusão gravam vínculo ativo
     expect(writers.filter((file) => !allowed.has(file))).toEqual([]);
     for (const file of allowed) expect(read(file)).toContain('assertCompanyLimit(');
   });
+
+  it('INSERT INTO company_users em SQL só no pagamento recebido (que nunca recusa, mas alerta); o checkout da empresa nova aplica o limite', () => {
+    // Spec Planos 11.1 (B1, E19): applyPayment cria a empresa no webhook, e pagamento recebido não é recusado; acima do limite sai o alerta.
+    const writers = ALL.filter((file) => /INSERT\s+INTO\s+company_users/i.test(read(file)));
+    expect(writers).toEqual(['src/billing/billing-payment.ts']);
+    expect(read('src/billing/billing-payment.ts')).toContain('billing_company_limit_exceeded');
+    expect(read('src/billing/billing-checkout.service.ts')).toContain('assertCompanyLimit(');
+  });
+});
+
+/** Spec Planos 11.6: as 7 tabelas de billing não têm RLS nesta entrega; só estes arquivos falam com elas. */
+describe('Planos e Cobrança: acesso às tabelas de billing (Spec Planos 11.6)', () => {
+  it('só o módulo billing, os workers de billing e os pontos de acesso por empresa citam as 7 tabelas', () => {
+    const allowed = (file: string) => file.startsWith('src/billing/') || /^src\/jobs\/billing-[a-z-]+\.service\.ts$/.test(file)
+      || ['src/accounts/account-policy.ts', 'src/accounts/accounts.service.ts', 'src/companies/companies.service.ts'].includes(file);
+    const tables = /\b(company_plans|billing_charges|billing_pix_authorizations|billing_webhook_events|billing_effects|billing_plan_events|billing_checkout_requests|companyPlans|billingCharges|billingPixAuthorizations|billingWebhookEvents|billingEffects|billingPlanEvents|billingCheckoutRequests)\b/;
+    expect(ALL.filter((file) => tables.test(read(file)) && !allowed(file))).toEqual([]);
+  });
 });
 
 describe('Spec 01: T-L8, origem de accountIds (R4)', () => {
@@ -76,8 +94,26 @@ describe('Spec 01: T-L8, origem de accountIds (R4)', () => {
       'src/companies/companies.service.ts',   // R4d (passo 2 da criação)
       'src/assistant/actions/action.service.ts', // R4b (Actor titular)
       'src/accounts/accounts.service.ts',     // R4f (applySubscription)
+      'src/billing/billing-context.ts',       // Spec Planos 11.6 (E19): runAsPlanJob e runAsAccountOwner, único arquivo do billing
     ]);
     const offenders = ALL.filter((file) => /accountIds:\s*\[(?!\s*\])/.test(read(file)) && !ACCOUNT_IDS_ALLOWLIST.has(file));
     expect(offenders).toEqual([]);
+  });
+
+  it('billing-context (runAsAccountOwner e runAsPlanJob) só é importado pelos arquivos da allowlist, que conferem a titularidade antes', () => {
+    // Esses contextos dão leitura da contratação inteira e escrita em company_users: quem importa precisa conferir a titularidade
+    // (assertPlanOwner, ownedAccountOfCompany) ou já conhecer o plano pelo evento assinado (webhook e efeitos). Incluir aqui exige motivo na Spec.
+    const BILLING_CONTEXT_ALLOWLIST = new Set([
+      'src/billing/billing-checkout.service.ts', // checkout e pay (titular conferido) e issueCharge (plano da cobrança)
+      'src/billing/billing-plans.service.ts',    // cancel e undoCancel (assertPlanOwner)
+      'src/billing/billing-views.ts',            // listPlans (contratações do próprio titular)
+      'src/billing/billing-webhook.service.ts',  // worker do webhook (plano conhecido pelo evento)
+      'src/billing/billing-effects.service.ts',  // applyPayment (plano do efeito)
+    ]);
+    const importsContext = /(?:from|import)\s*\(?\s*['"][^'"]*billing-context(?:\.js)?['"]/;
+    const importers = ALL.filter((file) => importsContext.test(read(file)));
+    expect(importers.filter((file) => !BILLING_CONTEXT_ALLOWLIST.has(file))).toEqual([]);
+    // a allowlist não pode ficar com sobras: cada arquivo listado importa de fato
+    expect([...BILLING_CONTEXT_ALLOWLIST].filter((file) => !importers.includes(file))).toEqual([]);
   });
 });

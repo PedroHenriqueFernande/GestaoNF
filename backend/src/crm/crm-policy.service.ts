@@ -1,24 +1,26 @@
-import { companyAvailable } from '../accounts/account-policy.js';
+import { companyReadable } from '../accounts/account-policy.js';
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { companies, companyUsers, users, crmContacts, crmOpportunities, crmLeadEntries, crmMeetings, services } from '@gestaonf/database/schema';
 import { and, eq } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.module.js';
 import type { CrmContext } from './crm.schemas.js';
 import type { CrmDb } from './crm-normalization.js';
-import { requirePermission, type Actor } from '../permissions/actor.js';
-import { resolveActor } from '../permissions/permission-resolver.js';
+import { CompanyReadOnlyException, requirePermission, type Actor } from '../permissions/actor.js';
+import { resolveActor, type AccessMode } from '../permissions/permission-resolver.js';
 
 export type CrmAccess = CrmContext & { actor: Actor; timezone: string };
 @Injectable()
 export class CrmPolicyService {
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService) {}
-  async access(ctx: CrmContext, db: CrmDb = this.database.db): Promise<CrmAccess> {
-    const [row] = await db.select({ timezone: companies.timezone }).from(companyUsers)
+  async access(ctx: CrmContext, mode: AccessMode, db: CrmDb = this.database.db): Promise<CrmAccess> {
+    const [row] = await db.select({ timezone: companies.timezone, tradeName: companies.tradeName }).from(companyUsers)
       .innerJoin(companies, eq(companies.id, companyUsers.companyId)).innerJoin(users, eq(users.id, companyUsers.userId))
-      .where(and(eq(companyUsers.companyId, ctx.companyId), eq(companyUsers.userId, ctx.userId), eq(companyUsers.status, 'ACTIVE'), eq(companies.status, 'ACTIVE'), companyAvailable(companies.id), eq(users.status, 'ACTIVE'))).limit(1);
+      .where(and(eq(companyUsers.companyId, ctx.companyId), eq(companyUsers.userId, ctx.userId), eq(companyUsers.status, 'ACTIVE'), eq(companies.status, 'ACTIVE'), companyReadable(companies.id), eq(users.status, 'ACTIVE'))).limit(1);
     if (!row) throw new ForbiddenException('Sem acesso ativo à empresa');
     const actor = await resolveActor(db, ctx.userId, ctx.companyId);
     if (!actor) throw new ForbiddenException('Sem acesso ativo à empresa');
+    // Spec Planos 11.2: empresa só leitura aceita só consulta; escrita e download são negados aqui também, além do guard.
+    if (mode !== 'read' && actor.access === 'READ_ONLY') throw new CompanyReadOnlyException(row.tradeName);
     return { ...ctx, actor, timezone: row.timezone };
   }
   contactScope(a: CrmAccess) { return eq(crmContacts.companyId, a.companyId); }

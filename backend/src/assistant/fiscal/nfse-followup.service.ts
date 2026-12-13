@@ -10,7 +10,7 @@ import { asNfseEnvironment } from '../../fiscal/nfse-environments.js';
 import { nfseDocumentPdf } from '../../fiscal/nfse-pdf.js';
 import { cancellationOutcome, emissionOutcome } from '../../fiscal/nfse-rejections.js';
 import { emissionDocuments, type SaleNote } from '../../fiscal/nfse-sale-notes.js';
-import { can } from '../../permissions/actor.js';
+import { can, readOnlyNeroMessage } from '../../permissions/actor.js';
 import { WhatsAppOutboundService } from '../../whatsapp/whatsapp-outbound.service.js';
 import { ConversationService } from '../conversation.service.js';
 import { NeroDocumentDelivery, type UploadedDocument } from '../documents/document-delivery.js';
@@ -89,10 +89,12 @@ export class NeroNfseFollowupService {
     if (!origin) return this.close(row, now, { status: 'CANCELED', outcome: 'FAILED', closedAt: now }, null);
     const full = { ...facts, empresa: ctx.companyName } as FollowupFacts;
     const notice = decision === 'FINAL' ? finalNotice(full) : null;
+    // Spec Planos RN-25: em só leitura o aviso sai, sem arquivo e sem o convite para pedir PDF/XML.
+    const readOnly = ctx.actor.access === 'READ_ONLY';
     // D3 e RN25: PDF só na autorização, só das notas desta solicitação; staging recusado (conversa fechada, empresa fora do escopo) vira sufixo.
     let uploaded: UploadedDocument | null = null;
     const fileName = `nfse-pedido-${full.pedido}.pdf`;
-    if (notice?.pdf && notes.length) {
+    if (notice?.pdf && notes.length && !readOnly) {
       let bytes: Buffer | null = null;
       try {
         bytes = await nfseDocumentPdf(notes);
@@ -104,7 +106,8 @@ export class NeroNfseFollowupService {
         uploaded = 'uploaded' in sent ? sent.uploaded : null;
       }
     }
-    const text = notice ? noticeText(notice, Boolean(uploaded)) : decision === 'WAITING' ? waitingNotice(full) : expiredNotice(full);
+    const base = notice ? (readOnly ? notice.text : noticeText(notice, Boolean(uploaded))) : decision === 'WAITING' ? waitingNotice(full) : expiredNotice(full);
+    const text = readOnly ? `${base}\n\n${readOnlyNeroMessage(ctx.companyName)}` : base;
     const update = decision === 'WAITING' ? { waitingNoticeAt: now }
       : notice ? { status: 'DONE', outcome: notice.outcome, closedAt: now } : { status: 'EXPIRED', outcome: 'EXPIRED', closedAt: now };
     return this.close(row, now, update, { decision, text, uploaded, fileName, predecessor, origin, caption: `NFS-e ${joinNumbers(notes.map((note) => note.number))} do pedido ${full.pedido}` });

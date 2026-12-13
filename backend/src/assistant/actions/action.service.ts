@@ -17,7 +17,8 @@ import { buildSummary } from './action-summary.js';
 import { lockCompanyForFiscalWork } from '../../fiscal/company-fiscal-lock.js';
 import { environmentViolation, fiscalBatchViolation, proposalQuestion } from '../tools/nfse-batch.js';
 import { translateError, type FailureCause } from './error-translator.js';
-import { assertPolicy, toolPolicy } from '../../permissions/actor.js';
+import { assertPolicy, BillingRequiredException, CompanyReadOnlyException, LOCKED_COLLABORATOR_MESSAGE, LOCKED_OWNER_MESSAGE, readOnlyNeroMessage, toolPolicy } from '../../permissions/actor.js';
+import { requireMembershipPolicy } from '../../permissions/permission-resolver.js';
 import { messageKeyId } from '../../whatsapp/waha.client.js';
 
 export type ProposedOperation = NeroProposedOperation;
@@ -31,6 +32,8 @@ export type ConfirmResult =
   | { status: 'ALREADY_EXECUTED'; labels: string[] }
   /** `fixedReply`: a causa é um aviso pronto para o usuário (arquivo indisponível), sem passar pelo modelo. */
   | { status: 'FAILED' | 'RETRYABLE'; cause: FailureCause; fixedReply?: true }
+  /** Spec Planos 11.5: a empresa ficou só leitura entre a pergunta e a resposta. Nada foi executado; `message` é o aviso da RN-25. */
+  | { status: 'COMPANY_READ_ONLY'; message: string }
   | { status: 'NOT_PENDING'; current: string };
 
 const MAX_OPERATIONS = 10;
@@ -122,6 +125,8 @@ export class ActionService {
   }
 
   private async proposeInContext(ctx: ExecutionContext, operations: ProposedOperation[]): Promise<ProposeResult> {
+    // Spec Planos 11.5: o catálogo do turno é a união das empresas; a proposta para empresa só leitura é recusada aqui.
+    if (ctx.actor.access === 'READ_ONLY') return { ok: false, cause: { kind: 'FORBIDDEN', operationIndex: null, operation: null, message: readOnlyNeroMessage(ctx.companyName), fields: [] } };
     if (!operations.length || operations.length > MAX_OPERATIONS) {
       return { ok: false, cause: { kind: 'VALIDATION', operationIndex: null, operation: null, message: `Envie de 1 a ${MAX_OPERATIONS} operações por confirmação`, fields: [] } };
     }
@@ -363,6 +368,8 @@ export class ActionService {
           await tx.update(assistantActions).set({ status: 'EXPIRED', updatedAt: new Date() }).where(eq(assistantActions.id, action.id));
           return { result: { status: 'NOT_PENDING', current: 'EXPIRED' }, logs: [] };
         }
+        // Spec Planos 11.5: a empresa pode ter bloqueado entre a pergunta e a resposta. Mesma transação da escrita.
+        await requireMembershipPolicy(tx, ctx.userId, ctx.companyId, { kind: 'member' }, 'nero:confirm', 'write');
         // Defesa em profundidade: o lote gravado passa de novo pelas regras RN15 a RN17.
         const batch = fiscalBatchViolation(action.operations ?? []);
         if (batch) throw new BadRequestException(batch);
@@ -389,6 +396,7 @@ export class ActionService {
       }
       return result;
     } catch (error) {
+      if (error instanceof CompanyReadOnlyException || error instanceof BillingRequiredException) return this.refuseBlocked(actionId, ctx, error);
       const cause = failureOf(error);
       // As gravações abaixo são best-effort: com o banco fora, o resultado ainda precisa ser devolvido.
       try {
@@ -403,5 +411,18 @@ export class ActionService {
       } catch { /* o erro original já está em cause */ }
       return { status: cause.kind === 'UNEXPECTED' ? 'RETRYABLE' : 'FAILED', cause };
     }
+  }
+
+  /** Recusa sem executar (RN-25): a proposta deixa de valer e nada foi gravado. Empresa só leitura cita a empresa; usuário travado, a conta. */
+  private async refuseBlocked(actionId: string, ctx: ExecutionContext, error: CompanyReadOnlyException | BillingRequiredException): Promise<ConfirmResult> {
+    const message = error instanceof CompanyReadOnlyException ? readOnlyNeroMessage(ctx.companyName)
+      : ctx.actor.accountOwner ? LOCKED_OWNER_MESSAGE : LOCKED_COLLABORATOR_MESSAGE;
+    const cause: FailureCause = { kind: 'FORBIDDEN', operationIndex: null, operation: null, message, fields: [] };
+    // Best-effort, como as demais recusas: o resultado já está decidido.
+    try {
+      await this.database.db.update(assistantActions).set({ status: 'FAILED', failure: cause, updatedAt: new Date() })
+        .where(and(eq(assistantActions.id, actionId), eq(assistantActions.status, 'AWAITING_CONFIRMATION'), isNull(assistantActions.redactedAt)));
+    } catch { /* a recusa já está em message */ }
+    return { status: 'COMPANY_READ_ONLY', message };
   }
 }

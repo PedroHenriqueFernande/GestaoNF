@@ -1,6 +1,7 @@
 // backend/tests/rls/pilot-seed.ts
 import * as s from '@gestaonf/database/schema';
 import { seedCompany, type TestDb } from '../helpers/crm-test-env.js';
+import { seedExemptPlan } from '../helpers/billing-seed.js';
 
 export type PilotCompany = Awaited<ReturnType<typeof seedCompany>> & { customerId: string; serviceId: string };
 
@@ -17,6 +18,7 @@ async function seedPilotCompany(db: TestDb, tradeName: string): Promise<PilotCom
 export async function seedSiblingCompany(db: TestDb, company: PilotCompany, tradeName = 'Empresa A2') {
   const [sibling] = await db.insert(s.companies).values({ accountId: company.accountId, tradeName }).returning();
   await db.insert(s.companyUsers).values({ companyId: sibling.id, userId: company.ownerId, role: 'OWNER' });
+  await seedExemptPlan(db, { accountId: company.accountId, companyId: sibling.id, ownerId: company.ownerId });
   await db.insert(s.customers).values({ companyId: sibling.id, name: `Cliente ${tradeName}` });
   await db.insert(s.services).values({ companyId: sibling.id, name: `Serviço ${tradeName}` });
   return sibling.id;

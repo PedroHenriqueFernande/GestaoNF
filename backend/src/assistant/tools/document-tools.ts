@@ -47,6 +47,7 @@ export function createReportPdfTool(reports: ReportsReadService, pdfs: ReportsPd
     name: 'enviar_relatorio_pdf',
     permission: ['reports.export', 'customers.export'],
     sendsDocument: true,
+    delivers: 'file',
     description: 'Gera o PDF de um relatório e o envia junto com a resposta. Aceita os mesmos tipos e períodos de relatorio. Use quando o usuário pedir o arquivo ou o PDF.',
     parameters: reportToolParameters,
     async run(ctx, raw) {

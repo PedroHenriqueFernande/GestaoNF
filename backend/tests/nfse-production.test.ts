@@ -843,12 +843,15 @@ describe('migração 0069 (Spec §10)', () => {
       await t.db.execute(sql`ALTER TABLE users ADD COLUMN auth_version integer DEFAULT 1 NOT NULL`);
       await t.db.execute(sql`ALTER TABLE account_members DROP CONSTRAINT account_members_permissions_chk`);
       await t.db.execute(sql`ALTER TABLE account_members ADD CONSTRAINT account_members_permissions_chk CHECK (true)`);
+      // O resolvedor lê company_plans (0084), que não existe na 0068: versão mínima provisória, removida antes de migrar (Spec Planos 16).
+      await t.db.execute(sql`CREATE TABLE company_plans (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), account_id uuid NOT NULL, company_id uuid, state varchar(16) NOT NULL, access_until timestamptz, ends_at timestamptz, exempt_reason text, created_by_user_id uuid)`);
       const world = await createWorld(t.db, 'HOMOLOGATION', { ownerActor: 'literal' });
       const sale = await createConfirmedSale(t.db, world);
       await t.db.update(s.sales).set({ fiscalSeriesId: world.series.id }).where(eq(s.sales.id, sale.id));
       await t.db.execute(sql`ALTER TABLE companies DROP COLUMN accounting_email`);
       await t.db.execute(sql`ALTER TABLE companies DROP COLUMN simples_total_tax_percent`);
       await t.db.execute(sql`ALTER TABLE users DROP COLUMN auth_version`);
+      await t.db.execute(sql`DROP TABLE company_plans`);
       await t.migrate();
       const [row] = await t.db.select({ fiscalSeriesId: s.sales.fiscalSeriesId }).from(s.sales).where(eq(s.sales.id, sale.id));
       expect(row.fiscalSeriesId).toBeNull();

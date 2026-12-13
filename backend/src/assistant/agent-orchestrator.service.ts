@@ -2,7 +2,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { assistantActions } from '@gestaonf/database/schema';
 import { DatabaseService } from '../database/database.module.js';
-import { NOT_ALLOWED_GUIDANCE, toolAllowed } from '../permissions/actor.js';
+import { NOT_ALLOWED_GUIDANCE, readOnlyNeroMessage, toolAllowed } from '../permissions/actor.js';
 import { ActionService, type ProposedOperation } from './actions/action.service.js';
 import { describeCause, translateError, type FailureCause } from './actions/error-translator.js';
 import type { HistoryItem } from './conversation.service.js';
@@ -10,7 +10,7 @@ import { ALL_COMPANIES, MAX_COMPANIES_PER_TURN, type LabeledCompany, type TurnSc
 import type { ExecutionContext } from './execution-context.js';
 import { NERO_MODEL, type ModelItem, type NeroModel } from './model/nero-model.js';
 import { buildInstructions } from './prompt.js';
-import { ToolRegistry } from './tools/registry.js';
+import { readOnlyDenies, ToolRegistry } from './tools/registry.js';
 import type { OutgoingDocument, ReadTool, ToolResult, WriteOperation } from './tools/types.js';
 
 export const PROPOSE_TOOL_NAME = 'propor_operacoes';
@@ -189,7 +189,10 @@ export class AgentOrchestrator {
       ...(offersRepresent ? [REPRESENT_TOOL] : []),
     ];
     const instructions = buildInstructions({
-      companies: scope.companies.map((company) => ({ label: company.label, today: (contexts.get(company.companyId) ?? anyContext).today })),
+      companies: scope.companies.map((company) => {
+        const own = contexts.get(company.companyId) ?? anyContext;
+        return { label: company.label, today: own.today, readOnly: own.actor.access === 'READ_ONLY' };
+      }),
       focus: scope.focus?.label ?? null, canWrite: writes.size > 0, pendingSummaries: input.pendingSummaries,
       confirmation: anyContext.confirmation, documentsPerTurn: documentsPerTurn(),
     });
@@ -211,6 +214,8 @@ export class AgentOrchestrator {
       const ctx = await scope.context(company);
       if (!ctx) return out({ erro: UNAVAILABLE });
       if (!toolAllowed(ctx.actor, tool.permission)) return out({ erro: NOT_ALLOWED_GUIDANCE });
+      // RN-25: o catálogo é a união das empresas; a recusa de arquivo vale por empresa.
+      if (readOnlyDenies(ctx, tool)) return out({ erro: readOnlyNeroMessage(company.label) });
       if (documentSlotsExceeded(state.documents.length, tool, args, maxDocuments)) return out({ erro: `Posso enviar até ${maxDocuments} arquivos por mensagem. Peça os demais em seguida.` });
       let result: ToolResult;
       try {
@@ -300,6 +305,7 @@ export class AgentOrchestrator {
           if (!ctx) { reply({ erro: UNAVAILABLE }); continue; }
           // Sem empresa: roda no contexto do foco (ou da primeira empresa) e não conta como uso de empresa.
           if (!toolAllowed(ctx.actor, tool.permission)) { reply({ erro: NOT_ALLOWED_GUIDANCE }); continue; }
+          if (readOnlyDenies(ctx, tool)) { reply({ erro: readOnlyNeroMessage(ctx.companyName) }); continue; }
           let result: ToolResult;
           try { result = await tool.run(ctx, args); } catch (error) {
             this.logger.warn(`Falha na ferramenta ${name}: ${translateError(error, null, name).kind}`);

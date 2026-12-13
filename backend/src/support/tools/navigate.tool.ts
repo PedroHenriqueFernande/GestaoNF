@@ -13,6 +13,7 @@ const definitionFor = (ids: readonly [Destination, ...Destination[]]): SupportTo
 export function navigateTool(): ToolSpec<{ destino: Destination }> {
   return {
     permission: 'ANY_MEMBER',
+    mode: 'read',
     definition: definitionFor(destinationIds),
     forContext: (ctx) => definitionFor(allowedDestinations(ctx.actor)),
     schema: z.strictObject({ destino: z.enum(destinationIds) }),

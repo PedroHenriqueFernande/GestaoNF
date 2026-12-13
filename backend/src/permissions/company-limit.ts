@@ -2,7 +2,7 @@
 import { ConflictException } from '@nestjs/common';
 import { companyUsers } from '@gestaonf/database/schema';
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import type { AccountTx } from '../accounts/account-policy.js';
+import type { AccountDb, AccountTx } from '../accounts/account-policy.js';
 
 /** Empresas por usuário, somando todas as contratações (Spec RLS 01, P1 e R20). Única fonte do número. */
 export const MAX_COMPANIES_PER_USER = 10;
@@ -23,6 +23,20 @@ export function companyLimitMessage(audience: CompanyLimitAudience, current: num
   return `Este usuário atingiu o limite de ${MAX_COMPANIES_PER_USER} empresas por usuário e não pode receber acesso a mais empresas agora.`;
 }
 
+function companyLimitError(audience: CompanyLimitAudience, current: number, adding: number): ConflictException {
+  return new ConflictException({ message: companyLimitMessage(audience, current, adding), code: USER_COMPANY_LIMIT_CODE, limit: MAX_COMPANIES_PER_USER });
+}
+
+/**
+ * Pré-checagem sem trava do cadastro de empresa (Spec Planos, E21): só antecipa o 409 para antes da contratação e da vaga.
+ * Não trava nada: travar o limite antes da contratação inverte a ordem da R22 e causa deadlock (40P01).
+ * A garantia é o assertCompanyLimit do passo 2, depois da trava da contratação.
+ */
+export async function precheckCompanyLimit(db: AccountDb, userId: string): Promise<void> {
+  const [{ n: current }] = await db.execute<{ n: number }>(sql`select public.app_user_company_count(${userId}::uuid) as n`);
+  if (Number(current) + 1 > MAX_COMPANIES_PER_USER) throw companyLimitError('create', Number(current), 1);
+}
+
 /**
  * R20 a R23. Chamar depois da trava da contratação e antes das travas de linha de `company_users` do `grant` (R22).
  * `companyIds`: empresas existentes que passariam a ter vínculo ativo (as já ativas não contam). `created`: empresas novas (criação).
@@ -36,6 +50,6 @@ export async function assertCompanyLimit(tx: AccountTx, userId: string, audience
     .where(and(eq(companyUsers.userId, userId), inArray(companyUsers.companyId, targets), eq(companyUsers.status, 'ACTIVE'))) : [];
   const adding = targets.length - active.length + created;
   if (adding > 0 && current + adding > MAX_COMPANIES_PER_USER) {
-    throw new ConflictException({ message: companyLimitMessage(audience, current, adding), code: USER_COMPANY_LIMIT_CODE, limit: MAX_COMPANIES_PER_USER });
+    throw companyLimitError(audience, current, adding);
   }
 }

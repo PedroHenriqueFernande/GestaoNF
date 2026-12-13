@@ -43,6 +43,7 @@ export function createNfseFileTool(database: DatabaseService, delivery: NeroDocu
     name: 'enviar_nota',
     permission: 'sales.access',
     sendsDocument: true,
+    delivers: 'file',
     documentCost: (raw) => (raw as { formato?: unknown } | null)?.formato === 'AMBOS' ? 2 : 1,
     description: 'Situação da NFS-e de um pedido e, quando há nota, o PDF (DANFSe), o XML ou os dois, enviados ao próprio usuário junto com a resposta. Use também quando perguntarem se a nota saiu (com PDF). formato: PDF, XML ou AMBOS.',
     parameters: {

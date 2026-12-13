@@ -1,8 +1,9 @@
 import { ForbiddenException, Logger } from '@nestjs/common';
 import { PERMISSION_DENIED_MESSAGE, type PermissionKey } from '@gestaonf/permissions';
+import type { CompanyAccess } from '../billing/billing-standing.js';
 
-/** Quem age, numa empresa. Sem rótulo: a classificação não autoriza nada (D2). */
-export type Actor = Readonly<{ userId: string; companyId: string; accountId: string; accountOwner: boolean; permissions: ReadonlySet<PermissionKey> }>;
+/** Quem age, numa empresa. Sem rótulo: a classificação não autoriza nada (D2). `access` vem de companyOperational (Spec Planos 11.2). */
+export type Actor = Readonly<{ userId: string; companyId: string; accountId: string; accountOwner: boolean; permissions: ReadonlySet<PermissionKey>; access: CompanyAccess }>;
 
 export type PermissionPolicy =
   | Readonly<{ kind: 'all'; keys: readonly PermissionKey[] }>
@@ -26,6 +27,27 @@ export class PermissionDeniedException extends ForbiddenException {
 export class AccountOwnerRequiredException extends ForbiddenException {
   constructor() {
     super({ statusCode: 403, code: 'ACCOUNT_OWNER_REQUIRED', message: PERMISSION_DENIED_MESSAGE });
+  }
+}
+
+/** Spec Planos 11.2: escrita, emissão, envio ou download em empresa só leitura. */
+export class CompanyReadOnlyException extends ForbiddenException {
+  constructor(companyName: string) {
+    super({ statusCode: 403, code: 'COMPANY_READ_ONLY', message: `Atenção, o pagamento da empresa ${companyName} não foi reconhecido. A empresa está em modo somente leitura.` });
+  }
+}
+
+/** RN-25: aviso do Nero (turno, proposta e confirmação) quando a empresa está só leitura. Texto único. */
+export const readOnlyNeroMessage = (companyName: string) => `O pagamento da empresa ${companyName} não foi reconhecido. Ela está em modo somente leitura.`;
+
+/** RN-25: usuário travado no Nero. O texto do titular não consta da Spec (pendência de texto com o Pedro). */
+export const LOCKED_OWNER_MESSAGE = 'O pagamento da sua conta não foi reconhecido. Regularize em gestaonf.com.br/pagamento.';
+export const LOCKED_COLLABORATOR_MESSAGE = 'O pagamento da conta não foi reconhecido. Fale com o responsável pela conta.';
+
+/** RN-23: usuário sem nenhuma empresa operacional (travado). O frontend leva para /pagamento. */
+export class BillingRequiredException extends ForbiddenException {
+  constructor() {
+    super({ statusCode: 403, code: 'BILLING_REQUIRED', message: 'Regularize o pagamento para continuar.' });
   }
 }
 

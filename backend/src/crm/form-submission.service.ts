@@ -2,7 +2,7 @@ import { ConflictException, HttpException, Inject, Injectable, Logger, NotFoundE
 import { companies, companyLogoFiles, crmContacts, crmForms, crmLeadEntries } from '@gestaonf/database/schema';
 import { and, eq, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { companyAvailable } from '../accounts/account-policy.js';
+import { companyOperational } from '../accounts/account-policy.js';
 import { CompanyLogoService, publicLogoJoin } from '../companies/company-logo.service.js';
 import { RequestThrottleService } from '../common/request-throttle.service.js';
 import { isUniqueViolation } from '../common/validate.js';
@@ -19,10 +19,11 @@ import { LeadCaptureService } from './lead-capture.service.js';
 const formNotFound = () => new NotFoundException({ statusCode: 404, code: 'FORM_NOT_FOUND', message: 'Formulário não encontrado.' });
 const publicContext = (companyId: string): TenantContext => ({ kind: 'public', userId: null, companyIds: [companyId] });
 const formInactive = () => new ConflictException({ statusCode: 409, code: 'FORM_INACTIVE', message: 'Este formulário não está mais recebendo respostas.' });
+const formUnavailable = () => new ConflictException({ statusCode: 409, code: 'FORM_UNAVAILABLE', message: 'Formulário indisponível no momento.' });
 const formChanged = () => new ConflictException({ statusCode: 409, code: 'FORM_CHANGED', message: 'Este formulário foi atualizado. Revise suas respostas e envie novamente.' });
 const conflict = () => new ConflictException({ statusCode: 409, code: 'IDEMPOTENCY_CONFLICT', message: 'Envio repetido com dados diferentes.' });
 const submissionKey = z.uuid({ error: 'Idempotency-Key inválida' });
-const rejectedCodes = new Set(['FORM_NOT_FOUND', 'FORM_INACTIVE', 'FORM_CHANGED', 'IDEMPOTENCY_CONFLICT', 'VALIDATION']);
+const rejectedCodes = new Set(['FORM_NOT_FOUND', 'FORM_INACTIVE', 'FORM_UNAVAILABLE', 'FORM_CHANGED', 'IDEMPOTENCY_CONFLICT', 'VALIDATION']);
 
 type FormReference = { id: string; companyId: string };
 export type SubmitResult = { created: false } | { created: true; contactReused: boolean };
@@ -69,7 +70,7 @@ export class FormSubmissionService {
       slug: crmForms.slug, version: crmForms.version, status: crmForms.status, fields: crmForms.fields,
       publicTitle: crmForms.publicTitle, description: crmForms.description, privacyPolicyUrl: crmForms.privacyPolicyUrl,
       thankYouMessage: crmForms.thankYouMessage, tradeName: companies.tradeName,
-      available: sql<boolean>`${companyAvailable(companies.id)}`,
+      available: sql<boolean>`${companyOperational(companies.id)}`,
       hasLogo: sql<boolean>`${companyLogoFiles.id} is not null`,
     }).from(crmForms).innerJoin(companies, eq(companies.id, crmForms.companyId))
       .leftJoin(companyLogoFiles, publicLogoJoin)
@@ -77,7 +78,9 @@ export class FormSubmissionService {
     if (!row) throw formNotFound();
     const title = row.publicTitle ?? row.tradeName;
     const company = { tradeName: row.tradeName, logoUrl: row.hasLogo ? `/public/forms/${row.slug}/logo` : null };
-    if (row.status !== 'ACTIVE' || !row.available) return { status: 'INACTIVE' as const, title, company };
+    if (row.status !== 'ACTIVE') return { status: 'INACTIVE' as const, title, company };
+    // Spec Planos RN-26: empresa sem acesso operacional não recebe respostas; o texto é o de indisponível, não o de desativado.
+    if (!row.available) return { status: 'UNAVAILABLE' as const, title, company };
 
     const fields = formFieldsSchema.parse(row.fields).map((field) => 'system' in field ? { ...field, required: true as const } : field);
     const consent = consentTerms(row.tradeName, row.privacyPolicyUrl);
@@ -153,11 +156,12 @@ export class FormSubmissionService {
       return { created: false };
     }
 
-    const [row] = await tx.select({ form: crmForms, tradeName: companies.tradeName, available: sql<boolean>`${companyAvailable(companies.id)}` })
+    const [row] = await tx.select({ form: crmForms, tradeName: companies.tradeName, available: sql<boolean>`${companyOperational(companies.id)}` })
       .from(crmForms).innerJoin(companies, eq(companies.id, crmForms.companyId))
       .where(eq(crmForms.id, ref.id)).for('share', { of: crmForms }).limit(1);
     if (!row || row.form.deletedAt) throw formNotFound();
-    if (row.form.status !== 'ACTIVE' || !row.available) throw formInactive();
+    if (row.form.status !== 'ACTIVE') throw formInactive();
+    if (!row.available) throw formUnavailable();
     if (row.form.version !== input.formVersion) throw formChanged();
     const consent = consentTerms(row.tradeName, row.form.privacyPolicyUrl);
     if (input.consentVersion !== commandHash(consent)) throw formChanged();

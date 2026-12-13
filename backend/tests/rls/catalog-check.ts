@@ -37,7 +37,7 @@ const writes = (t: string, expr: string, updateCheck = expr): ExpectedPolicy[] =
 export const VINCULOS_POLICIES: Readonly<Record<string, readonly ExpectedPolicy[]>> = {
   companies: [{ name: 'companies_app', cmd: 'ALL', role: 'gestaonf_app', qual: COMPANIES, check: COMPANIES }, system('companies'), ownerRead('companies')],
   company_users: [{ name: 'company_users_app', cmd: 'ALL', role: 'gestaonf_app', qual: COMPANY_USERS, check: COMPANY_USERS }, system('company_users'), ownerRead('company_users')],
-  accounts: [{ name: 'accounts_app', cmd: 'SELECT', role: 'gestaonf_app', qual: ACCOUNTS_READ, check: null }, ...writes('accounts', ACCOUNTS_WRITE, ACCOUNTS_JOB_WRITE), system('accounts')],
+  accounts: [{ name: 'accounts_app', cmd: 'SELECT', role: 'gestaonf_app', qual: ACCOUNTS_READ, check: null }, ...writes('accounts', ACCOUNTS_WRITE, ACCOUNTS_JOB_WRITE), system('accounts'), ownerRead('accounts')],
   account_subscriptions: [{ name: 'account_subscriptions_app', cmd: 'SELECT', role: 'gestaonf_app', qual: SUBS_READ, check: null }, ...writes('account_subscriptions', SUBS_WRITE, SUBS_JOB_WRITE), system('account_subscriptions')],
   account_members: [{ name: 'account_members_app', cmd: 'SELECT', role: 'gestaonf_app', qual: MEMBERS_READ, check: null }, ...writes('account_members', MEMBERS_WRITE), system('account_members')],
 };

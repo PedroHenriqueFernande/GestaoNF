@@ -1,6 +1,7 @@
 import type { FinanceLedgerFilters, FinanceLedgerList, FinanceLedgerSummary, FinanceLedgerOverviewList, FinanceLedgerOverviewSummary, ManualEntryInput, ManualEntryResult, ManualInstallment, ManualMovementResult } from './finance-manual.types';
 import type { PermissionKey, RoleLabel } from '@gestaonf/permissions';
 import type { NfseCancelInput, NfseCancellation, NfseEmission, NfsePreview, NfsePreviewInput, NfseRejectionFeed, NfseRejectionNotice, NfseSaleState, NfseSubstitutionInput } from './nfse.types';
+import { clearBillingDismissals } from '../features/billing/billing-dismissals';
 const API_URL = (import.meta.env.VITE_API_URL ?? `${window.location.protocol}//${window.location.hostname}:4030`).replace(/\/$/, '');
 
 export type User = { id: string; name: string; email: string; avatarId: string | null; profileVersion: number };
@@ -11,8 +12,23 @@ export type SignupStarted = SignupCodeSent & { signupTicket: string };
 export type AvatarUpload = { file: { id: string; status: string }; upload: { url: string; method: 'PUT'; headers: Record<string, string>; expiresAt: string } | null };
 export type AvatarCompletion = { file: { id: string; status: string; mimeType: string; width: number; height: number; sizeBytes: number }; expiresAt: string | null };
 export type AvatarAccess = { avatarId: string; url: string; expiresAt: string };
+/** Spec Planos 9: contratos de GET /companies e /billing/*, iguais ao que billing-views.ts devolve. */
+export type NoticeKind = 'UPCOMING_AUTO' | 'UPCOMING_MANUAL' | 'DUE_TODAY_MANUAL' | 'OVERDUE' | 'OVERDUE_LAST_DAY' | 'BLOCKED' | 'CANCELED_READONLY';
+export type PlanStanding = 'PENDING' | 'PAID' | 'OVERDUE' | 'BLOCKED' | 'CANCEL_SCHEDULED' | 'CANCELED' | 'EXEMPT';
+export type DebitMode = 'AUTOMATIC' | 'MANUAL';
+export type CompanyAccess = 'OPERATIONAL' | 'READ_ONLY' | 'LOCKED';
+export type CompanyBilling = { planId: string; standing: PlanStanding; standingLabel: string; noticeKind: NoticeKind | null;
+  dueDate: string | null; daysUntilDue: number | null; endsAt: string | null; debitMode: DebitMode; payableByMe: boolean };
+export type ChargeStatus = 'PROCESSING' | 'AWAITING_PAYMENT' | 'PAID' | 'EXPIRED' | 'FAILED' | 'REFUNDING' | 'REFUNDED';
+export type ChargeView = { id: string; planId: string; kind: string; status: ChargeStatus; periodDueDate: string | null; amountCents: number;
+  qr: { payload: string; expiresAt: string; countdown: boolean } | null; companyId: string | null };
+export type PlanView = { id: string; version: number; companyId: string | null; companyName: string | null; taxId: string | null; standing: PlanStanding;
+  standingLabel: string; debitMode: DebitMode; debitModeLabel: string; dueDate: string | null; accessUntilLabel: string | null;
+  endsAt: string | null; cancelRequested: boolean; debitDisabledByBank: boolean; openCharge: ChargeView | null;
+  noticeKind: NoticeKind | null; daysUntilDue: number | null; actions: { pay: boolean; cancel: boolean; undoCancel: boolean; reactivate: boolean } };
+export type CheckoutInput = { taxId: string; tradeName: string } | { companyId: string };
 export type Company = { id: string; tradeName: string; accountId: string; logoId: string | null;
-  roleLabel: RoleLabel; accountOwner: boolean; permissions: PermissionKey[] };
+  roleLabel: RoleLabel; accountOwner: boolean; permissions: PermissionKey[]; access: CompanyAccess; billing: CompanyBilling | null };
 export type CompanyLogoMime = 'image/jpeg' | 'image/png' | 'image/webp';
 export type CompanyLogoUpload = { file: { id: string; status: string }; upload: { url: string; method: 'PUT'; headers: Record<string, string>; expiresAt: string } | null };
 export type CompanyLogoCompletion = { file: { id: string; status: string; mimeType: string; width: number; height: number; sizeBytes: number; thumbnail: { width: number; height: number; sizeBytes: number } | null }; expiresAt: string | null };
@@ -264,7 +280,8 @@ export type FormPreviewContext = { company: { tradeName: string; logoUrl: string
 export type FormFilterOption = { id: string; companyId: string; name: string; slug: string; deleted: boolean };
 export type PublicFormDefinition =
   | { status: 'ACTIVE'; version: number; title: string; description: string | null; fields: FormFieldDef[]; consentText: string; consentVersion: string; privacyPolicyUrl: string | null; thankYouMessage: string; company: FormPreviewContext['company'] }
-  | { status: 'INACTIVE'; title: string; company: FormPreviewContext['company'] };
+  | { status: 'INACTIVE'; title: string; company: FormPreviewContext['company'] }
+  | { status: 'UNAVAILABLE'; title: string; company: FormPreviewContext['company'] };
 export type FormAnswerInput = string | string[] | null;
 export type PublicFormSubmission = {
   formVersion: number; answers: Record<string, FormAnswerInput>; consent: true; consentVersion: string; utm: Record<string, string>; website?: string;
@@ -536,7 +553,7 @@ export const api = {
   resendSignupCode: (email: string) => request<SignupCodeSent>('/auth/register/resend', { method: 'POST', body: json({ email }) }, { retryAuth: false }),
   /** Spec Endurecimento E5.5: cria a conta e inicia a sessão por cookie. */
   verifySignup: (email: string, code: string, signupTicket: string) => request<{ user: User; expiresIn: number }>('/auth/register/verify', { method: 'POST', body: json({ email, code, signupTicket, client: 'web' }) }, { retryAuth: false }),
-  logout: () => request<void>('/auth/logout', { method: 'POST', body: '{}' }, { retryAuth: false }),
+  logout: () => request<void>('/auth/logout', { method: 'POST', body: '{}' }, { retryAuth: false }).finally(clearBillingDismissals),
   /** Spec Endurecimento E3.3. 400 com `code` para erros de campo; os cookies novos chegam na resposta. */
   changePassword: (currentPassword: string, newPassword: string) => request<{ status: 'PASSWORD_CHANGED' }>('/auth/password', { method: 'POST', body: json({ currentPassword, newPassword, client: 'web' }) }),
   /** Spec Endurecimento E3.4. */
@@ -559,6 +576,12 @@ export const api = {
   acceptNewInvitation: (token: string, password: string, passwordConfirmation: string) => request<{ user: User }>('/user-invitations/accept-new', { method: 'POST', body: json({ token, password, passwordConfirmation, client: 'web' }) }, { retryAuth: false }),
   acceptExistingInvitation: (token: string) => request<{ accepted: boolean }>('/user-invitations/accept-existing', { method: 'POST', body: json({ token }) }),
   companies: () => request<Company[]>('/companies'),
+  billingPlans: () => request<PlanView[]>('/billing/plans'),
+  billingCharge: (id: string) => request<ChargeView>(`/billing/charges/${id}`),
+  billingCheckout: (input: CheckoutInput, key: string) => request<ChargeView>('/billing/checkout', { method: 'POST', headers: { 'Idempotency-Key': key }, body: json(input) }),
+  billingPay: (planId: string, key: string) => request<ChargeView>(`/billing/plans/${planId}/pay`, { method: 'POST', headers: { 'Idempotency-Key': key }, body: '{}' }),
+  billingCancel: (planId: string, expectedVersion: number) => request<PlanView>(`/billing/plans/${planId}/cancel`, { method: 'POST', body: json({ expectedVersion }) }),
+  billingUndoCancel: (planId: string, expectedVersion: number) => request<PlanView>(`/billing/plans/${planId}/undo-cancel`, { method: 'POST', body: json({ expectedVersion }) }),
   company: (companyId: string) => request<CompanyProfile>('/companies/current', {}, { companyId }),
   createCompany: (input: CompanyInput) => request<CompanyProfile>('/companies', { method: 'POST', body: json(input) }),
   updateCompany: (companyId: string, input: CompanyInput) => request<CompanyProfile>('/companies/current', { method: 'PATCH', body: json(input) }, { companyId }),

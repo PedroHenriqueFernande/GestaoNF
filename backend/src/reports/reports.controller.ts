@@ -2,7 +2,7 @@ import { Controller, Get, Inject, Param, Query, Req, Res, UseGuards } from '@nes
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { FastifyReply } from 'fastify';
 import { AccessGuard, CompanyGuard, routeEntry, type RequestContext } from '../auth/access.guard.js';
-import { RequireAnyPermission, RequirePermission } from '../permissions/permission.decorators.js';
+import { Download, RequireAnyPermission, RequirePermission } from '../permissions/permission.decorators.js';
 import { parseInput } from '../common/validate.js';
 import { ReportsReadService } from './reports-read.service.js';
 import { RequestThrottleService } from '../common/request-throttle.service.js';
@@ -20,6 +20,7 @@ export class ReportsController {
   @RequirePermission('reports.access')
   options(@Req() r:RequestContext,@Query() query:unknown){ return this.reader.options(r.actor!,parseInput(reportOptionsSchema,query),routeEntry(r)); }
   @Get('customers.csv')
+  @Download() // CSV de clientes (Spec Planos 11.3)
   @RequirePermission('customers.export')
   @ApiOperation({summary:'Exporta todos os clientes filtrados, até 50 mil registros'})
   async customersCsv(@Req() r:RequestContext,@Query() query:unknown,@Res() reply:FastifyReply) {
@@ -28,6 +29,7 @@ export class ReportsController {
     return reply.header('Content-Type','text/csv; charset=utf-8').header('Cache-Control','private, no-store').header('Content-Disposition','attachment; filename="clientes.csv"').send(stream);
   }
   @Get('service-catalog.csv')
+  @Download() // CSV do catálogo de serviços (Spec Planos 11.3)
   @RequirePermission('reports.export')
   async servicesCsv(@Req() r:RequestContext,@Query() query:unknown,@Res() reply:FastifyReply) {
     await this.throttle.consumeForUser(r.userId!,'report-csv');
@@ -35,6 +37,7 @@ export class ReportsController {
     return reply.header('Content-Type','text/csv; charset=utf-8').header('Cache-Control','private, no-store').header('Content-Disposition','attachment; filename="servicos.csv"').send(stream);
   }
   @Get(':type/pdf')
+  @Download() // PDF do relatório (Spec Planos 11.3)
   @RequireAnyPermission(['reports.export', 'customers.export'])
   @ApiOperation({summary:'Gera o PDF do relatório com todos os registros filtrados'})
   async pdfReport(@Req() r:RequestContext,@Param('type') type:unknown,@Query() query:unknown,@Res() reply:FastifyReply) {

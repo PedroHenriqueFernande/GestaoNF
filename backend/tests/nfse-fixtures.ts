@@ -20,6 +20,7 @@ import { NfseReadinessService } from '../src/fiscal/nfse-readiness.service.js';
 import { NfseProcessorService } from '../src/fiscal/nfse-processor.service.js';
 import { SalesPaymentsService } from '../src/sales/sales-payments.service.js';
 import { SaleNfseCancellationService } from '../src/sales/sale-nfse-cancellation.service.js';
+import { seedExemptPlan } from './helpers/billing-seed.js';
 
 export type { TestDb };
 let cnpjCounter = 10000000;
@@ -58,11 +59,13 @@ export async function createWorld(db: TestDb, environment: 'HOMOLOGATION' | 'PRO
     { accountId, tradeName: 'Empresa Teste', legalName: 'Empresa Teste LTDA', kind: 'PJ', taxId: issuerTaxId, cityIbgeCode: CITY, countryCode: 'BR', simplesNationalOption: '2', nfseEnvironment: environment },
     { accountId, tradeName: 'Empresa B', kind: 'PJ' },
   ]).returning()).map(c => c.id);
+  await seedExemptPlan(db, { accountId, companyId: company, ownerId: owner });
+  await seedExemptPlan(db, { accountId, companyId: otherCompany, ownerId: owner });
   await db.insert(s.companyUsers).values([{ companyId: company, userId: owner, role: 'OWNER' }, { companyId: otherCompany, userId: other, role: 'OWNER' }]);
   await db.insert(s.accountMembers).values({ accountId, userId: other, roleLabel: 'OWNER', permissions: [...ALL_PERMISSIONS] });
   // `literal`: banco parado numa migration anterior à 0083 (teste de migration), sem o resolvedor DEFINER; o titular tem todas as permissões.
   const actor = options.ownerActor === 'literal'
-    ? { userId: owner, companyId: company, accountId, accountOwner: true, permissions: new Set(ALL_PERMISSIONS) }
+    ? { userId: owner, companyId: company, accountId, accountOwner: true, permissions: new Set(ALL_PERMISSIONS), access: 'OPERATIONAL' as const }
     : await resolveActor(appDatabaseOf(db).db, owner, company);
   if (!actor) throw new Error('Vínculo do titular inválido na fixture fiscal');
   const [customer] = await db.insert(s.customers).values({ companyId: company, kind: 'PF', name: 'Cliente Teste', taxId: CUSTOMER_TAX_ID, countryCode: 'BR' }).returning();

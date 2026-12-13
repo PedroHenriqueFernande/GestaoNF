@@ -1,0 +1,5 @@
+ALTER TABLE "billing_effects" ADD COLUMN "authorization_id" uuid;--> statement-breakpoint
+ALTER TABLE "billing_effects" ADD CONSTRAINT "billing_effects_authorization_id_billing_pix_authorizations_id_fk" FOREIGN KEY ("authorization_id") REFERENCES "public"."billing_pix_authorizations"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "billing_effects_pending_authorization_uq" ON "billing_effects" USING btree ("type","authorization_id") WHERE "billing_effects"."state" = 'PENDING';--> statement-breakpoint
+ALTER TABLE "billing_effects" ADD CONSTRAINT "billing_effects_target_chk" CHECK (("billing_effects"."type" = 'CANCEL_AUTHORIZATION' AND "billing_effects"."authorization_id" IS NOT NULL AND "billing_effects"."charge_id" IS NULL)
+    OR ("billing_effects"."type" <> 'CANCEL_AUTHORIZATION' AND "billing_effects"."charge_id" IS NOT NULL AND "billing_effects"."authorization_id" IS NULL));

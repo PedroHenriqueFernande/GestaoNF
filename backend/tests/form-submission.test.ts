@@ -56,12 +56,12 @@ describe('leitura pública (Spec §6.2)', () => {
     expect(JSON.stringify(v)).not.toContain(seed.companyId);
     expect(v.status === 'ACTIVE' && v.fields.slice(0, 3).every(f => f.required)).toBe(true);
   });
-  it('inativo e empresa indisponível mostram INACTIVE; excluído e inexistente dão 404', async () => {
+  it('inativo mostra INACTIVE e empresa indisponível mostra UNAVAILABLE; excluído e inexistente dão 404', async () => {
     await forms.update(ctx(), form.id, updateFormSchema.parse({ expectedVersion: 1, status: 'INACTIVE' }));
     expect((await subs.view(form.slug)).status).toBe('INACTIVE');
     const other = await forms.create(ctx(), createFormSchema.parse({ name: 'Outro', fields: fixed }), randomUUID());
     await env.db.update(s.companies).set({ status: 'INACTIVE' }).where(eq(s.companies.id, seed.companyId));
-    expect((await subs.view(other.slug)).status).toBe('INACTIVE');
+    expect((await subs.view(other.slug)).status).toBe('UNAVAILABLE');
     await env.db.update(s.companies).set({ status: 'ACTIVE' }).where(eq(s.companies.id, seed.companyId));
     await forms.remove(ctx(), other.id, other.version);
     await expect(subs.view(other.slug)).rejects.toMatchObject({ status: 404 });

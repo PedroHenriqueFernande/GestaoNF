@@ -7,6 +7,7 @@ import { CustomersService } from '../customers/customers.service.js';
 import { createCustomerSchema } from '../customers/customers.schemas.js';
 import type { PermissionKey } from '@gestaonf/permissions';
 import { requirePermission } from '../permissions/actor.js';
+import { requireMembershipPolicy } from '../permissions/permission-resolver.js';
 import { ServicesService } from '../services/services.service.js';
 import { createServiceSchema } from '../services/services.schemas.js';
 import type { ActionBlock, ActionKind, ActionStatus, SupportBlock } from './support-blocks.js';
@@ -77,6 +78,8 @@ export class SupportActionsService {
     const pending = await this.claimable(ctx, id);
     requirePermission(ctx.actor, ACTION_PERMISSIONS[pending.kind as ActionKind], 'POST /support/actions/:id/confirm');
     const row = await this.database.db.transaction(async (tx) => {
+      // Spec Planos 11.5: a empresa pode ter bloqueado entre o cartão e o clique. Mesma transação da escrita.
+      await requireMembershipPolicy(tx, ctx.userId, ctx.companyId, { kind: 'member' }, 'POST /support/actions/:id/confirm', 'write');
       const [claimed] = await tx.update(supportActions).set({ status: 'CONFIRMED', confirmedAt: new Date(), updatedAt: new Date() })
         .where(and(eq(supportActions.id, id), eq(supportActions.status, 'PENDING'), gt(supportActions.expiresAt, new Date()))).returning();
       if (!claimed) throw new ConflictException('Esta ação já foi concluída.');

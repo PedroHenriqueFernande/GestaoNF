@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { DatabaseService } from '../database/database.module.js';
 import { AccountOwnerRequiredException } from '../permissions/actor.js';
-import { resolveMemberships } from '../permissions/permission-resolver.js';
+import { assertMembershipMode, resolveMemberships, type AccessMode } from '../permissions/permission-resolver.js';
 import { parseInput } from '../common/validate.js';
 import { webOrigin } from '../common/web-origin.js';
 import { allowedTestRecipient, emailAddress } from './emails.config.js';
@@ -33,7 +33,7 @@ export type EmailContext = { companyId: string; userId: string };
 export type EmailTransaction = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
 export type EmailRow = typeof emailMessages.$inferSelect;
 /** Finalidades sem empresa (Spec Endurecimento E4.1); o CHECK `email_messages_account_purpose_chk` usa a mesma lista. */
-export type AccountEmailPurpose = 'SIGNUP_CODE' | 'SIGNUP_EXISTING_ACCOUNT' | 'PASSWORD_RESET' | 'PASSWORD_CHANGED';
+export type AccountEmailPurpose = 'SIGNUP_CODE' | 'SIGNUP_EXISTING_ACCOUNT' | 'PASSWORD_RESET' | 'PASSWORD_CHANGED' | 'BILLING_ALERT';
 export type AccountEmailInput = {
   purpose: AccountEmailPurpose;
   to: string;
@@ -56,23 +56,24 @@ export function publicEmail(row: EmailRow) {
 export class EmailsService {
   private readonly logger = new Logger(EmailsService.name);
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(ResendProviderService) readonly provider: ResendProviderService, @Inject(EmailPayloadService) private readonly payloads: EmailPayloadService) {}
-  async member(ctx: EmailContext, tx: AccountDb = this.database.db) {
+  async member(ctx: EmailContext, mode: AccessMode, tx: AccountDb = this.database.db) {
     const [membership] = await resolveMemberships(tx, ctx.userId, [ctx.companyId]);
     if (!membership) throw new ForbiddenException({ code: 'EMAIL_SENDER_NOT_MEMBER', message: 'Sem acesso à empresa' });
+    assertMembershipMode(membership, mode, 'emails');
     const [company] = await tx.select({ name: companies.tradeName }).from(companies).where(eq(companies.id, ctx.companyId)).limit(1);
     return { accountOwner: membership.actor.accountOwner, name: company.name };
   }
   async capabilities(ctx: EmailContext) {
-    const member = await this.member(ctx); const c = this.provider.config;
+    const member = await this.member(ctx, 'read'); const c = this.provider.config;
     return { enabled: c.enabled, testMode: c.testMode, webhookConfigured: !!c.webhookSecret, canSend: member.accountOwner, sender: c.from, testRecipient: member.accountOwner ? c.testRecipient : null, dailyLimit: c.dailyLimit };
   }
   async send(ctx: EmailContext, input: z.output<typeof sendEmailSchema>, key: string) {
-    const member = await this.member(ctx);
+    const member = await this.member(ctx, 'write');
     if (!member.accountOwner) throw new AccountOwnerRequiredException();
     return this.enqueue(ctx, input, key, 'MESSAGE');
   }
   async test(ctx: EmailContext, scenario: string, key: string) {
-    const member = await this.member(ctx);
+    const member = await this.member(ctx, 'write');
     if (!member.accountOwner) throw new AccountOwnerRequiredException();
     const to = scenario === 'OWN' ? this.provider.config.testRecipient : `${scenario.toLowerCase()}@resend.dev`;
     if (!to) throw new ServiceUnavailableException('Configure RESEND_TEST_RECIPIENT');
@@ -87,7 +88,7 @@ export class EmailsService {
     const purpose = parseInput(z.string().regex(/^[A-Z0-9_]{1,64}$/), rawPurpose);
     if (attachment && (attachment.content.length < 1 || attachment.content.length > EMAIL_ATTACHMENT_MAX_BYTES)) throw new BadRequestException({ code: 'EMAIL_ATTACHMENT_SIZE', message: 'Anexo acima do limite de 10 MB.' });
     const attachmentSha256 = attachment ? createHash('sha256').update(attachment.content).digest('hex') : null;
-    const member = await this.member(ctx, tx);
+    const member = await this.member(ctx, 'write', tx);
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`emails-admission:${ctx.companyId}`},0))`);
     const hash = createHash('sha256').update(JSON.stringify({ ...input, purpose, ...(sensitive ? { invitationId: sensitive.id, invitationVersion: sensitive.version } : {}), ...(attachment ? { attachment: { filename: attachment.filename, sha256: attachmentSha256 } } : {}) })).digest('hex');
     const [existing] = await tx.select().from(emailMessages).where(and(eq(emailMessages.companyId, ctx.companyId), eq(emailMessages.requestKey, key))).limit(1);
@@ -167,14 +168,14 @@ export class EmailsService {
     return publicEmail(row);
   }
   async list(ctx: EmailContext, input: { limit: number; offset: number }) {
-    const member = await this.member(ctx);
+    const member = await this.member(ctx, 'read');
     if (!member.accountOwner) throw new AccountOwnerRequiredException();
     const filter = eq(emailMessages.companyId, ctx.companyId);
     const [rows, total] = await Promise.all([this.database.db.select().from(emailMessages).where(filter).orderBy(desc(emailMessages.createdAt), desc(emailMessages.id)).limit(input.limit).offset(input.offset), this.database.db.select({ value: count() }).from(emailMessages).where(filter)]);
     return { items: rows.map(publicEmail), total: total[0].value };
   }
   async get(ctx: EmailContext, id: string) {
-    const member = await this.member(ctx);
+    const member = await this.member(ctx, 'read');
     if (!member.accountOwner) throw new AccountOwnerRequiredException();
     const [row] = await this.database.db.select().from(emailMessages).where(and(eq(emailMessages.id, id), eq(emailMessages.companyId, ctx.companyId))).limit(1);
     if (!row) throw new NotFoundException('E-mail não encontrado');

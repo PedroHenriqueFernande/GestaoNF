@@ -8,7 +8,7 @@ import { allowedTestRecipient } from './emails.config.js';
 import { EmailsService, type EmailTransaction } from './emails.service.js';
 import { EmailProviderError, ResendProviderService } from './resend-provider.service.js';
 import { EmailPayloadService } from './email-payload.service.js';
-import { companyAvailable } from '../accounts/account-policy.js';
+import { companyOperational, companyReadable } from '../accounts/account-policy.js';
 
 /** O lease precisa superar o timeout do provedor (15 s, ou 60 s com anexo) mais a leitura e a codificação do anexo, com margem. */
 export const LEASE_MS = 60_000;
@@ -50,16 +50,16 @@ export class EmailDispatchService {
     for (let i = 0; i < companyIds.length; i += MAX_CONTEXT_COMPANIES) {
       const chunk = companyIds.slice(i, i + MAX_CONTEXT_COMPANIES);
       usable.push(...await runWithContext({ kind: 'job', userId: authorId, companyIds: chunk }, () =>
-        this.database.db.select({ id: companies.id }).from(companies).where(and(inArray(companies.id, chunk), companyAvailable(companies.id)))));
+        this.database.db.select({ id: companies.id }).from(companies).where(and(inArray(companies.id, chunk), companyOperational(companies.id)))));
     }
     return usable;
   }
 
   private async authorMembership(companyId: string, authorId: string) {
     const [member] = await runWithContext({ kind: 'job', userId: authorId, companyIds: [companyId] }, () =>
-      this.database.db.select({ id: companyUsers.userId, ownerUserId: accounts.ownerUserId }).from(companyUsers)
+      this.database.db.select({ id: companyUsers.userId, ownerUserId: accounts.ownerUserId, operational: sql<boolean>`${companyOperational(companies.id)}` }).from(companyUsers)
         .innerJoin(companies, eq(companies.id, companyUsers.companyId)).innerJoin(accounts, eq(accounts.id, companies.accountId))
-        .where(and(eq(companyUsers.companyId, companyId), eq(companyUsers.userId, authorId), eq(companyUsers.status, 'ACTIVE'), eq(companies.status, 'ACTIVE'), companyAvailable(companies.id)))
+        .where(and(eq(companyUsers.companyId, companyId), eq(companyUsers.userId, authorId), eq(companyUsers.status, 'ACTIVE'), eq(companies.status, 'ACTIVE'), companyReadable(companies.id)))
         .limit(1));
     return member;
   }
@@ -92,6 +92,11 @@ export class EmailDispatchService {
       if (companyId && authorId) {
         const member = await this.authorMembership(companyId, authorId);
         if (!member) return finish('company_access_revoked');
+        // Spec Planos 11.4: o envio da empresa só leitura é cancelado (UNKNOWN se pode já ter saído), com o código COMPANY_READ_ONLY.
+        if (!member.operational) {
+          await tx.update(emailMessages).set({ sendStatus: row.mayHaveSent ? 'UNKNOWN' : 'CANCELED', lastErrorCode: 'COMPANY_READ_ONLY', leaseToken: null, leaseUntil: null, ...(row.mayHaveSent ? {} : { encryptedPayload: null, encryptionKeyId: null }), updatedAt: now }).where(eq(emailMessages.id, row.id));
+          return null;
+        }
         if (['MESSAGE', 'TEST'].includes(row.purpose) && member.ownerUserId !== authorId) return finish('send_permission_revoked');
       }
       const config = this.provider.config;

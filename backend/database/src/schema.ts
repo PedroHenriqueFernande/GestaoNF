@@ -91,7 +91,7 @@ export const emailMessages = pgTable('email_messages', {
   check('email_messages_delivery_status_chk', sql`${t.deliveryStatus} IN ('PENDING','SENT','DELAYED','DELIVERED','FAILED','SUPPRESSED','BOUNCED','COMPLAINED')`),
   check('email_messages_attempts_chk', sql`${t.attempts} >= 0`),
   check('email_messages_accepted_chk', sql`${t.sendStatus} <> 'ACCEPTED' OR (${t.providerEmailId} IS NOT NULL AND ${t.acceptedAt} IS NOT NULL)`),
-  check('email_messages_account_purpose_chk', sql`(${t.companyId} IS NULL) = (${t.purpose} IN ('SIGNUP_CODE','SIGNUP_EXISTING_ACCOUNT','PASSWORD_RESET','PASSWORD_CHANGED'))`),
+  check('email_messages_account_purpose_chk', sql`(${t.companyId} IS NULL) = (${t.purpose} IN ('SIGNUP_CODE','SIGNUP_EXISTING_ACCOUNT','PASSWORD_RESET','PASSWORD_CHANGED','BILLING_ALERT'))`),
   check('email_messages_account_author_chk', sql`(${t.companyId} IS NULL) = (${t.createdByUserId} IS NULL)`),
   check('email_messages_sensitive_source_chk', sql`${t.invitationId} IS NULL OR ${t.sensitiveRef} IS NULL`),
   uniqueIndex('email_messages_account_request_uq').on(t.requestKey).where(sql`${t.companyId} IS NULL`),
@@ -153,7 +153,7 @@ export const accountSubscriptions = pgTable('account_subscriptions', {
   source: varchar('source', { length: 16 }).default('PENDING').notNull(),
   version: integer('version').default(1).notNull(),
   ...timestamps,
-}, t => [check('account_subscriptions_status_chk', sql`${t.status} IN ('PENDING','ACTIVE','SUSPENDED','CANCELED')`), check('account_subscriptions_limit_chk', sql`${t.additionalUsersPerCompany} >= 0`), check('account_subscriptions_source_chk', sql`${t.source} IN ('PENDING','LEGACY_DEV','BILLING','MANUAL')`), check('account_subscriptions_period_chk', sql`${t.status} <> 'ACTIVE' OR ${t.source} = 'LEGACY_DEV' OR ${t.currentPeriodEndsAt} IS NOT NULL`)]);
+}, t => [check('account_subscriptions_status_chk', sql`${t.status} IN ('PENDING','ACTIVE','SUSPENDED','CANCELED')`), check('account_subscriptions_limit_chk', sql`${t.additionalUsersPerCompany} >= 0`), check('account_subscriptions_source_chk', sql`${t.source} IN ('PENDING','LEGACY_DEV','BILLING','MANUAL','PLANS')`), check('account_subscriptions_period_chk', sql`${t.status} <> 'ACTIVE' OR ${t.source} IN ('LEGACY_DEV','PLANS') OR ${t.currentPeriodEndsAt} IS NOT NULL`)]);
 
 export const userInvitations = pgTable('user_invitations', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -2576,3 +2576,185 @@ export const supportActions = pgTable(
     check('support_actions_status_chk', sql`${table.status} IN ('PENDING', 'CONFIRMED', 'CANCELED', 'EXPIRED', 'FAILED')`),
   ],
 );
+
+// Planos e Cobrança (Spec Planos e Cobrança seção 7). Sem RLS nesta entrega (11.6): acesso só pelo módulo billing.
+// 24900 = PLAN_PRICE_CENTS (backend/src/billing); o SQL não importa o código.
+export const companyPlans = pgTable('company_plans', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  accountId: uuid('account_id').notNull().references(() => accounts.id, { onDelete: 'restrict' }),
+  companyId: uuid('company_id'),
+  taxId: varchar('tax_id', { length: 14 }),
+  taxIdException: boolean('tax_id_exception').default(false).notNull(),
+  requestedTradeName: varchar('requested_trade_name', { length: 200 }),
+  state: varchar('state', { length: 16 }).notNull(),
+  debitMode: varchar('debit_mode', { length: 16 }).notNull().default('MANUAL'),
+  anchorDay: smallint('anchor_day'),
+  paidThroughDate: date('paid_through_date'),
+  currentDueDate: date('current_due_date'),
+  accessUntil: timestamp('access_until', { withTimezone: true }),
+  endsAt: timestamp('ends_at', { withTimezone: true }),
+  cancelRequestedAt: timestamp('cancel_requested_at', { withTimezone: true }),
+  cancelRequestedBy: uuid('cancel_requested_by').references((): AnyPgColumn => users.id, { onDelete: 'restrict' }),
+  canceledAt: timestamp('canceled_at', { withTimezone: true }),
+  expiredAt: timestamp('expired_at', { withTimezone: true }),
+  exemptReason: text('exempt_reason'),
+  asaasCustomerId: varchar('asaas_customer_id', { length: 40 }),
+  activeAuthorizationId: uuid('active_authorization_id').references((): AnyPgColumn => billingPixAuthorizations.id, { onDelete: 'restrict' }),
+  createdByUserId: uuid('created_by_user_id').notNull().references((): AnyPgColumn => users.id, { onDelete: 'restrict' }),
+  version: integer('version').default(1).notNull(),
+  ...timestamps,
+}, t => [
+  foreignKey({ name: 'company_plans_company_fk', columns: [t.accountId, t.companyId], foreignColumns: [companies.accountId, companies.id] }).onDelete('restrict'),
+  unique('company_plans_asaas_customer_uq').on(t.asaasCustomerId),
+  uniqueIndex('company_plans_company_current_uq').on(t.companyId).where(sql`${t.state} IN ('PENDING','ACTIVE','EXEMPT')`),
+  uniqueIndex('company_plans_tax_id_current_uq').on(t.taxId).where(sql`${t.state} IN ('PENDING','ACTIVE','EXEMPT') AND NOT ${t.taxIdException}`),
+  index('company_plans_company_idx').on(t.companyId),
+  index('company_plans_account_idx').on(t.accountId),
+  index('company_plans_due_idx').on(t.state, t.currentDueDate),
+  index('company_plans_ends_idx').on(t.state, t.endsAt),
+  index('company_plans_created_idx').on(t.state, t.createdAt),
+  check('company_plans_state_chk', sql`${t.state} IN ('PENDING','ACTIVE','EXEMPT','CANCELED','EXPIRED')`),
+  check('company_plans_debit_mode_chk', sql`${t.debitMode} IN ('AUTOMATIC','MANUAL')`),
+  check('company_plans_anchor_day_chk', sql`${t.anchorDay} IS NULL OR ${t.anchorDay} BETWEEN 1 AND 31`),
+  // CNPJ ou CPF: o checkout só aceita CNPJ (validação na aplicação), mas o banco aceita CPF para exceções do Pedro via SQL.
+  check('company_plans_tax_id_chk', sql`${t.taxId} IS NULL OR ${t.taxId} ~ '^[A-Z0-9]{12}[0-9]{2}$' OR ${t.taxId} ~ '^[0-9]{11}$'`),
+  check('company_plans_tax_id_required_chk', sql`${t.taxId} IS NOT NULL OR ${t.state} = 'EXEMPT'`),
+  // coalesce: sem ele, nome NULL tornaria o CHECK nulo, e CHECK nulo passa.
+  check('company_plans_pending_name_chk', sql`${t.state} <> 'PENDING' OR ${t.companyId} IS NOT NULL OR coalesce(length(btrim(${t.requestedTradeName})), 0) > 0`),
+  check('company_plans_active_chk', sql`${t.state} <> 'ACTIVE' OR (${t.anchorDay} IS NOT NULL AND ${t.paidThroughDate} IS NOT NULL AND ${t.currentDueDate} IS NOT NULL AND ${t.accessUntil} IS NOT NULL AND ${t.debitMode} IS NOT NULL)`),
+  check('company_plans_canceled_chk', sql`${t.state} <> 'CANCELED' OR ${t.canceledAt} IS NOT NULL`),
+  check('company_plans_due_chk', sql`${t.currentDueDate} >= ${t.paidThroughDate}`),
+]);
+
+/** Idempotência do checkout (Spec 7): a chave vale por titular e é gravada também quando o plano é reaproveitado. */
+export const billingCheckoutRequests = pgTable('billing_checkout_requests', {
+  userId: uuid('user_id').notNull().references((): AnyPgColumn => users.id, { onDelete: 'restrict' }),
+  requestKey: varchar('request_key', { length: 200 }).notNull(),
+  requestHash: char('request_hash', { length: 64 }).notNull(),
+  planId: uuid('plan_id').notNull().references((): AnyPgColumn => companyPlans.id, { onDelete: 'restrict' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, t => [
+  primaryKey({ name: 'billing_checkout_requests_pk', columns: [t.userId, t.requestKey] }),
+  index('billing_checkout_requests_plan_idx').on(t.planId),
+]);
+
+export const billingCharges = pgTable('billing_charges', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  planId: uuid('plan_id').notNull().references((): AnyPgColumn => companyPlans.id, { onDelete: 'restrict' }),
+  periodDueDate: date('period_due_date').notNull(),
+  kind: varchar('kind', { length: 16 }).notNull(),
+  status: varchar('status', { length: 24 }).notNull(),
+  amountCents: integer('amount_cents').notNull(),
+  asaasPaymentId: varchar('asaas_payment_id', { length: 40 }),
+  asaasAuthorizationId: varchar('asaas_authorization_id', { length: 64 }),
+  asaasInstructionId: varchar('asaas_instruction_id', { length: 64 }),
+  retryCount: smallint('retry_count').default(0).notNull(),
+  nextRetryDate: date('next_retry_date'),
+  qrPayload: text('qr_payload'),
+  qrExpiresAt: timestamp('qr_expires_at', { withTimezone: true }),
+  paidAt: timestamp('paid_at', { withTimezone: true }),
+  paymentDate: date('payment_date'),
+  duplicateOfChargeId: uuid('duplicate_of_charge_id').references((): AnyPgColumn => billingCharges.id, { onDelete: 'restrict' }),
+  requestKey: varchar('request_key', { length: 200 }),
+  requestHash: char('request_hash', { length: 64 }),
+  requestedByUserId: uuid('requested_by_user_id').references((): AnyPgColumn => users.id, { onDelete: 'restrict' }),
+  lastError: text('last_error'),
+  version: integer('version').default(1).notNull(),
+  ...timestamps,
+}, t => [
+  unique('billing_charges_asaas_payment_uq').on(t.asaasPaymentId),
+  uniqueIndex('billing_charges_open_period_uq').on(t.planId, t.periodDueDate).where(sql`${t.status} IN ('CREATING','UNKNOWN','AWAITING_PAYMENT')`),
+  uniqueIndex('billing_charges_paid_period_uq').on(t.planId, t.periodDueDate).where(sql`${t.status} = 'PAID'`),
+  uniqueIndex('billing_charges_request_uq').on(t.planId, t.requestKey).where(sql`${t.requestKey} IS NOT NULL`),
+  index('billing_charges_status_updated_idx').on(t.status, t.updatedAt),
+  index('billing_charges_status_retry_idx').on(t.status, t.nextRetryDate),
+  check('billing_charges_kind_chk', sql`${t.kind} IN ('FIRST','MANUAL','AUTOMATIC','FALLBACK')`),
+  check('billing_charges_status_chk', sql`${t.status} IN ('CREATING','UNKNOWN','AWAITING_PAYMENT','EXPIRED','FORGIVING','FORGIVEN','PAID','CANCELED','FAILED','DUPLICATE_REFUNDING','REFUNDED','REFUND_FAILED')`),
+  check('billing_charges_amount_chk', sql`${t.amountCents} = 24900`),
+  check('billing_charges_retry_chk', sql`${t.retryCount} BETWEEN 0 AND 3`),
+  check('billing_charges_request_chk', sql`(${t.requestKey} IS NULL) = (${t.requestHash} IS NULL)`),
+  check('billing_charges_paid_chk', sql`${t.status} <> 'PAID' OR (${t.paidAt} IS NOT NULL AND ${t.asaasPaymentId} IS NOT NULL)`),
+]);
+
+export const billingPixAuthorizations = pgTable('billing_pix_authorizations', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  planId: uuid('plan_id').notNull().references((): AnyPgColumn => companyPlans.id, { onDelete: 'restrict' }),
+  chargeId: uuid('charge_id').notNull().references((): AnyPgColumn => billingCharges.id, { onDelete: 'restrict' }),
+  asaasAuthorizationId: varchar('asaas_authorization_id', { length: 64 }),
+  contractId: varchar('contract_id', { length: 35 }).notNull(),
+  status: varchar('status', { length: 16 }).notNull(),
+  startDate: date('start_date').notNull(),
+  cancellationReason: varchar('cancellation_reason', { length: 80 }),
+  activatedAt: timestamp('activated_at', { withTimezone: true }),
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+  ...timestamps,
+}, t => [
+  unique('billing_pix_authorizations_asaas_uq').on(t.asaasAuthorizationId),
+  unique('billing_pix_authorizations_contract_uq').on(t.contractId),
+  uniqueIndex('billing_pix_authorizations_plan_active_uq').on(t.planId).where(sql`${t.status} = 'ACTIVE'`),
+  index('billing_pix_authorizations_plan_idx').on(t.planId),
+  check('billing_pix_authorizations_status_chk', sql`${t.status} IN ('CREATING','UNKNOWN','CREATED','ACTIVE','REFUSED','CANCELLED','EXPIRED')`),
+]);
+
+export const billingWebhookEvents = pgTable('billing_webhook_events', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  providerEventId: varchar('provider_event_id', { length: 80 }).notNull(),
+  eventType: varchar('event_type', { length: 80 }).notNull(),
+  resourceType: varchar('resource_type', { length: 16 }).notNull(),
+  resourceId: varchar('resource_id', { length: 64 }),
+  payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
+  state: varchar('state', { length: 16 }).default('PENDING').notNull(),
+  attempts: integer('attempts').default(0).notNull(),
+  nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).defaultNow().notNull(),
+  processedAt: timestamp('processed_at', { withTimezone: true }),
+  lastError: text('last_error'),
+  receivedAt: timestamp('received_at', { withTimezone: true }).defaultNow().notNull(),
+}, t => [
+  unique('billing_webhook_events_provider_event_uq').on(t.providerEventId),
+  index('billing_webhook_events_dispatch_idx').on(t.state, t.nextAttemptAt),
+  index('billing_webhook_events_retention_idx').on(t.state, t.processedAt),
+  check('billing_webhook_events_state_chk', sql`${t.state} IN ('PENDING','PROCESSED','IGNORED','FAILED')`),
+  check('billing_webhook_events_resource_chk', sql`${t.resourceType} IN ('PAYMENT','AUTHORIZATION','INSTRUCTION','OTHER')`),
+  check('billing_webhook_events_attempts_chk', sql`${t.attempts} >= 0`),
+]);
+
+export const billingEffects = pgTable('billing_effects', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  planId: uuid('plan_id').notNull().references((): AnyPgColumn => companyPlans.id, { onDelete: 'restrict' }),
+  chargeId: uuid('charge_id').references((): AnyPgColumn => billingCharges.id, { onDelete: 'restrict' }),
+  authorizationId: uuid('authorization_id').references((): AnyPgColumn => billingPixAuthorizations.id, { onDelete: 'restrict' }),
+  type: varchar('type', { length: 32 }).notNull(),
+  payload: jsonb('payload').$type<Record<string, unknown>>().default(sql`'{}'::jsonb`).notNull(),
+  state: varchar('state', { length: 16 }).default('PENDING').notNull(),
+  attempts: integer('attempts').default(0).notNull(),
+  availableAt: timestamp('available_at', { withTimezone: true }).defaultNow().notNull(),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+  lastError: text('last_error'),
+  ...timestamps,
+}, t => [
+  uniqueIndex('billing_effects_pending_uq').on(t.type, t.chargeId).where(sql`${t.state} = 'PENDING'`),
+  // CANCEL_AUTHORIZATION não tem cobrança: sem este índice, charge_id NULL nunca colide e o cancelamento duplica.
+  uniqueIndex('billing_effects_pending_authorization_uq').on(t.type, t.authorizationId).where(sql`${t.state} = 'PENDING'`),
+  check('billing_effects_target_chk', sql`(${t.type} = 'CANCEL_AUTHORIZATION' AND ${t.authorizationId} IS NOT NULL AND ${t.chargeId} IS NULL)
+    OR (${t.type} <> 'CANCEL_AUTHORIZATION' AND ${t.chargeId} IS NOT NULL AND ${t.authorizationId} IS NULL)`),
+  index('billing_effects_dispatch_idx').on(t.state, t.availableAt),
+  check('billing_effects_type_chk', sql`${t.type} IN ('DELETE_PAYMENT','CANCEL_AUTHORIZATION','REFUND_PAYMENT','REQUEST_RETRY','CREATE_INSTRUCTION')`),
+  check('billing_effects_state_chk', sql`${t.state} IN ('PENDING','DONE','FAILED')`),
+  check('billing_effects_attempts_chk', sql`${t.attempts} >= 0`),
+]);
+
+/** Histórico imutável do plano: o trigger da 0083 recusa UPDATE e DELETE. */
+export const billingPlanEvents = pgTable('billing_plan_events', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  planId: uuid('plan_id').notNull().references((): AnyPgColumn => companyPlans.id, { onDelete: 'restrict' }),
+  chargeId: uuid('charge_id').references((): AnyPgColumn => billingCharges.id, { onDelete: 'restrict' }),
+  eventType: varchar('event_type', { length: 60 }).notNull(),
+  actor: varchar('actor', { length: 16 }).notNull(),
+  actorUserId: uuid('actor_user_id').references((): AnyPgColumn => users.id, { onDelete: 'restrict' }),
+  data: jsonb('data').$type<Record<string, unknown>>().default(sql`'{}'::jsonb`).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, t => [
+  index('billing_plan_events_plan_idx').on(t.planId, t.createdAt),
+  check('billing_plan_events_actor_chk', sql`${t.actor} IN ('USER','SYSTEM','WEBHOOK','SQL')`),
+  check('billing_plan_events_actor_user_chk', sql`${t.actor} <> 'USER' OR ${t.actorUserId} IS NOT NULL`),
+]);

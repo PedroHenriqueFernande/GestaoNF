@@ -182,7 +182,7 @@ export class CertificateService {
   }
 
   async install(companyId: string, userId: string, pfx: Buffer, passphrase: string) {
-    await requireMembershipPermission(this.database.db, userId, companyId, 'company.certificate', 'POST /fiscal/certificate');
+    await requireMembershipPermission(this.database.db, userId, companyId, 'company.certificate', 'POST /fiscal/certificate', 'write');
     if (!passphrase || passphrase.length > 1024) throw new BadRequestException('Informe a senha do certificado.');
     const details = readPfx(pfx, passphrase);
     const id = randomUUID();
@@ -190,7 +190,7 @@ export class CertificateService {
       const encryptedPayload = this.encrypt(companyId, id, details.pfx, passphrase);
       await this.database.db.transaction(async (tx) => {
         await tx.execute(sql`SELECT id FROM companies WHERE id = ${companyId} FOR UPDATE`);
-        await requireMembershipPermission(tx, userId, companyId, 'company.certificate', 'POST /fiscal/certificate');
+        await requireMembershipPermission(tx, userId, companyId, 'company.certificate', 'POST /fiscal/certificate', 'write');
         const [company] = await tx.select({ kind: companies.kind, taxId: companies.taxId, countryCode: companies.countryCode })
           .from(companies).where(and(eq(companies.id, companyId), eq(companies.status, 'ACTIVE'))).limit(1);
         if (!company) throw new NotFoundException('Empresa não encontrada.');
@@ -215,7 +215,7 @@ export class CertificateService {
   async disable(companyId: string, userId: string) {
     await this.database.db.transaction(async (tx) => {
       await tx.execute(sql`SELECT id FROM companies WHERE id = ${companyId} FOR UPDATE`);
-      await requireMembershipPermission(tx, userId, companyId, 'company.certificate', 'DELETE /fiscal/certificate');
+      await requireMembershipPermission(tx, userId, companyId, 'company.certificate', 'DELETE /fiscal/certificate', 'write');
       const [row] = await tx.update(companyFiscalCertificates).set({ status: 'DISABLED', encryptedPayload: null, disabledAt: new Date() })
         .where(and(eq(companyFiscalCertificates.companyId, companyId), eq(companyFiscalCertificates.status, 'ACTIVE'))).returning({ id: companyFiscalCertificates.id });
       if (!row) throw new NotFoundException('Nenhum certificado ativo nesta empresa.');

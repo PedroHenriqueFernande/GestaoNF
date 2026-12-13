@@ -9,5 +9,5 @@ export type { Selection, SelectionChange, TopicState } from './selection.js';
 export { REPORT_OPTION_PERMISSION, REPORT_PERMISSIONS, reportExportPermission } from './reports.js';
 export type { ReportPermissionType } from './reports.js';
 
-export { SCREENS, SCREEN_IDS, canOpenScreen } from './screens.js';
+export { SCREENS, SCREEN_IDS, SCREEN_PERMISSIONS, canOpenScreen } from './screens.js';
 export type { ScreenGroup, ScreenId, ScreenRequirement, ScreenViewer } from './screens.js';

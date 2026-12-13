@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Headers, HttpCode, Inject, Param, Post, 
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import type { FastifyReply } from 'fastify';
 import { AccessGuard, CompanyGuard, type RequestContext } from '../auth/access.guard.js';
-import { RequireAnyPermission, RequirePermission } from '../permissions/permission.decorators.js';
+import { Download, ReadOnlySafe, RequireAnyPermission, RequirePermission } from '../permissions/permission.decorators.js';
 import { parseInput } from '../common/validate.js';
 import { NfsePreviewService } from './nfse-preview.service.js';
 import { NfseIssuanceService } from './nfse-issuance.service.js';
@@ -44,6 +44,7 @@ export class NfseController {
   getPreview(@Req() req: RequestContext, @Param('id') id: string) { return this.previews.get(req.companyId!, parseInput(nfseIdSchema, id)); }
 
   @Get('fiscal/nfse/previews/:id/pdf')
+  @Download() // PDF da prévia da NFS-e (Spec Planos 11.3)
   @RequireAnyPermission(['sales.nfse_issue', 'sales.nfse_edit'])
   async pdf(@Req() req: RequestContext, @Param('id') id: string, @Res() reply: FastifyReply) {
     await this.throttle.consumeForUser(req.userId!, 'nfse-pdf');
@@ -64,6 +65,7 @@ export class NfseController {
 
   /** DANFSe das NFS-e autorizadas da venda, gerado do XML oficial. `inline` para abrir no visualizador do navegador. */
   @Get('sales/:saleId/nfse/pdf')
+  @Download() // DANFSe em PDF da venda (Spec Planos 11.3)
   @RequirePermission('sales.access')
   async salePdf(@Req() req: RequestContext, @Param('saleId') saleId: string, @Res() reply: FastifyReply) {
     await this.throttle.consumeForUser(req.userId!, 'nfse-pdf');
@@ -80,6 +82,7 @@ export class NfseController {
   emission(@Req() req: RequestContext, @Param('id') id: string) { return this.issuance.get(req.companyId!, parseInput(nfseIdSchema, id)); }
 
   @Post('fiscal/nfse/dps/:id/reconcile')
+  @ReadOnlySafe() // RN-26: reconciliar NFS-e já pedida não emite nada
   @RequireAnyPermission(['sales.nfse_issue', 'sales.nfse_edit'])
   @HttpCode(202)
   reconcile(@Req() req: RequestContext, @Param('id') id: string) { return this.issuance.resume(req.companyId!, req.userId!, parseInput(nfseIdSchema, id)); }
@@ -107,11 +110,13 @@ export class NfseController {
   documentEvent(@Req() req: RequestContext, @Param('id') id: string) { return this.actions.getEvent(req.companyId!, parseInput(nfseIdSchema, id)); }
 
   @Post('fiscal/nfse/document-events/:id/reconcile')
+  @ReadOnlySafe() // RN-26: reconciliar NFS-e já pedida não emite nada
   @RequireAnyPermission(['sales.nfse_cancel', 'sales.nfse_edit'])
   @HttpCode(202)
   reconcileEvent(@Req() req: RequestContext, @Param('id') id: string) { return this.actions.reconcileEvent(req.companyId!, req.userId!, parseInput(nfseIdSchema, id)); }
 
   @Get('fiscal/nfse/documents/:id/xml')
+  @Download() // XML da NFS-e (Spec Planos 11.3)
   @RequirePermission('sales.access')
   async xml(@Req() req: RequestContext, @Param('id') id: string, @Res() reply: FastifyReply) {
     const document = await this.issuance.document(req.companyId!, parseInput(nfseIdSchema, id));

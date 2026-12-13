@@ -26,6 +26,8 @@ export type ReadTool = {
   scope?: 'CONVERSATION';
   /** O orquestrador aplica o limite de documentos do turno antes de executar a ferramenta. */
   sendsDocument?: true;
+  /** Entrega arquivo (PDF, XML, CSV): fora do catálogo em empresa só leitura (Spec Planos 11.5). */
+  delivers?: 'file';
   /** Quantos documentos a chamada pode gerar (padrão 1). O orquestrador recusa antes de rodar se passar do limite do turno (D21). */
   documentCost?(args: unknown): number;
   run(ctx: ExecutionContext, args: unknown): Promise<ToolResult>;

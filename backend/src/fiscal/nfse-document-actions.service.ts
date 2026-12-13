@@ -32,7 +32,7 @@ export class NfseDocumentActionsService {
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(NfsePreviewService) private readonly previews: NfsePreviewService) {}
 
   async requestCancellation(companyId: string, userId: string, documentId: string, key: string, input: NfseCancelInput) {
-    await requireMembershipPermission(this.database.db, userId, companyId, 'sales.nfse_cancel', 'POST /fiscal/nfse/documents/:id/cancel');
+    await requireMembershipPermission(this.database.db, userId, companyId, 'sales.nfse_cancel', 'POST /fiscal/nfse/documents/:id/cancel', 'write');
     const requestHash = cancellationHash(documentId, input);
     const [previous] = await this.database.db.select().from(nfseDocumentEvents).where(and(eq(nfseDocumentEvents.companyId, companyId), eq(nfseDocumentEvents.requestKey, key))).limit(1);
     if (previous) {
@@ -77,7 +77,7 @@ export class NfseDocumentActionsService {
 
   /** Opens a substitution: the sale becomes editable and the next emission replaces this note. */
   async openSubstitution(companyId: string, userId: string, documentId: string, input: NfseSubstitutionInput) {
-    await requireMembershipPermission(this.database.db, userId, companyId, 'sales.nfse_edit', 'POST /fiscal/nfse/documents/:id/substitution');
+    await requireMembershipPermission(this.database.db, userId, companyId, 'sales.nfse_edit', 'POST /fiscal/nfse/documents/:id/substitution', 'write');
     return this.database.db.transaction(tx => this.openSubstitutionInTx(tx, companyId, userId, documentId, input));
   }
 
@@ -105,7 +105,7 @@ export class NfseDocumentActionsService {
    * would produce today must be identical to the ones the authorized note was issued with.
    */
   async discardSubstitution(companyId: string, userId: string, documentId: string) {
-    await requireMembershipPermission(this.database.db, userId, companyId, 'sales.nfse_edit', 'DELETE /fiscal/nfse/documents/:id/substitution');
+    await requireMembershipPermission(this.database.db, userId, companyId, 'sales.nfse_edit', 'DELETE /fiscal/nfse/documents/:id/substitution', 'write');
     await this.database.db.transaction(async tx => {
       const context = await this.lockDocument(tx, companyId, documentId);
       if (context.document.status !== 'AUTHORIZED' || !context.document.substitutionReasonCode) throw new ConflictException({ code: 'SUBSTITUTION_NOT_OPEN', message: 'Não há substituição aberta para esta NFS-e.' });
@@ -132,7 +132,7 @@ export class NfseDocumentActionsService {
 
   async reconcileEvent(companyId: string, userId: string, id: string) {
     // Único tipo de evento de documento hoje é o cancelamento (nfse_document_events_type_chk).
-    await requireMembershipPermission(this.database.db, userId, companyId, 'sales.nfse_cancel', 'POST /fiscal/nfse/document-events/:id/reconcile');
+    await requireMembershipPermission(this.database.db, userId, companyId, 'sales.nfse_cancel', 'POST /fiscal/nfse/document-events/:id/reconcile', 'read');
     const [event] = await this.database.db.select().from(nfseDocumentEvents).where(and(eq(nfseDocumentEvents.companyId, companyId), eq(nfseDocumentEvents.id, id))).limit(1);
     if (!event) throw new NotFoundException('Evento fiscal não encontrado.');
     if (!['PENDING', 'READY', 'SENDING', 'UNKNOWN'].includes(event.status)) throw new ConflictException('Este cancelamento já tem resultado definitivo.');

@@ -14,7 +14,7 @@ import type { ProposalList, ProposalPrefill } from './proposal.schemas.js';
 export class ProposalReadService {
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(CrmPolicyService) private readonly policy: CrmPolicyService) {}
   async list(ctx: CrmContext, input: ProposalList) {
-    const a = await this.policy.access(ctx);
+    const a = await this.policy.access(ctx, 'read');
     return this.page(this.listConditions([a.companyId], input), input);
   }
   overview(companyIds: readonly string[], input: ProposalList) {
@@ -54,7 +54,7 @@ export class ProposalReadService {
     return { items: items.map(({ proposal: { issuedSnapshot: _s, issuedHash: _h, ...p }, ...rest }) => ({ ...p, ...rest, proposalCode: proposalCode(p.proposalNumber) })), total: summary.total, summary, limit: input.limit, offset: input.offset };
   }
   async prefill(ctx: CrmContext, input: ProposalPrefill) {
-    const db = this.database.db, a = await this.policy.access(ctx);
+    const db = this.database.db, a = await this.policy.access(ctx, 'read');
     if (!input.opportunityId) {
       if (input.contactId) {
         const contact = await this.policy.contact(a, input.contactId);

@@ -3,7 +3,7 @@ import { ALL_PERMISSIONS, type PermissionKey } from '@gestaonf/permissions';
 import { AccountOwnerRequiredException, assertPolicy, toolAllowed, toolPolicy, type Actor } from '../src/permissions/actor.js';
 
 const actor = (accountOwner: boolean, permissions: readonly PermissionKey[] = []): Actor =>
-  ({ userId: 'u', companyId: 'c', accountId: 'a', accountOwner, permissions: new Set(permissions) });
+  ({ userId: 'u', companyId: 'c', accountId: 'a', accountOwner, permissions: new Set(permissions), access: 'OPERATIONAL' });
 
 describe('toolPolicy (Spec C1 D1, T1)', () => {
   it("'ACCOUNT_OWNER' vira a política de titular, nunca uma chave de permissão", () => {

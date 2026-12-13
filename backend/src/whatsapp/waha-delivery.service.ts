@@ -11,6 +11,7 @@ import { RESPONSE_WINDOW_MS, UNKNOWN_AFTER_MS, wahaDeferMs } from './waha-timing
 import { WahaClient, WahaTransientError } from './waha.client.js';
 import { WhatsAppConnectionService, PROVIDER_DEACTIVATED } from './whatsapp-connection.service.js';
 import { WhatsAppLinkService } from './whatsapp-link.service.js';
+import { DOCUMENT_READ_ONLY, documentAllowed } from './whatsapp-document-access.js';
 import { documentMimeType, isStagedDocument, type OutboundMimeType } from './whatsapp-outbound.service.js';
 import { WAHA_DELIVERY_UNCONFIRMED, type DispatchResult, type OutboundOps, type OutboundRow, type SendJob, type SendResult } from './whatsapp-delivery.types.js';
 
@@ -93,6 +94,8 @@ export class WahaDeliveryService {
       if (!type) return this.failTerminal(job, message, 'WAHA_DOCUMENT_UNSUPPORTED');
       mimetype = type;
       if (!message.linkId || !message.companyId || !message.conversationId || !message.activationId) return this.failTerminal(job, message, 'WAHA_STAGING_UNAVAILABLE');
+      // Spec Planos RN-23: arquivo enfileirado antes do bloqueio não sai de empresa só leitura.
+      if (!(await documentAllowed(this.database, message))) { await ops.cancel(DOCUMENT_READ_ONLY); return; }
       try {
         pdf = await this.staging.open(document.stagingId, {
           outboundMessageId: message.id, connectionId: message.connectionId, activationId: message.activationId, companyId: message.companyId,

@@ -60,7 +60,7 @@ export class FinanceManualService {
     try {
       const { result, applied } = await this.database.db.transaction(async (tx) => {
         const authorize = async () => {
-          await requireMembershipPolicy(tx, userId, companyId, { kind: 'all', keys: permissions }, entry);
+          await requireMembershipPolicy(tx, userId, companyId, { kind: 'all', keys: permissions }, entry, 'write');
         };
         await authorize();
         const proposed = await prepare(tx);

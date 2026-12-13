@@ -42,6 +42,7 @@ export function createXmlWhatsappTool(exports: NfseXmlExportService, delivery: N
     name: 'enviar_xmls_whatsapp',
     permission: 'fiscal.xml_export',
     sendsDocument: true,
+    delivers: 'file',
     description: 'Gera a pasta compactada (zip) com os XMLs das NFS-e de produção autorizadas de um mês da empresa desta conversa e a envia ao próprio usuário junto com a resposta. Só use com ano e mês ditos pelo usuário; se ele não disser o mês, pergunte antes. Não envia para outras pessoas.',
     parameters: monthParameters,
     async run(ctx, raw) {

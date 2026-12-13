@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useReadOnlyCompanyIds } from '../billing/useReadOnlyCompanyIds';
 import type { FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Bell, CalendarDays, ChevronLeft, ChevronRight, Plus, RefreshCw, Settings2, X } from 'lucide-react';
@@ -29,6 +30,7 @@ export function AgendaPage({ user }: { user: User }) {
   const client = useQueryClient();
   const [url, setUrl] = useSearchParams();
   const companies = useQuery({ queryKey: ['companies'], queryFn: api.companies });
+  const readOnly = useReadOnlyCompanyIds();
   const eligible = companies.data && companiesWithPermissions(companies.data, ['agenda.access']);
   const companyFilter = useCompanyFilter(user.id, 'agenda', eligible, 'consolidated');
   const { scope } = companyFilter;
@@ -124,7 +126,7 @@ export function AgendaPage({ user }: { user: User }) {
     return item && canReschedule(item) && dateInZone(item.startsAt, timezone) !== day ? item : null;
   }
   function renderMeeting(item: Meeting) {
-    return <MeetingCard key={item.id} item={item} timezone={timezone} companyName={multiple ? companyById.get(item.companyId)?.tradeName : undefined}
+    return <MeetingCard key={item.id} item={item} timezone={timezone} readOnly={readOnly.has(item.companyId)} companyName={multiple ? companyById.get(item.companyId)?.tradeName : undefined}
       canDrag={canReschedule(item)} isDragging={draggedMeetingId === item.id}
       onDragStart={(event) => {
         if (!canReschedule(item)) { event.preventDefault(); return; }
@@ -214,12 +216,12 @@ export function AgendaPage({ user }: { user: User }) {
   </WorkspaceLayout>;
 }
 
-function MeetingCard({ item, timezone, companyName, canDrag, isDragging, onDragStart, onDragEnd, onOpen }: {
-  item: Meeting; timezone: string; companyName?: string; canDrag: boolean; isDragging: boolean;
+function MeetingCard({ item, timezone, companyName, readOnly, canDrag, isDragging, onDragStart, onDragEnd, onOpen }: {
+  item: Meeting; timezone: string; companyName?: string; readOnly: boolean; canDrag: boolean; isDragging: boolean;
   onDragStart: React.DragEventHandler<HTMLButtonElement>; onDragEnd: () => void; onOpen: () => void;
 }) {
   const time = new Intl.DateTimeFormat('pt-BR', { timeZone: timezone, hour: '2-digit', minute: '2-digit' }).format(new Date(item.startsAt));
-  return <button type="button" className={`agenda-card agenda-card--${item.status.toLowerCase()}${isDragging ? ' is-dragging' : ''}`}
+  return <button type="button" className={`agenda-card agenda-card--${item.status.toLowerCase()}${isDragging ? ' is-dragging' : ''}${readOnly ? ' is-readonly' : ''}`}
     draggable={canDrag} onDragStart={onDragStart} onDragEnd={onDragEnd}
     title={canDrag ? 'Arraste para reagendar em outro dia' : undefined}
     onClick={onOpen} aria-label={`Abrir reunião com ${item.lead.name}, ${formatMeetingTime(item.startsAt, timezone)}${companyName ? `, ${companyName}` : ''}`}>

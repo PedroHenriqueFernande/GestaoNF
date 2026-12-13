@@ -61,6 +61,7 @@ import { WhatsAppOutboundService } from '../src/whatsapp/whatsapp-outbound.servi
 import { adminContextDatabaseOf, appDatabaseOf, createHttpApp, createTestDatabase, seedCompany, type TestDb } from './helpers/crm-test-env.js';
 import { asCompany } from './rls/context-kit.js';
 import { seedInvitation, seedPerson, userTablesSnapshot } from './helpers/users-test-kit.js';
+import { seedExemptPlan } from './helpers/billing-seed.js';
 
 // Só o sorteio dos números de pedido é fixo (A, B e B-só); o filtro de empresa não é tocado.
 const { nextOrderCode } = vi.hoisted(() => { let n = 90917; return { nextOrderCode: () => String(n++) }; });
@@ -152,6 +153,7 @@ beforeAll(async () => {
   const [b] = await db.insert(s.companies).values({ accountId, tradeName: 'Empresa B' }).returning();
   companyB = b.id;
   await db.insert(s.companyUsers).values({ companyId: companyB, userId: ownerId, role: 'OWNER' });
+  await seedExemptPlan(db, { accountId, companyId: companyB, ownerId });
 
   // Dados parecidos nas duas empresas: mesmo nome de cliente e de serviço, com e-mail, código e preço próprios.
   [customerA] = await db.insert(s.customers).values({ companyId: companyA, name: 'Roberto Lima', email: A_EMAIL }).returning();

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
+import { useSearchParams } from 'react-router';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Building2, ChevronRight, FileBadge, Plus, Save, X } from 'lucide-react';
 import { PERMISSION_DENIED_MESSAGE } from '@gestaonf/permissions';
@@ -67,6 +68,7 @@ export function CompanyPage({ user }: { user: User }) {
   const savePendingRef = useRef(false);
   const postalLookupVersion = useRef(0);
   const companies = useQuery({ queryKey: ['companies'], queryFn: api.companies });
+  const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {
     if (!toast) return;
@@ -194,6 +196,13 @@ export function CompanyPage({ user }: { user: User }) {
   function newCompany(opener: HTMLElement) { postalLookupVersion.current += 1; setPostalFeedback(''); openerRef.current = opener; setModal({ mode: 'create' }); setForm(emptyForm); setLogoSelection(null); setAutoLogo(null); save.reset(); setToast(''); }
   function openCompany(id: string, opener: HTMLElement) { postalLookupVersion.current += 1; setPostalFeedback(''); openerRef.current = opener; setModal({ mode: 'edit', companyId: id }); setForm(emptyForm); setLogoSelection(null); setAutoLogo(null); save.reset(); setToast(''); }
   function closeModal() { if (!savePendingRef.current) { postalLookupVersion.current += 1; setModal(null); setLogoSelection(null); setAutoLogo(null); save.reset(); } }
+  // Link "Completar cadastro da empresa" (Spec 12.5): abre o cadastro da empresa recém-criada e limpa o parâmetro.
+  const requestedCompany = searchParams.get('empresa');
+  useEffect(() => {
+    if (!requestedCompany || modal !== null || !companies.data?.some((item) => item.id === requestedCompany)) return;
+    openCompany(requestedCompany, document.activeElement instanceof HTMLElement ? document.activeElement : document.body);
+    setSearchParams((previous) => { previous.delete('empresa'); return previous; }, { replace: true });
+  }, [companies.data, requestedCompany, modal]);
 
   // A validação da alíquota é do servidor (fonte única); a tela mostra a mensagem do próprio campo (M3).
   const saveError = save.error instanceof ApiError
@@ -227,7 +236,7 @@ export function CompanyPage({ user }: { user: User }) {
         <header className="company-modal__header"><div><span>{modal.mode === 'create' ? 'NOVA EMPRESA' : 'CADASTRO DA EMPRESA'}</span></div><button type="button" className="company-modal__close" data-workspace-close onClick={closeModal} aria-label="Fechar cadastro" disabled={save.isPending || postalSubmitting}><X size={19} /></button></header>
         {modal.mode === 'edit' && company.isPending && <div className="company-modal__message">Carregando dados da empresa...</div>}
         {modal.mode === 'edit' && company.isError && <div className="company-modal__message" role="alert"><AlertCircle size={18} /> Não foi possível carregar os dados. <button type="button" onClick={() => company.refetch()}>Tentar novamente</button></div>}
-        {(modal.mode === 'create' || company.isSuccess) && <form className="company-form" onSubmit={submit}>
+        {(modal.mode === 'create' || company.isSuccess) && <form className="company-form" data-readonly={companies.data?.find((item) => item.id === editingId)?.access === 'READ_ONLY' ? '' : undefined} onSubmit={submit}>
         <div className="company-form__scroll">
         {!editable && <div className="company-form__readonly">{PERMISSION_DENIED_MESSAGE}</div>}
         <section className="company-form__section company-form__section--single"><div className="company-form__logo-row">{modal.mode === 'create'

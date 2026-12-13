@@ -29,7 +29,7 @@ export class CrmHistoryService {
     }).returning();
   }
   async list(ctx: CrmContext, contactId: string, input: PageInput) {
-    const db = this.database.db, a = await this.policy.access(ctx);
+    const db = this.database.db, a = await this.policy.access(ctx, 'read');
     await this.policy.contact(a, contactId);
     const visibleOpportunity = exists(db.select({ id: crmOpportunities.id }).from(crmOpportunities).where(and(this.policy.opportunityScope(a), eq(crmOpportunities.id, crmActivities.opportunityId))));
     const visibleEntry = exists(db.select({ id: crmLeadEntries.id }).from(crmLeadEntries).where(and(this.policy.entryScope(a), eq(crmLeadEntries.id, crmActivities.entryId))));

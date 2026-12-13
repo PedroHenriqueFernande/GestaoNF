@@ -65,7 +65,7 @@ export class ProposalsService {
     key = parseInput(keySchema, key);
     const namespace = `proposal:${action}:${ctx.userId}`, hash = commandHash(input);
     try {
-      const access = await this.policy.access(ctx, tx);
+      const access = await this.policy.access(ctx, 'write', tx);
       const a: ProposalAccess = ctx.actorType === 'NERO' ? { ...access, actorType: 'NERO', causeReference: ctx.causeReference } : { ...access, actorType: 'USER' };
       await lockKeys(tx, [`crm:command:${a.companyId}:${namespace}:${key}`]);
       const [previous] = await tx.select().from(crmProposalCommands).where(and(eq(crmProposalCommands.companyId, a.companyId), eq(crmProposalCommands.namespace, namespace), eq(crmProposalCommands.idempotencyKey, key))).limit(1);
@@ -178,14 +178,14 @@ export class ProposalsService {
     return recordProposalEventInTx(tx, a, p, kind, before, after, reason);
   }
   async get(ctx: CrmContext, id: string) {
-    const a = await this.policy.access(ctx), p = await this.row(a, id);
+    const a = await this.policy.access(ctx, 'read'), p = await this.row(a, id);
     const [items, [sale]] = await Promise.all([this.database.db.select().from(crmProposalItems).where(and(eq(crmProposalItems.companyId, a.companyId), eq(crmProposalItems.proposalId, id))).orderBy(asc(crmProposalItems.position)),
       this.database.db.select({ id: sales.id, orderCode: sales.orderCode, status: sales.status }).from(sales).where(activeProposalSale(a.companyId, id)).limit(1)]);
     const { issuedSnapshot: _snapshot, issuedHash: _hash, ...proposal } = p;
     return { ...proposal, proposalCode: proposalCode(p.proposalNumber), items, sale: sale ?? null };
   }
   async events(ctx: CrmContext, id: string, limit: number, offset: number) {
-    const a = await this.policy.access(ctx); await this.row(a, id);
+    const a = await this.policy.access(ctx, 'read'); await this.row(a, id);
     const filter = and(eq(crmProposalEvents.companyId, a.companyId), eq(crmProposalEvents.proposalId, id));
     const [items, [total]] = await Promise.all([this.database.db.select().from(crmProposalEvents).where(filter).orderBy(desc(crmProposalEvents.recordedAt), desc(crmProposalEvents.id)).limit(limit).offset(offset), this.database.db.select({ n: count() }).from(crmProposalEvents).where(filter)]);
     return { items: items.map(event => ({ ...event, before: publicEventData(event.before), after: publicEventData(event.after) })), total: total.n, limit, offset };
@@ -193,7 +193,7 @@ export class ProposalsService {
   async update(ctx: CrmContext, id: string, raw: UpdateProposal) {
     const input = parseInput(updateProposalSchema, raw);
     return this.database.db.transaction(async tx => {
-      const a = await this.policy.access(ctx, tx), p = await this.row(a, id, tx, true); this.version(p, input.expectedVersion);
+      const a = await this.policy.access(ctx, 'write', tx), p = await this.row(a, id, tx, true); this.version(p, input.expectedVersion);
       if (p.status !== 'DRAFT') throw new ConflictException('Apenas rascunhos podem ser editados. Duplique a proposta para renegociar.');
       const contact = await this.policy.contact(a, p.contactId, tx, 'share'); this.policy.activeContact(contact);
       const opportunity = await this.policy.opportunity(a, p.opportunityId, tx, true); if (opportunity.archivedAt) throw failure('PROPOSAL_OPPORTUNITY_ARCHIVED', 'Restaure a negociação');
@@ -216,8 +216,8 @@ export class ProposalsService {
       subtotalAmount: p.subtotalAmount, discountAmount: p.discountAmount, totalAmount: p.totalAmount,
       items: items.map(({ id: _id, proposalId: _p, companyId: _c, position: _n, ...i }) => i) };
   }
-  async preview(ctx: CrmContext, id: string) {
-    const a = await this.policy.access(ctx), p = await this.row(a, id);
+  async preview(ctx: CrmContext, id: string, mode: 'read' | 'download') {
+    const a = await this.policy.access(ctx, mode), p = await this.row(a, id);
     const { templateVersion, proposalId, proposalCode, currency, issuedAt, issuer, recipient, subtotalAmount, discountAmount, totalAmount, items } =
       p.issuedSnapshot ? p.issuedSnapshot as unknown as ProposalSnapshot : await this.snapshot(a, p, this.database.db, new Date());
     return { draft: p.status === 'DRAFT', snapshot: { templateVersion, proposalId, proposalCode, currency, issuedAt, issuer, recipient, subtotalAmount, discountAmount, totalAmount, items } };
@@ -266,7 +266,7 @@ export class ProposalsService {
   /** Exclusão lógica da proposta sem pedido ativo. */
   async remove(ctx: CrmContext, id: string) {
     await this.database.db.transaction(async tx => {
-      const a = await this.policy.access(ctx, tx), p = await this.row(a, id, tx, true);
+      const a = await this.policy.access(ctx, 'write', tx), p = await this.row(a, id, tx, true);
       if (p.status === 'CONVERTED') throw new ConflictException({ code: 'PROPOSAL_CONVERTED', message: 'Proposta convertida em pedido não pode ser excluída.' });
       const [linked] = await tx.select({ id: sales.id }).from(sales).where(activeProposalSale(a.companyId, id)).limit(1);
       if (linked) throw new ConflictException({ code: 'PROPOSAL_HAS_ACTIVE_SALE', message: 'Esta proposta tem um pedido vinculado e não pode ser excluída.' });
@@ -332,11 +332,11 @@ export class ProposalsService {
     const [settings] = await db.select().from(crmSettings).where(eq(crmSettings.companyId, a.companyId)).limit(1);
     return settings;
   }
-  async settings(ctx: CrmContext) { const a = await this.policy.access(ctx); return this.settingsInTx(a, this.database.db); }
+  async settings(ctx: CrmContext) { const a = await this.policy.access(ctx, 'read'); return this.settingsInTx(a, this.database.db); }
   async updateSettings(ctx: CrmContext, raw: unknown) {
     const input = parseInput(proposalSettingsSchema, raw);
     return this.database.db.transaction(async tx => {
-      const a = await this.policy.access(ctx, tx);
+      const a = await this.policy.access(ctx, 'write', tx);
       requirePermission(a.actor, 'proposals.settings', 'PATCH /crm/proposal-settings');
       await this.settingsInTx(a, tx);
       const [old] = await tx.select().from(crmSettings).where(eq(crmSettings.companyId, a.companyId)).for('update').limit(1);

@@ -28,6 +28,7 @@ import { NOT_ALLOWED_GUIDANCE } from '../src/permissions/actor.js';
 import { createNeroContext, createTestNeroRegistry } from './helpers/nero-test-kit.js';
 import { ACCOUNTANT, emailStack, PRODUCTION_EMAIL_ENV } from './accountant-xml-fixtures.js';
 import { linkNero, seedInvitation, seedNeroBacklog, seedPerson, stubInvitationEmailEnv, userTablesSnapshot } from './helpers/users-test-kit.js';
+import { seedExemptPlan } from './helpers/billing-seed.js';
 
 // Mesmos módulos dos testes da C2, mais UsersModule. Se A ou B acrescentaram serviços a ReadServices vindos de outro módulo, acrescente-o aqui.
 @Module({ imports: [SalesModule, FinanceModule, CrmModule, CustomersModule, ServicesModule, ReportsModule, CompaniesModule, FiscalModule, UsersModule] })
@@ -58,6 +59,7 @@ async function account() {
   const seed = await seedCompany(db, 'Empresa A');
   const [b] = await db.insert(s.companies).values({ accountId: seed.accountId, tradeName: 'Empresa B' }).returning();
   await db.insert(s.companyUsers).values({ companyId: b.id, userId: seed.ownerId, role: 'OWNER' });
+  await seedExemptPlan(db, { accountId: seed.accountId, companyId: b.id, ownerId: seed.ownerId });
   const created = { ...seed, companyA: seed.companyId, companyB: b.id };
   lastAccount = created;
   return created;

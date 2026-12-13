@@ -4,7 +4,7 @@ import type { FastifyReply } from 'fastify';
 import { AccessGuard, routeEntry, type RequestContext } from '../auth/access.guard.js';
 import { CompanyScopeGuard } from '../auth/company-scope.guard.js';
 import { parseInput } from '../common/validate.js';
-import { RequirePermission } from '../permissions/permission.decorators.js';
+import { Download, RequirePermission } from '../permissions/permission.decorators.js';
 import { RequestThrottleService } from '../common/request-throttle.service.js';
 import { ReportsCsvService } from './reports-csv.service.js';
 import { ReportsPdfService } from './reports-pdf.service.js';
@@ -40,6 +40,7 @@ export class ReportsOverviewController {
   }
 
   @Get(':type/csv') @RequirePermission('reports.access') @scopeDoc()
+  @Download() // CSV consolidado (Spec Planos 11.3)
   @ApiOperation({ summary: 'Exporta o catálogo consolidado da consulta, até 50 mil registros' })
   async csvReport(@Req() request: RequestContext, @Param('type') type: unknown, @Query() query: unknown, @Res() reply: FastifyReply) {
     await this.throttle.consumeForUser(request.userId!, 'report-csv');
@@ -51,6 +52,7 @@ export class ReportsOverviewController {
   }
 
   @Get(':type/pdf') @RequirePermission('reports.access') @scopeDoc()
+  @Download() // PDF consolidado (Spec Planos 11.3)
   @ApiOperation({ summary: 'Gera o PDF consolidado com todos os registros da consulta' })
   async pdfReport(@Req() request: RequestContext, @Param('type') type: unknown, @Query() query: unknown, @Res() reply: FastifyReply) {
     await this.throttle.consumeForUser(request.userId!, 'report-pdf');

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useReadOnlyCompanyIds } from '../billing/useReadOnlyCompanyIds';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import { AlertCircle, ArrowDownLeft, ArrowDownToLine, ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Plus, RefreshCw, RotateCcw, Search } from 'lucide-react';
@@ -91,6 +92,7 @@ export function FinancePage({ user }: { user: User }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const returnFocus = useRef(false);
   const companies = useQuery({ queryKey: ['companies'], queryFn: api.companies });
+  const readOnly = useReadOnlyCompanyIds();
   const eligible = companies.data && companiesWithPermissions(companies.data, ['finance.access']);
   const companyFilter = useCompanyFilter(user.id, 'finance', eligible, 'consolidated');
   const { scope } = companyFilter;
@@ -273,7 +275,7 @@ export function FinancePage({ user }: { user: User }) {
                 const payment = row.payment;
                 const label = paymentLabel(row);
                 const identifier = row.kind === 'SALE' ? '#' + row.group.orderCode : null;
-                return <tr key={payment.installmentId} className={'finance-table__payment' + (payment.matchesFilter ? '' : ' finance-table__context')} onClick={() => open(row)}>
+                return <tr key={payment.installmentId} className={'finance-table__payment' + (payment.matchesFilter ? '' : ' finance-table__context') + (readOnly.has(group.companyId) ? ' is-readonly' : '')} onClick={() => open(row)}>
                   <td><span className="finance-payment-sale" title={identifier ? identifier + ' · ' + row.group.customerName : row.group.customerName}>{identifier && <b>{identifier}</b>}<span>{row.group.customerName}</span></span>
                     {row.kind === 'SALE' && <button type="button" className="finance-payment-link" onClick={(event) => { event.stopPropagation(); open(row); }}>{label}</button>}
                     <small>{row.kind === 'SALE' ? 'Código do pagamento ' + row.payment.paycode + (row.group.workOrderNumber ? ' · OS ' + row.group.workOrderNumber : '') : 'Pedido — · Código do pagamento —'}
@@ -299,7 +301,7 @@ export function FinancePage({ user }: { user: User }) {
           <div className="finance-mobile-list">{allGroups.map((group) => <section key={group.kind + group.groupId + group.companyId} className="finance-mobile-group">
             <div className="finance-mobile-group__head">{group.kind === 'SALE' && <span>{'#' + group.orderCode}</span>}
               <strong>{group.customerName}</strong><small>{shortDate(group.postedOn)}{group.kind === 'SALE' && group.workOrderNumber ? ' · OS ' + group.workOrderNumber : ''}</small></div>
-            {rows(group).map((row) => <article key={row.payment.installmentId} className={'finance-mobile-payment' + (row.payment.matchesFilter ? '' : ' is-context')}>
+            {rows(group).map((row) => <article key={row.payment.installmentId} className={'finance-mobile-payment' + (row.payment.matchesFilter ? '' : ' is-context') + (readOnly.has(group.companyId) ? ' is-readonly' : '')}>
               <span><button type="button" className="finance-payment-link" onClick={() => open(row)}>{row.kind === 'SALE' ? paymentLabel(row) : 'Ver detalhes'}</button>
                 <EntryType type={group.type} /><PaymentStatus row={row} /></span>
               <small>{row.kind === 'SALE' ? 'Código do pagamento ' + row.payment.paycode + ' · ' + methodName(row.payment.paymentMethod) : 'Pedido — · Código do pagamento — · Forma —'}

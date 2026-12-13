@@ -199,7 +199,7 @@ export class ReportsReadService {
     const userId = actors[0].userId;
     const companyIds = actors.map((actor) => actor.companyId).sort();
     const cte = sql`SELECT id AS company_id, timezone FROM companies WHERE id IN (${idList(companyIds)})`;
-    if (legacy) return { userId, companyIds, cte, timezone: (await this.policy.access({ companyId: companyIds[0], userId }, tx)).timezone };
+    if (legacy) return { userId, companyIds, cte, timezone: (await this.policy.access({ companyId: companyIds[0], userId }, 'read', tx)).timezone };
     const zones = await tx.execute(sql`SELECT DISTINCT timezone FROM (${cte}) zones`) as unknown as Array<{ timezone: string }>;
     return { userId, companyIds, cte, timezone: zones.length === 1 ? zones[0].timezone : null };
   }
@@ -361,7 +361,7 @@ export class ReportsReadService {
 
   async options(actor: Actor, input: { field:OptionField; search:string; limit:number }, entry: string) {
     requirePermission(actor, REPORT_OPTION_PERMISSION[input.field], entry);
-    const a=await this.policy.access({ companyId: actor.companyId, userId: actor.userId });
+    const a=await this.policy.access({ companyId: actor.companyId, userId: actor.userId }, 'read');
     const query=input.field==='customerId' ? sql`SELECT id,name FROM customers WHERE company_id=${a.companyId}::uuid AND position(lower(${input.search}) in lower(name))>0 ORDER BY name,id LIMIT ${input.limit}`
       : input.field==='serviceId' ? sql`SELECT id,name FROM services WHERE company_id=${a.companyId}::uuid AND position(lower(${input.search}) in lower(name))>0 ORDER BY name,id LIMIT ${input.limit}`
       : sql`SELECT u.id,u.name FROM company_users cu JOIN users u ON u.id=cu.user_id WHERE cu.company_id=${a.companyId}::uuid

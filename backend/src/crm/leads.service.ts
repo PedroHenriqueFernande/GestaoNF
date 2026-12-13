@@ -27,7 +27,7 @@ export class LeadsService {
     @Inject(CrmPolicyService) private readonly policy: CrmPolicyService,
     @Inject(CrmHistoryService) private readonly history: CrmHistoryService) {}
   async list(ctx: CrmContext, input: ListInput) {
-    const a = await this.policy.access(ctx);
+    const a = await this.policy.access(ctx, 'read');
     return this.page(this.listConditions([a.companyId], input), input);
   }
   overview(companyIds: readonly string[], input: ListInput) {
@@ -50,7 +50,7 @@ export class LeadsService {
     return { items, total: total.value, limit: input.limit, offset: input.offset };
   }
   async get(ctx: CrmContext, id: string) {
-    const db = this.database.db, a = await this.policy.access(ctx), contact = await this.policy.contact(a, id);
+    const db = this.database.db, a = await this.policy.access(ctx, 'read'), contact = await this.policy.contact(a, id);
     const [[summary], [firstEntry]] = await Promise.all([
       db.select({ opportunities: count(), ...servicePriceSummary }).from(crmOpportunities)
         .leftJoin(services, servicePriceJoin(can(a.actor, 'services.access') ? [a.companyId] : []))
@@ -60,7 +60,7 @@ export class LeadsService {
     return { ...contact, summary, firstVisibleEntry: firstEntry ? publicEntry(firstEntry) : null, visibility: 'COMPANY' as const };
   }
   async entries(ctx: CrmContext, id: string, input: PageInput) {
-    const db = this.database.db, a = await this.policy.access(ctx);
+    const db = this.database.db, a = await this.policy.access(ctx, 'read');
     await this.policy.contact(a, id);
     const filter = and(this.policy.entryScope(a), eq(crmLeadEntries.contactId, id));
     const [items, [total]] = await Promise.all([
@@ -71,7 +71,7 @@ export class LeadsService {
   }
   async update(ctx: CrmContext, id: string, input: z.output<typeof updateLeadSchema>) {
     return this.database.db.transaction(async (tx) => {
-      const a = await this.policy.access(ctx, tx), old = await this.policy.contact(a, id, tx, true);
+      const a = await this.policy.access(ctx, 'write', tx), old = await this.policy.contact(a, id, tx, true);
       this.policy.activeContact(old); expectVersion(old.version, input.expectedVersion);
       const { expectedVersion: _version, ...patch } = input;
       if (patch.assignedUserId !== undefined) await this.policy.assignee(a, patch.assignedUserId, tx, old);
@@ -85,7 +85,7 @@ export class LeadsService {
   }
   async linkCustomer(ctx: CrmContext, id: string, input: z.output<typeof customerLinkSchema>) {
     return this.database.db.transaction(async (tx) => {
-      const a = await this.policy.access(ctx, tx), old = await this.policy.contact(a, id, tx, true);
+      const a = await this.policy.access(ctx, 'write', tx), old = await this.policy.contact(a, id, tx, true);
       this.policy.activeContact(old); expectVersion(old.version, input.expectedVersion);
       if (input.customerId) {
         const [customer] = await tx.select({ id: customers.id }).from(customers).where(and(eq(customers.companyId, ctx.companyId), eq(customers.id, input.customerId), eq(customers.status, 'ACTIVE'))).for('share').limit(1);
@@ -99,7 +99,7 @@ export class LeadsService {
   }
   async archive(ctx: CrmContext, id: string, expectedVersion: number, restore = false) {
     return this.database.db.transaction(async (tx) => {
-      const a = await this.policy.access(ctx, tx);
+      const a = await this.policy.access(ctx, 'write', tx);
       requirePermission(a.actor, 'crm.archive', restore ? 'POST /crm/leads/:id/restore' : 'POST /crm/leads/:id/archive');
       const old = await this.policy.contact(a, id, tx, true); expectVersion(old.version, expectedVersion);
       if (restore ? !old.archivedAt : !!old.archivedAt) return old;
@@ -121,7 +121,7 @@ export class LeadsService {
     key = parseInput(keySchema, key);
     const namespace = `note:${ctx.userId}`, hash = commandHash({ contactId: id, input });
     return this.database.db.transaction(async (tx) => {
-      const a = await this.policy.access(ctx, tx);
+      const a = await this.policy.access(ctx, 'write', tx);
       await lockKeys(tx, [`crm:note:${ctx.companyId}:${namespace}:${key}`]);
       const contact = await this.policy.contact(a, id, tx, true); this.policy.activeContact(contact);
       const card = input.opportunityId ? await this.policy.opportunity(a, input.opportunityId, tx, true) : null;
@@ -147,7 +147,7 @@ export class LeadsService {
     return this.findCandidates(tx, ctx, input, not(createdByThisTransaction(crmContacts, crmContacts.createdAt)));
   }
   private async findCandidates(db: CrmDb, ctx: CrmContext, input: z.output<typeof candidatesSchema>, extra?: SQL) {
-    const a = await this.policy.access(ctx, db), key = phoneKey(input.phone);
+    const a = await this.policy.access(ctx, 'read', db), key = phoneKey(input.phone);
     const matches = [ ...(input.email ? [eq(crmContacts.email, input.email)] : []), ...(input.taxId ? [eq(crmContacts.taxId, input.taxId)] : []), ...(key ? [eq(crmContacts.phoneKey, key)] : []) ];
     if (!matches.length) return { items: [] };
     const items = await db.select({ id: crmContacts.id, name: crmContacts.name, email: crmContacts.email, phone: crmContacts.phone, taxId: crmContacts.taxId }).from(crmContacts)
@@ -155,7 +155,7 @@ export class LeadsService {
     return { items };
   }
   async captureOptions(ctx: CrmContext, input: z.output<typeof captureOptionsSchema>) {
-    const a = await this.policy.access(ctx), db = this.database.db, column = crmLeadEntries[input.field];
+    const a = await this.policy.access(ctx, 'read'), db = this.database.db, column = crmLeadEntries[input.field];
     const filter = and(this.policy.entryScope(a), sql`${column} IS NOT NULL`, ...(input.search ? [sql`lower(${column}) like ${escapeLike(input.search.toLowerCase())}`] : []));
     const normalized = sql`lower(btrim(${column}))`;
     const [items, [total]] = await Promise.all([
@@ -166,7 +166,7 @@ export class LeadsService {
   }
   /** Entradas recentes de formulário (Nero): da empresa, de lead não arquivado, sem a resposta. */
   async formEntries(ctx: CrmContext, input: { formId: string | null; limit: number }) {
-    const a = await this.policy.access(ctx), db = this.database.db;
+    const a = await this.policy.access(ctx, 'read'), db = this.database.db;
     const contactJoin = and(eq(crmContacts.companyId, crmLeadEntries.companyId), eq(crmContacts.id, crmLeadEntries.contactId));
     const formJoin = and(eq(crmForms.companyId, crmLeadEntries.companyId), eq(crmForms.id, crmLeadEntries.formId));
     const filter = and(this.policy.entryScope(a), isNotNull(crmLeadEntries.formId), isNull(crmContacts.archivedAt),
@@ -180,7 +180,7 @@ export class LeadsService {
   }
   /** Resposta completa de uma entrada, a gravada na submissão (RN-12), nunca recalculada. */
   async formEntryResponse(ctx: CrmContext, entryId: string) {
-    const a = await this.policy.access(ctx);
+    const a = await this.policy.access(ctx, 'read');
     const [row] = await this.database.db.select({ ...formEntryColumns, response: crmLeadEntries.formResponse }).from(crmLeadEntries)
       .innerJoin(crmContacts, and(eq(crmContacts.companyId, crmLeadEntries.companyId), eq(crmContacts.id, crmLeadEntries.contactId)))
       .innerJoin(crmForms, and(eq(crmForms.companyId, crmLeadEntries.companyId), eq(crmForms.id, crmLeadEntries.formId)))

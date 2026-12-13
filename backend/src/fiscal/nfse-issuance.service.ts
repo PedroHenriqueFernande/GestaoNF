@@ -41,7 +41,7 @@ export class NfseIssuanceService {
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(NfsePreviewService) private readonly previews: NfsePreviewService) {}
 
   async emit(companyId: string, userId: string, saleId: string, previewId: string, key: string) {
-    await requireMembershipPolicy(this.database.db, userId, companyId, { kind: 'any', keys: ['sales.nfse_issue', 'sales.nfse_edit'] }, 'POST /sales/:saleId/nfse/emissions');
+    await requireMembershipPolicy(this.database.db, userId, companyId, { kind: 'any', keys: ['sales.nfse_issue', 'sales.nfse_edit'] }, 'POST /sales/:saleId/nfse/emissions', 'write');
     const requestHash = hash(JSON.stringify({ saleId, previewId }));
     const [previous] = await this.database.db.select().from(nfseEmissionRequests).where(and(eq(nfseEmissionRequests.companyId, companyId), eq(nfseEmissionRequests.requestKey, key))).limit(1);
     if (previous) {
@@ -51,7 +51,7 @@ export class NfseIssuanceService {
     const preview = await this.previews.get(companyId, previewId);
     if (preview.saleId !== saleId) throw new NotFoundException('Prévia não encontrada para esta venda.');
     // Emissão que substitui exige "Corrigir NFS-e"; a normal, "Emitir NFS-e" (D7).
-    await requireMembershipPermission(this.database.db, userId, companyId, preview.substitution ? 'sales.nfse_edit' : 'sales.nfse_issue', 'POST /sales/:saleId/nfse/emissions');
+    await requireMembershipPermission(this.database.db, userId, companyId, preview.substitution ? 'sales.nfse_edit' : 'sales.nfse_issue', 'POST /sales/:saleId/nfse/emissions', 'write');
     assertCanEmit(await saleFiscalState(this.database.db, companyId, saleId), preview.groups);
     // Indicativo, antes do trabalho caro; quem decide é a checagem dentro da transação abaixo.
     await assertCompanyUnlocked(this.database.db, companyId);
@@ -113,7 +113,7 @@ export class NfseIssuanceService {
     await lockCompanyForFiscalWork(tx, companyId);
     const preview = await this.previews.createInTx(tx, companyId, userId, saleId, derivedKey(`${key}:preview`), {});
     // Emissão que substitui exige "Corrigir NFS-e"; a normal, "Emitir NFS-e" (D7 da emissão; RN3 do Nero).
-    await requireMembershipPermission(tx, userId, companyId, preview.substitution ? 'sales.nfse_edit' : 'sales.nfse_issue', 'nero:emitir_nfse');
+    await requireMembershipPermission(tx, userId, companyId, preview.substitution ? 'sales.nfse_edit' : 'sales.nfse_issue', 'nero:emitir_nfse', 'write');
     assertCanEmit(await saleFiscalState(tx, companyId, saleId), preview.groups);
     const environment = assertPreviewEmittable(preview);
     const { id: _id, hash: _hash, stale: _stale, emissionIssues: _issues, canEmit: _canEmit, ...current } = preview;
@@ -163,12 +163,12 @@ export class NfseIssuanceService {
   }
 
   async resume(companyId: string, userId: string, id: string) {
-    await requireMembershipPolicy(this.database.db, userId, companyId, { kind: 'any', keys: ['sales.nfse_issue', 'sales.nfse_edit'] }, 'POST /fiscal/nfse/dps/:id/reconcile');
+    await requireMembershipPolicy(this.database.db, userId, companyId, { kind: 'any', keys: ['sales.nfse_issue', 'sales.nfse_edit'] }, 'POST /fiscal/nfse/dps/:id/reconcile', 'read');
     const [dps] = await this.database.db.select().from(nfseDps).where(and(eq(nfseDps.companyId, companyId), eq(nfseDps.id, id))).limit(1);
     if (!dps?.emissionId) throw new NotFoundException('DPS não encontrada.');
     const [emission] = await this.database.db.select({ kind: nfseEmissionRequests.kind }).from(nfseEmissionRequests)
       .where(and(eq(nfseEmissionRequests.companyId, companyId), eq(nfseEmissionRequests.id, dps.emissionId))).limit(1);
-    await requireMembershipPermission(this.database.db, userId, companyId, emission?.kind === 'SUBSTITUTION' ? 'sales.nfse_edit' : 'sales.nfse_issue', 'POST /fiscal/nfse/dps/:id/reconcile');
+    await requireMembershipPermission(this.database.db, userId, companyId, emission?.kind === 'SUBSTITUTION' ? 'sales.nfse_edit' : 'sales.nfse_issue', 'POST /fiscal/nfse/dps/:id/reconcile', 'read');
     if (['AUTHORIZED', 'REJECTED'].includes(dps.status)) throw new ConflictException('Esta DPS já tem resultado definitivo.');
     await this.database.db.insert(integrationOutbox).values({ topic: 'nfse.process', aggregateId: id, payload: { companyId, dpsId: id } });
     return this.get(companyId, dps.emissionId);

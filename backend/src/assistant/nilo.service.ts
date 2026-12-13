@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { assistantRuns, integrationOutbox, neroMessages, users, whatsappInboxEvents, whatsappLinks, whatsappOutboundMessages, whatsappSessions } from '@gestaonf/database/schema';
 import { and, asc, eq, gte, inArray, isNull, like, lte, or, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.module.js';
+import { LOCKED_COLLABORATOR_MESSAGE, LOCKED_OWNER_MESSAGE } from '../permissions/actor.js';
 import { connectionToken, WhatsAppLinkService } from '../whatsapp/whatsapp-link.service.js';
 import { WhatsAppOutboundService, type OutboundDocument } from '../whatsapp/whatsapp-outbound.service.js';
 import { WhatsAppConnectionService, PROVIDER_DEACTIVATED } from '../whatsapp/whatsapp-connection.service.js';
@@ -370,6 +371,12 @@ export class NiloService {
       if (!buttonId && !isAudio && !isMediaEvent(event) && !wahaControl && (event.messageType !== 'text' || !text)) { await this.plain(event, TEXT.unsupported, 'unsupported', link.id); await this.finish(batchIds); return; }
       const eligible: CompanyOption[] = await this.links.eligibleCompanies(link.id, link.userId);
       if (!eligible.length) {
+        // RN-25: usuário travado recebe a orientação fixa, sem chamar o modelo.
+        const locked = await this.links.lockedAudience(link.id, link.userId);
+        if (locked) {
+          await this.plain(event, locked === 'OWNER' ? LOCKED_OWNER_MESSAGE : LOCKED_COLLABORATOR_MESSAGE, 'billing-locked', link.id);
+          await this.finish(batchIds); return;
+        }
         const linked = await this.links.hasLinkedCompanies(link.id, link.userId);
         await this.plain(event, linked ? TEXT.noNeroAccess : TEXT.noCompany, linked ? 'no-nero-access' : 'no-company', link.id);
         await this.finish(batchIds); return;
@@ -887,6 +894,11 @@ export class NiloService {
       return this.say(event, link, conversation, lines.join('\n'), key, out);
     }
     if (result.status === 'ALREADY_EXECUTED') return this.say(event, link, conversation, TEXT.already, key, out);
+    if (result.status === 'COMPANY_READ_ONLY') {
+      // RN-25: recusa fixa, sem passar pelo modelo.
+      await this.conversations.append(conversation.id, [{ role: 'TOOL', content: `A confirmação foi recusada e nada foi salvo. Motivo: ${result.message}`, source: 'SYSTEM' }]);
+      return this.say(event, link, conversation, `⚠️ Nada foi gravado. ${result.message}`, key, out);
+    }
     if ('current' in result) return this.say(event, link, conversation, result.current === 'EXPIRED' ? TEXT.expired : TEXT.stale, key, out);
     if (!('cause' in result)) return;
     if (result.status === 'RETRYABLE') return this.say(event, link, conversation, isWahaEvent(event) ? TEXT.retryWaha : TEXT.retry, key, out);

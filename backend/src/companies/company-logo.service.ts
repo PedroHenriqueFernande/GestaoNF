@@ -42,7 +42,7 @@ export class CompanyLogoService {
     const row = await this.database.db.transaction(async tx => {
       // Serializa reservas por empresa para os limites valerem sob concorrência.
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`company-logo:reserve:${ctx.companyId}`}, 0))`);
-      await requireMembershipPermission(tx, ctx.userId, ctx.companyId, 'company.edit', 'POST /companies/current/logo/uploads');
+      await requireMembershipPermission(tx, ctx.userId, ctx.companyId, 'company.edit', 'POST /companies/current/logo/uploads', 'write');
       const [existing] = await tx.select().from(companyLogoFiles).where(and(eq(companyLogoFiles.companyId, ctx.companyId), eq(companyLogoFiles.createdByUserId, ctx.userId), eq(companyLogoFiles.requestKey, key))).limit(1);
       if (existing) { if (existing.requestHash !== hash) throw new ConflictException('Chave de upload já utilizada com outro arquivo'); return existing; }
       const [current] = await tx.select({ logoId: companies.logoId }).from(companies).where(eq(companies.id, ctx.companyId)).limit(1);
@@ -72,7 +72,7 @@ export class CompanyLogoService {
     this.storage.requireClient();
     let rejection: string | null = null;
     const result = await this.database.db.transaction(async tx => {
-      await requireMembershipPermission(tx, ctx.userId, ctx.companyId, 'company.edit', 'POST /companies/current/logo/uploads/:id/complete');
+      await requireMembershipPermission(tx, ctx.userId, ctx.companyId, 'company.edit', 'POST /companies/current/logo/uploads/:id/complete', 'write');
       const [row] = await tx.select().from(companyLogoFiles).where(this.own(ctx, id)).for('update').limit(1);
       if (!row) throw new NotFoundException('Foto não encontrada');
       if (row.status === 'READY' && row.unattachedExpiresAt && row.unattachedExpiresAt <= new Date()) throw new GoneException(EXPIRED_READY);
@@ -117,7 +117,7 @@ export class CompanyLogoService {
     const outcome = await this.database.db.transaction(async tx => {
       // Mesma ordem de travas de CompaniesService.update: empresa primeiro, depois arquivos por ID.
       await tx.execute(sql`select id from companies where id = ${ctx.companyId} for update`);
-      const membership = await requireMembershipPermission(tx, ctx.userId, ctx.companyId, 'company.edit', 'PUT /companies/current/logo');
+      const membership = await requireMembershipPermission(tx, ctx.userId, ctx.companyId, 'company.edit', 'PUT /companies/current/logo', 'write');
       const [company] = await tx.select().from(companies).where(and(eq(companies.id, ctx.companyId), eq(companies.status, 'ACTIVE'))).limit(1);
       if (!company) throw new NotFoundException('Empresa não encontrada');
       if (company.logoId === logoId) return { company, membership, previous: undefined };

@@ -17,6 +17,7 @@ import { createMeetingSchema, meetingStatusSchema, rescheduleMeetingSchema, upda
 import { createProposalSchema } from '../src/crm/proposal.schemas.js';
 import { appDatabaseOf, createContext, createTestDatabase, type TestDb } from './helpers/crm-test-env.js';
 import { companyContext, withContext, type InContext } from './rls/context-kit.js';
+import { seedExemptPlan } from './helpers/billing-seed.js';
 
 // Escopo: automações de status do CRM e o entorno (Spec "Status automáticos do CRM", seção 13).
 let env: Awaited<ReturnType<typeof createTestDatabase>>;
@@ -125,6 +126,7 @@ beforeEach(async () => {
   await db.insert(s.accountSubscriptions).values({ accountId: account.id, status: 'ACTIVE', source: 'LEGACY_DEV' });
   const [created] = await db.insert(s.companies).values({ accountId: account.id, tradeName: 'Empresa de teste' }).returning();
   company = created.id;
+  await seedExemptPlan(db, { accountId: account.id, companyId: created.id, ownerId: owner });
   await db.insert(s.companyUsers).values({ companyId: company, userId: owner, role: 'OWNER' });
   const resolved = await resolveActor(appDatabaseOf(db).db, owner, company);
   if (!resolved) throw new Error('Titular sem acesso à empresa de teste');

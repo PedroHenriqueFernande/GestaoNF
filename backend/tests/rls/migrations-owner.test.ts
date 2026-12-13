@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import postgres from 'postgres';
@@ -58,6 +59,59 @@ describe('F8: banco gerenciado simulado', () => {
         });
         expect(resolved).toEqual([{ invitation_id: invite.id, account_id: acc.id }, { form_id: form.id, company_id: co.id }]);
       } finally { await appRole.end(); }
+    } finally {
+      await owner.end(); await inspector.end();
+      await admin.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+      await admin.unsafe(`DROP ROLE IF EXISTS ${OWNER}`);
+      await admin.end();
+    }
+  }, 120_000);
+
+  /**
+   * Spec Planos 16 e 11.6 (E19, A1): reproduz a produção. O dono não superusuário aplica até a 0083 (companies e accounts já sob FORCE), o administrador
+   * semeia contratações e empresas, e o dono aplica o resto. Sem a policy `accounts_owner_definer`, o backfill da 0084 inseria 0 planos sem erro.
+   */
+  it('backfill da 0084 com dono não superusuário e FORCE: um plano EXEMPT por empresa, com evento, e a conferência fecha', async () => {
+    const base = process.env.CRM_TEST_DATABASE_URL ?? process.env.MIGRATION_DATABASE_URL!;
+    const suffix = randomUUID().replace(/-/g, '').slice(0, 12);
+    const name = `gestaonf_rls_backfill_${suffix}`;
+    const OWNER = `gestaonf_backfill_owner_${suffix}`;
+    const admin = postgres(base, { max: 1, onnotice: () => {} });
+    await admin.unsafe(`CREATE ROLE ${OWNER} LOGIN PASSWORD '${OWNER}' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE`);
+    await admin.unsafe(`CREATE DATABASE "${name}" OWNER ${OWNER}`);
+    const ownerUrl = new URL(base); ownerUrl.username = OWNER; ownerUrl.password = OWNER; ownerUrl.pathname = `/${name}`;
+    const adminUrl = new URL(base); adminUrl.pathname = `/${name}`;
+    const owner = postgres(ownerUrl.toString(), { max: 1, onnotice: () => {} });
+    const inspector = postgres(adminUrl.toString(), { max: 1, onnotice: () => {} });
+    try {
+      const folder = fileURLToPath(new URL('../../database/drizzle', import.meta.url));
+      const migrations = readMigrationFiles({ migrationsFolder: folder });
+      const journal = JSON.parse(readFileSync(`${folder}/meta/_journal.json`, 'utf8')) as { entries: { tag: string }[] };
+      const billing = journal.entries.findIndex((entry) => entry.tag === '0084_billing_plans');
+      expect(billing).toBeGreaterThan(0);
+      const apply = async (from: number, to: number) => {
+        for (const migration of migrations.slice(from, to)) for (const statement of migration.sql) await owner.unsafe(statement);
+      };
+      await apply(0, billing);
+      // Estado da produção antes da cobrança: 2 contratações, 3 empresas (uma INACTIVE), sem nenhuma tabela de planos.
+      const owners = await inspector.unsafe(`insert into users (name, email, email_verified_at) values ('Titular A', 'bf-a-${name}@example.test', now()), ('Titular B', 'bf-b-${name}@example.test', now()) returning id`);
+      const accounts = await inspector.unsafe(`insert into accounts (owner_user_id, name, status, request_key, request_hash) values
+        ($1, 'Contratação A', 'ACTIVE', 'bf-a', $3), ($2, 'Contratação B', 'ACTIVE', 'bf-b', $3) returning id, owner_user_id`, [owners[0].id, owners[1].id, '0'.repeat(64)]);
+      const [a, b] = accounts;
+      await inspector.unsafe(`insert into companies (account_id, trade_name, status) values ($1, 'Empresa 1', 'ACTIVE'), ($1, 'Empresa 2', 'INACTIVE'), ($2, 'Empresa 3', 'ACTIVE')`, [a.id, b.id]);
+      await apply(billing, migrations.length);
+
+      const plans = await inspector.unsafe(`select cp.state, cp.created_by_user_id, a.owner_user_id, c.status as company_status from company_plans cp
+        join companies c on c.id = cp.company_id join accounts a on a.id = cp.account_id order by c.trade_name`);
+      expect(plans).toHaveLength(3);
+      expect(plans.map((plan) => plan.state)).toEqual(['EXEMPT', 'EXEMPT', 'EXEMPT']);
+      expect(plans.every((plan) => plan.created_by_user_id === plan.owner_user_id)).toBe(true);
+      expect(plans.map((plan) => plan.company_status)).toEqual(['ACTIVE', 'INACTIVE', 'ACTIVE']);
+      const [events] = await inspector.unsafe(`select count(*)::int as n from billing_plan_events where event_type = 'MIGRATED_EXEMPT'`);
+      expect(events.n).toBe(3);
+      const policy = await inspector.unsafe(`select 1 from pg_policies where schemaname = 'public' and tablename = 'accounts' and policyname = 'accounts_owner_definer'`);
+      expect(policy).toHaveLength(1);
+      expect(await catalogProblems(inspector)).toEqual([]);
     } finally {
       await owner.end(); await inspector.end();
       await admin.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);

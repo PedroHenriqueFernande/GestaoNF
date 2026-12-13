@@ -96,6 +96,8 @@ describe('regras nomeadas (Spec Endurecimento E2.1)', () => {
       signupSendEmailInterval: { label: 'signup-send:email-interval', maximum: 1, windowSeconds: 60 },
       signupSendEmailHour: { label: 'signup-send:email', maximum: 5, windowSeconds: 3600 },
       signupVerifyIp: { label: 'signup-verify:ip', maximum: 30, windowSeconds: 900 },
+      billingCheckoutUser: { label: 'billing:checkout:user', maximum: 10, windowSeconds: 3600 },
+      billingPayUser: { label: 'billing:pay:user', maximum: 10, windowSeconds: 3600 },
     });
     expect(USER_RATE_LIMITS).toEqual({
       'report-pdf': { label: 'user:report-pdf', maximum: 20, windowSeconds: 600 },

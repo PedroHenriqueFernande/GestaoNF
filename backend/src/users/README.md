@@ -35,7 +35,7 @@ A chave real foi gerada no `.env` local, sem ser gravada no código ou impressa.
 
 `ACCOUNTS_ALLOW_LOCAL_ACTIVATION=true` é um recurso explícito de desenvolvimento e é ignorado quando NODE_ENV=production. Em produção, a contratação aberta por `POST /accounts` começa PENDING e não há endpoint público para marcar pagamento ou plano como ativo.
 
-O cadastro de empresa não exige pagamento: quem não tem contratação ativa recebe a contratação padrão já habilitada ao cadastrar a primeira empresa, em qualquer ambiente (`AccountsService.companyAccount`). Ela é gravada como `ACTIVE` com origem `LEGACY_DEV`, sem prazo de vigência. Quando a cobrança existir, essas contratações precisam de uma regra de migração.
+O acesso a uma empresa vem de `company_plans` (Planos e Cobrança), não de `account_subscriptions`: `companyReadable` (empresa legível) e `companyOperational` (empresa operacional) em `accounts/account-policy.ts` são a fonte única, equivalente a `planStanding` (`billing/billing-standing.ts`). `account_subscriptions` fica só com a cota de usuários. A ativação local (`ACCOUNTS_ALLOW_LOCAL_ACTIVATION`) não cria acesso a empresa. O cadastro de empresa (`POST /companies`) consome uma vaga de plano ACTIVE (`AccountsService.planSlotAccount` e `CompaniesService.create`) e responde `PLAN_REQUIRED` sem vaga. Em desenvolvimento, empresa nova vem pelo sandbox da cobrança ou pela função SQL `billing_set_exempt`.
 
 Sem domínio próprio, o Resend só envia e-mail real ao endereço da sua conta Resend. Destinatários externos são recusados e não consomem reserva. [Restrição do Resend](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain). Não há dependência de webhook para o aceite de convites.
 
@@ -48,7 +48,7 @@ docker compose up -d --build api worker
 
 Migration `0021_famous_siren.sql` agrupa empresas existentes pelo único OWNER, cria contratações LEGACY_DEV, preserva identidades, sessões, FKs e vínculos e torna account_id obrigatório. Falha antes de alterar o mapeamento quando uma empresa não tem titular inequívoco. Auditamos as três empresas locais e nenhuma teve mapeamento ambíguo. `0022_slimy_maverick.sql` adiciona o limite de chamadas públicas de convites.
 
-O excesso de usuários legado permanece visível sem excluir contas automaticamente. Novos acréscimos ficam bloqueados onde não há vaga. LEGACY_DEV é a compatibilidade do ambiente atual; antes de disponibilizar contratações reais, a cobrança deve fornecer status e prazo confiáveis.
+O excesso de usuários legado permanece visível sem excluir contas automaticamente. Novos acréscimos ficam bloqueados onde não há vaga. `LEGACY_DEV` é só o rótulo histórico dessas contratações: o acesso por empresa já não depende dele (ver `company_plans`). A cota de usuários continua em `account_subscriptions`.
 
 ## Rotas principais
 

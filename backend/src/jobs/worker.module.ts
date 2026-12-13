@@ -25,10 +25,15 @@ import { WahaPdfStagingWorkerService } from './waha-pdf-staging-worker.service.j
 import { AccountantXmlWorkerService } from './accountant-xml-worker.service.js';
 import { SalesModule } from '../sales/sales.module.js';
 import { NeroNfseFollowupWorkerService } from './nero-nfse-followup-worker.service.js';
+import { BillingModule } from '../billing/billing.module.js';
+import { BillingWebhookWorkerService } from './billing-webhook-worker.service.js';
+import { BillingEffectsWorkerService } from './billing-effects-worker.service.js';
+import { BillingSchedulerWorkerService } from './billing-scheduler-worker.service.js';
+import { BillingReconcilerWorkerService } from './billing-reconciler-worker.service.js';
 
 @Module({
-  imports: [DatabaseModule, WhatsAppModule, AssistantModule, CrmModule, FilesModule, EmailsModule, UsersModule, FiscalModule, ProfileModule, CompaniesModule, SalesModule],
-  providers: [OutboxDispatcherService, WhatsAppWorkersService, MeetingReminderWorkerService, ProfileAvatarCleanupWorkerService, CompanyLogoCleanupWorkerService, EmailWorkerService, InvitationExpiryWorkerService, NfseWorkerService, NeroRetentionWorkerService, PublicLimitsCleanupWorkerService, AccountTokensCleanupWorkerService, WahaPdfStagingWorkerService, AccountantXmlWorkerService, NeroNfseFollowupWorkerService],
+  imports: [DatabaseModule, WhatsAppModule, AssistantModule, CrmModule, FilesModule, EmailsModule, UsersModule, FiscalModule, ProfileModule, CompaniesModule, SalesModule, BillingModule],
+  providers: [OutboxDispatcherService, WhatsAppWorkersService, MeetingReminderWorkerService, ProfileAvatarCleanupWorkerService, CompanyLogoCleanupWorkerService, EmailWorkerService, InvitationExpiryWorkerService, NfseWorkerService, NeroRetentionWorkerService, PublicLimitsCleanupWorkerService, AccountTokensCleanupWorkerService, WahaPdfStagingWorkerService, AccountantXmlWorkerService, NeroNfseFollowupWorkerService, BillingWebhookWorkerService, BillingEffectsWorkerService, BillingSchedulerWorkerService, BillingReconcilerWorkerService],
 })
 export class WorkerModule {}
 

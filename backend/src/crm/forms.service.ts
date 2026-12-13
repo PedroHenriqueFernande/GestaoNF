@@ -48,7 +48,7 @@ export class FormsService {
   }
 
   async suggestSlug(ctx: CrmContext, source: string) {
-    await this.policy.access(ctx);
+    await this.policy.access(ctx, 'read');
     const slug = SLUG_PATTERN.test(source) ? source : slugify(source);
     const suggestion = await this.freeSlug(this.database.db, slug);
     if (suggestion === slug) return { slug, available: true as const, suggestion: null };
@@ -61,7 +61,7 @@ export class FormsService {
     const { slug: explicitSlug, ...content } = input;
     const base = explicitSlug ?? slugify(input.name);
     const write = () => this.database.db.transaction(async (tx) => {
-      const { companyId } = await this.policy.access(ctx, tx);
+      const { companyId } = await this.policy.access(ctx, 'write', tx);
       await lockKeys(tx, [`crm:command:${companyId}:${namespace}:${key}`]);
       const [previous] = await tx.select().from(crmForms).where(and(
         eq(crmForms.companyId, companyId), eq(crmForms.commandNamespace, namespace), eq(crmForms.idempotencyKey, key),
@@ -95,14 +95,14 @@ export class FormsService {
   }
 
   async get(ctx: CrmContext, id: string) {
-    const { companyId } = await this.policy.access(ctx);
+    const { companyId } = await this.policy.access(ctx, 'read');
     const [form] = await this.database.db.select().from(crmForms).where(this.availableForm(companyId, id)).limit(1);
     if (!form) throw notFound();
     return presentForm(form);
   }
 
   async list(ctx: CrmContext, input: FormListInput) {
-    const { companyId } = await this.policy.access(ctx);
+    const { companyId } = await this.policy.access(ctx, 'read');
     return this.listForCompanies([companyId], input);
   }
 
@@ -136,7 +136,7 @@ export class FormsService {
 
   private mutate(ctx: CrmContext, id: string, expectedVersion: number, patch: Partial<typeof crmForms.$inferInsert>) {
     return this.database.db.transaction(async (tx) => {
-      const { companyId } = await this.policy.access(ctx, tx);
+      const { companyId } = await this.policy.access(ctx, 'write', tx);
       const filter = this.availableForm(companyId, id);
       const [old] = await tx.select({ version: crmForms.version }).from(crmForms).where(filter).for('update').limit(1);
       if (!old) throw notFound();
@@ -167,7 +167,7 @@ export class FormsService {
   }
 
   async previewContext(ctx: CrmContext) {
-    const { companyId } = await this.policy.access(ctx);
+    const { companyId } = await this.policy.access(ctx, 'read');
     const [{ tradeName }] = await this.database.db.select({ tradeName: companies.tradeName }).from(companies).where(eq(companies.id, companyId)).limit(1);
     return {
       company: { tradeName, logoUrl: await this.logos.previewLogoUrl(companyId) },

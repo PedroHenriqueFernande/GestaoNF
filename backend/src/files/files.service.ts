@@ -1,4 +1,6 @@
-import { companyAvailable } from '../accounts/account-policy.js';
+import { companyOperational, companyReadable } from '../accounts/account-policy.js';
+import { CompanyReadOnlyException } from '../permissions/actor.js';
+import type { AccessMode } from '../permissions/permission-resolver.js';
 import { BadRequestException, ConflictException, ForbiddenException, GoneException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { companies, companyUsers, storedFiles, users } from '@gestaonf/database/schema';
 import { and, count, desc, eq, gt, ilike, inArray, isNull, like, lt, lte, ne, or, sql, type SQL } from 'drizzle-orm';
@@ -74,34 +76,36 @@ export class FilesService {
     return previous;
   }
 
-  private async access(ctx: FileContext, db: FileDb = this.database.db) {
-    const [member] = await db.select({ userId: companyUsers.userId }).from(companyUsers)
+  private async access(ctx: FileContext, mode: AccessMode, db: FileDb = this.database.db) {
+    const [member] = await db.select({ userId: companyUsers.userId, tradeName: companies.tradeName, operational: sql<boolean>`${companyOperational(companies.id)}` }).from(companyUsers)
       .innerJoin(companies, eq(companies.id, companyUsers.companyId)).innerJoin(users, eq(users.id, companyUsers.userId))
-      .where(and(eq(companyUsers.companyId, ctx.companyId), eq(companyUsers.userId, ctx.userId), eq(companyUsers.status, 'ACTIVE'), eq(companies.status, 'ACTIVE'), companyAvailable(companies.id), eq(users.status, 'ACTIVE'))).limit(1);
+      .where(and(eq(companyUsers.companyId, ctx.companyId), eq(companyUsers.userId, ctx.userId), eq(companyUsers.status, 'ACTIVE'), eq(companies.status, 'ACTIVE'), companyReadable(companies.id), eq(users.status, 'ACTIVE'))).limit(1);
     if (!member) throw new ForbiddenException('Sem acesso ativo à empresa');
+    // Spec Planos 11.2: empresa só leitura aceita só consulta; envio, remoção e download são negados também aqui, além do guard.
+    if (mode !== 'read' && !member.operational) throw new CompanyReadOnlyException(member.tradeName);
     return ctx;
   }
   private scope(a: FileContext) {
     // Anexos de venda seguem `sales.attachments_view` (rota); upload ainda não anexado só para quem enviou (P6).
     return and(eq(storedFiles.companyId, a.companyId), or(eq(storedFiles.createdByUserId, a.userId), sql`${storedFiles.saleId} IS NOT NULL`))!;
   }
-  private async file(ctx: FileContext, id: string, db: FileDb = this.database.db, lock = false) {
-    const a = await this.access(ctx, db);
+  private async file(ctx: FileContext, id: string, mode: AccessMode, db: FileDb = this.database.db, lock = false) {
+    const a = await this.access(ctx, mode, db);
     const query = db.select().from(storedFiles).where(and(this.scope(a), eq(storedFiles.id, id))).limit(1);
     const [row] = await (lock ? query.for('update') : query);
     if (!row) throw new NotFoundException('Arquivo não encontrado');
     return row;
   }
   async capabilities(ctx: FileContext) {
-    await this.access(ctx);
+    await this.access(ctx, 'read');
     return { enabled: this.storage.enabled, mimeTypes: FILE_TYPES, imageMaxBytes: IMAGE_MAX_BYTES, pdfMaxBytes: PDF_MAX_BYTES, maxAttachments: MAX_SALE_ATTACHMENTS, uploadTtlSeconds: UPLOAD_TTL_SECONDS };
   }
   async begin(ctx: FileContext, input: BeginUpload, key: string) {
-    await this.access(ctx); this.storage.requireClient();
+    await this.access(ctx, 'write'); this.storage.requireClient();
     const hash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
     const record = await this.database.db.transaction(async tx => {
       await this.lockQuotaInTx(tx, ctx.companyId);
-      await this.access(ctx, tx);
+      await this.access(ctx, 'write', tx);
       const previous = await this.previousUpload(tx, ctx, key, hash);
       if (previous) return previous;
       const [pending] = await tx.select({ count: count() }).from(storedFiles)
@@ -163,7 +167,7 @@ export class FilesService {
 
   /** Reserva no banco e grava os bytes validados fora da transação. A limpeza recolhe reservas pendentes. */
   async storeReceivedFile(ctx: FileContext, input: { bytes: Buffer; mimeType: FileMime; fileName: string; requestKey: string }) {
-    await this.access(ctx);
+    await this.access(ctx, 'write');
     const config = this.storage.config;
     if (!config || !this.storage.enabled) throw new FileRejected('STORAGE_DISABLED');
 
@@ -177,7 +181,7 @@ export class FilesService {
     const requestHash = createHash('sha256').update(verified.body).digest('hex');
     const record = await this.database.db.transaction(async (tx) => {
       await this.lockQuotaInTx(tx, ctx.companyId);
-      await this.access(ctx, tx);
+      await this.access(ctx, 'write', tx);
       const previous = await this.previousUpload(tx, ctx, input.requestKey, requestHash);
       if (previous) return previous;
 
@@ -223,10 +227,10 @@ export class FilesService {
   }
 
   async complete(ctx: FileContext, id: string) {
-    await this.file(ctx, id); this.storage.requireClient();
+    await this.file(ctx, id, 'write'); this.storage.requireClient();
     let rejection: string | null = null;
     const result = await this.database.db.transaction(async tx => {
-      const row = await this.file(ctx, id, tx, true);
+      const row = await this.file(ctx, id, 'write', tx, true);
       if (row.status === 'READY' && (!row.unattachedExpiresAt || row.unattachedExpiresAt.getTime() > Date.now())) return publicFile(row);
       if (row.status !== 'PENDING' || row.expiresAt.getTime() <= Date.now()) throw new GoneException('Upload expirado ou encerrado. Envie o arquivo novamente.');
       try {
@@ -255,7 +259,7 @@ export class FilesService {
     return result!;
   }
   async list(ctx: FileContext, query: FileListQuery) {
-    const a = await this.access(ctx), conditions: SQL[] = [this.scope(a), eq(storedFiles.status, 'READY'), sql`(${storedFiles.unattachedExpiresAt} is null or ${storedFiles.unattachedExpiresAt} > now())`];
+    const a = await this.access(ctx, 'read'), conditions: SQL[] = [this.scope(a), eq(storedFiles.status, 'READY'), sql`(${storedFiles.unattachedExpiresAt} is null or ${storedFiles.unattachedExpiresAt} > now())`];
     if (query.kind === 'PDF') conditions.push(eq(storedFiles.mimeType, 'application/pdf'));
     if (query.kind === 'IMAGE') conditions.push(ilike(storedFiles.mimeType, 'image/%'));
     if (query.search) conditions.push(ilike(storedFiles.fileName, `%${query.search.replace(/[\\%_]/g, '\\$&')}%`));
@@ -263,9 +267,9 @@ export class FilesService {
     const [rows, [total]] = await Promise.all([this.database.db.select().from(storedFiles).where(where).orderBy(desc(storedFiles.createdAt), desc(storedFiles.id)).limit(query.limit).offset(query.offset), this.database.db.select({ count: count() }).from(storedFiles).where(where)]);
     return { items: rows.map(publicFile), total: total.count, limit: query.limit, offset: query.offset };
   }
-  async get(ctx: FileContext, id: string) { return publicFile(await this.file(ctx, id)); }
+  async get(ctx: FileContext, id: string) { return publicFile(await this.file(ctx, id, 'read')); }
   async download(ctx: FileContext, id: string, disposition: 'inline' | 'attachment') {
-    const row = await this.file(ctx, id);
+    const row = await this.file(ctx, id, 'download');
     if (row.status !== 'READY' || (row.unattachedExpiresAt && row.unattachedExpiresAt.getTime() <= Date.now())) throw new GoneException('Arquivo indisponível');
     try {
       const url = await this.storage.signDownload(row.bucket, row.objectKey, row.fileName, row.mimeType, disposition === 'attachment', DOWNLOAD_TTL_SECONDS);
@@ -274,7 +278,7 @@ export class FilesService {
   }
   async remove(ctx: FileContext, id: string) {
     await this.database.db.transaction(async tx => {
-      const row = await this.file(ctx, id, tx, true);
+      const row = await this.file(ctx, id, 'write', tx, true);
       if (row.saleId) throw new ConflictException('Remova este anexo pelo editor da venda e salve as alterações');
       if (['DELETING', 'DELETED'].includes(row.status)) return;
       await tx.update(storedFiles).set({ status: 'DELETING', deletedAt: new Date(), updatedAt: new Date(), requestKey: releasedRequestKey }).where(eq(storedFiles.id, id));
@@ -293,7 +297,7 @@ export class FilesService {
   }
   async syncSaleInTx(tx: Tx, ctx: FileContext, saleId: string, attachmentIds: string[] | undefined) {
     if (attachmentIds === undefined) return;
-    await this.access(ctx, tx);
+    await this.access(ctx, 'write', tx);
     const rows = await tx.select().from(storedFiles).where(and(eq(storedFiles.companyId, ctx.companyId), or(eq(storedFiles.saleId, saleId), attachmentIds.length ? inArray(storedFiles.id, attachmentIds) : sql`false`))).orderBy(storedFiles.id).for('update');
     for (const id of attachmentIds) {
       const row = rows.find(file => file.id === id);
@@ -311,7 +315,7 @@ export class FilesService {
    * O lock da venda garante o limite e os locks em ordem de ID impedem que o mesmo arquivo vá para dois pedidos.
    */
   async attachToSaleInTx(tx: Tx, ctx: FileContext, saleId: string, fileIds: string[]) {
-    await this.access(ctx, tx);
+    await this.access(ctx, 'write', tx);
     const rows = await tx.select().from(storedFiles)
       .where(and(eq(storedFiles.companyId, ctx.companyId), or(eq(storedFiles.saleId, saleId), inArray(storedFiles.id, fileIds))))
       .orderBy(storedFiles.id).for('update');

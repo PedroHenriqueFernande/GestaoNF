@@ -22,9 +22,9 @@ async function problemsAfter(change: (tx: TransactionSql) => Promise<unknown>): 
 }
 
 describe('F1: catálogo de RLS', () => {
-  it('as 92 tabelas estão classificadas e o banco confere com o catálogo', async () => {
-    expect(RLS_CATALOG).toHaveLength(92);
-    expect(new Set(RLS_CATALOG.map((entry) => entry.table)).size).toBe(92);
+  it('as 99 tabelas estão classificadas e o banco confere com o catálogo', async () => {
+    expect(RLS_CATALOG).toHaveLength(99);
+    expect(new Set(RLS_CATALOG.map((entry) => entry.table)).size).toBe(99);
     expect(await catalogProblems(env.client)).toEqual([]);
   });
   it('contagem de protegidas desta Spec', () => {

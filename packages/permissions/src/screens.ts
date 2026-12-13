@@ -38,3 +38,8 @@ export function canOpenScreen(viewer: ScreenViewer, id: ScreenId): boolean {
   if (requires === 'ACCOUNT_OWNER') return viewer.accountOwner;
   return viewer.permissions.has(requires);
 }
+
+/** Chaves que só abrem telas: em empresa só leitura, as permissões apresentadas se reduzem a elas (Spec Planos 11.2). Calculado de SCREENS. */
+export const SCREEN_PERMISSIONS: ReadonlySet<PermissionKey> = new Set(
+  Object.values(SCREENS).map(screen => screen.requires as ScreenRequirement).filter((key): key is PermissionKey => key !== 'ACCOUNT_OWNER' && key !== 'ANY_MEMBER'),
+);

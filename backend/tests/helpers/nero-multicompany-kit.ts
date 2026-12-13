@@ -33,6 +33,7 @@ import { WhatsAppOutboundService } from '../../src/whatsapp/whatsapp-outbound.se
 import { createHttpApp, createTestDatabase, seedCompany, type TestDb } from './crm-test-env.js';
 import { createToolRegistry } from '../../src/assistant/tools/index.js';
 import { testReadServices } from './nero-test-kit.js';
+import { seedExemptPlan } from './billing-seed.js';
 
 type Db = TestDb;
 export type CompanyKey = 'A' | 'B' | 'C';
@@ -171,12 +172,14 @@ export async function createMultiCompanyKit(opts: Options = {}): Promise<MultiCo
     await db.update(s.companies).set({ taxId: taxIds.A }).where(eq(s.companies.id, seedA.companyId));
     const [b] = await db.insert(s.companies).values({ accountId: seedA.accountId, tradeName: names.B, taxId: taxIds.B }).returning();
     await db.insert(s.companyUsers).values({ companyId: b.id, userId: ownerId, role: 'OWNER' });
+    await seedExemptPlan(db, { accountId: seedA.accountId, companyId: b.id, ownerId });
     const extraRows: { id: string; tradeName: string; taxId: string | null }[] = [];
     for (let index = 0; index < (opts.extraCompanies ?? 0); index++) {
       const tradeName = `Extra ${index + 1}`;
       const taxId = `4444444400${String(index + 1).padStart(2, '0')}00`.slice(0, 14);
       const [extra] = await db.insert(s.companies).values({ accountId: seedA.accountId, tradeName, taxId }).returning();
       await db.insert(s.companyUsers).values({ companyId: extra.id, userId: ownerId, role: 'OWNER' });
+      await seedExemptPlan(db, { accountId: seedA.accountId, companyId: extra.id, ownerId });
       extraRows.push({ id: extra.id, tradeName, taxId });
     }
     // C: outra conta; o usuário é membro com permissões limitadas.

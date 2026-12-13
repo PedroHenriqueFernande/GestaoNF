@@ -26,6 +26,9 @@ export const RATE_LIMITS = {
   signupSendEmailHour: rule('signup-send:email', 5, 3600),
   /** Spec Endurecimento E5.5: confirmações de código, por IP. */
   signupVerifyIp: rule('signup-verify:ip', 30, 900),
+  /** Spec Planos e Cobrança 13: checkout e "Pagar agora", por usuário. Sujeito: userId. */
+  billingCheckoutUser: rule('billing:checkout:user', 10, 3600),
+  billingPayUser: rule('billing:pay:user', 10, 3600),
 } as const satisfies Record<string, RateRule>;
 
 /** Spec Endurecimento E2.5: limite por usuário nas rotas caras (pdfkit roda no event loop). */

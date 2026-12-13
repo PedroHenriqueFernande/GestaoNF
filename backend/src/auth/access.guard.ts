@@ -5,8 +5,10 @@ import { AuthService } from './auth.service.js';
 import { DatabaseService } from '../database/database.module.js';
 import { allowedWebOrigins } from '../common/origins.js';
 import { assertPolicy, type Actor } from '../permissions/actor.js';
-import { policyOf } from '../permissions/permission.decorators.js';
-import { resolveActor } from '../permissions/permission-resolver.js';
+import { downloadOf, policyOf, readOnlySafeOf } from '../permissions/permission.decorators.js';
+import { assertMembershipMode, missingMembershipError, resolveMemberships, type AccessMode } from '../permissions/permission-resolver.js';
+
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 export type RequestContext = FastifyRequest & { userId?: string; companyId?: string; companyIds?: string[]; actor?: Actor; companyActors?: Actor[]; authVersion?: number };
 
@@ -40,17 +42,20 @@ export class CompanyGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<RequestContext>();
     const companyId = request.headers['x-company-id'];
     if (!companyId || Array.isArray(companyId) || !z.uuid().safeParse(companyId).success) throw new ForbiddenException('Informe X-Company-Id válido');
-    const actor = await resolveActor(this.database.db, request.userId!, companyId);
-    if (!actor) throw new ForbiddenException('Sem acesso à empresa');
+    const [membership] = await resolveMemberships(this.database.db, request.userId!, [companyId]);
+    if (!membership) throw await missingMembershipError(this.database.db, request.userId!);
     const entry = routeEntry(request);
-    const policy = policyOf(context.getHandler());
+    const handler = context.getHandler();
+    const policy = policyOf(handler);
     if (!policy) {
       this.logger.error({ event: 'permission_policy_missing', entry });
       throw new ForbiddenException('Rota sem política de permissão');
     }
-    assertPolicy(actor, policy, entry);
-    request.companyId = actor.companyId;
-    request.actor = actor;
+    assertPolicy(membership.actor, policy, entry);
+    const mode: AccessMode = downloadOf(handler) ? 'download' : READ_METHODS.has(request.method) || readOnlySafeOf(handler) ? 'read' : 'write';
+    assertMembershipMode(membership, mode, entry);
+    request.companyId = membership.actor.companyId;
+    request.actor = membership.actor;
     return true;
   }
 }

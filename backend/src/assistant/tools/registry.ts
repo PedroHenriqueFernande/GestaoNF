@@ -4,6 +4,9 @@ import { runWithContext } from '../../database/tenant-context.js';
 import { tenantContextOf, type ExecutionContext } from '../execution-context.js';
 import type { ReadTool, WriteOperation } from './types.js';
 
+/** Empresa só leitura consulta, mas não recebe ferramenta que entrega arquivo (Spec Planos 11.5). Também vale por empresa dentro do turno de "todas". */
+export const readOnlyDenies = (ctx: Pick<ExecutionContext, 'actor'>, tool: Pick<ReadTool, 'delivers'>) => ctx.actor.access === 'READ_ONLY' && tool.delivers === 'file';
+
 export class ToolRegistry {
   private readonly reads = new Map<string, ReadTool>();
   private readonly writes = new Map<string, WriteOperation>();
@@ -21,8 +24,14 @@ export class ToolRegistry {
     return this;
   }
 
-  readTools(ctx: ExecutionContext) { return [...this.reads.values()].filter((tool) => toolAllowed(ctx.actor, tool.permission)); }
-  writeOperations(ctx: ExecutionContext) { return [...this.writes.values()].filter((operation) => toolAllowed(ctx.actor, operation.permission)); }
+  readTools(ctx: ExecutionContext) {
+    return [...this.reads.values()].filter((tool) => toolAllowed(ctx.actor, tool.permission) && !readOnlyDenies(ctx, tool));
+  }
+  /** Spec Planos 11.5: empresa só leitura não recebe nenhuma operação de escrita. */
+  writeOperations(ctx: ExecutionContext) {
+    if (ctx.actor.access === 'READ_ONLY') return [];
+    return [...this.writes.values()].filter((operation) => toolAllowed(ctx.actor, operation.permission));
+  }
   /** Todas as ferramentas registradas, sem filtro (fitness 3 e teste da tabela). */
   all(): (ReadTool | WriteOperation)[] { return [...this.reads.values(), ...this.writes.values()]; }
   write(name: string) { return this.writes.get(name) ?? null; }

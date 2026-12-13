@@ -1,7 +1,7 @@
 // backend/src/fiscal/accountant-xml-candidates.ts
 import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import { companyAvailable } from '../accounts/account-policy.js';
+import { companyOperational } from '../accounts/account-policy.js';
 import { SystemDatabaseService } from '../database/system-database.service.js';
 
 export type AccountantXmlCandidate = { companyId: string; ownerUserId: string; period: string; localDay: number };
@@ -20,7 +20,7 @@ export class AccountantXmlCandidates {
     return [...await this.system.db.execute<AccountantXmlCandidate>(sql`select c.id as "companyId", a.owner_user_id as "ownerUserId",
         to_char(date_trunc('month', ${local}) - interval '1 month', 'YYYY-MM-DD') as "period", extract(day from ${local})::int as "localDay"
       from companies c join accounts a on a.id = c.account_id
-      where c.accounting_email is not null and ${companyAvailable(sql`c.id`)}
+      where c.accounting_email is not null and ${companyOperational(sql`c.id`)}
         and not exists (select 1 from company_settings s where s.company_id = c.id and not s.accountant_xml_auto_send)
         and extract(day from ${local}) between 1 and 5 and extract(hour from ${local}) >= 6
         and not exists (select 1 from accountant_xml_deliveries d where d.company_id = c.id and d.trigger = 'AUTOMATIC'

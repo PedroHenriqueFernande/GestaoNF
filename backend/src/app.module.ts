@@ -18,6 +18,7 @@ import { ReportsModule } from './reports/reports.module.js';
 import { FiscalModule } from './fiscal/fiscal.module.js';
 import { ProfileModule } from './profile/profile.module.js';
 import { SupportModule } from './support/support.module.js';
+import { BillingModule } from './billing/billing.module.js';
 
 @Controller('health')
 class HealthController {
@@ -30,7 +31,7 @@ class HealthController {
 }
 
 /** Módulos com rotas da aplicação. Os fitness tests de permissão percorrem exatamente esta lista. */
-export const featureModules = [AuthModule, AccountAccessModule, CompaniesModule, CustomersModule, ServicesModule, SalesModule, FinanceModule, WhatsAppModule, CrmModule, FilesModule, EmailsModule, UsersModule, ReportsModule, FiscalModule, ProfileModule, SupportModule];
+export const featureModules = [AuthModule, AccountAccessModule, CompaniesModule, CustomersModule, ServicesModule, SalesModule, FinanceModule, WhatsAppModule, CrmModule, FilesModule, EmailsModule, UsersModule, ReportsModule, FiscalModule, ProfileModule, SupportModule, BillingModule];
 
 @Module({ imports: [DatabaseModule, TenantContextModule, ...featureModules], controllers: [HealthController] })
 export class AppModule {}

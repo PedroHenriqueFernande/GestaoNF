@@ -10,6 +10,7 @@ const utmKeys = ['source', 'medium', 'campaign', 'content', 'term'] as const;
 const notSent = 'Não foi possível enviar. Tente novamente.';
 const unconfirmed = 'Não foi possível confirmar o envio. Tente novamente com as mesmas respostas.';
 const inactiveMessage = 'Este formulário não está mais recebendo respostas.';
+const unavailableMessage = 'Formulário indisponível no momento.';
 const notices: Record<number, string> = {
   413: 'Respostas muito longas. Reduza o texto e tente novamente.',
   429: 'Muitas tentativas. Aguarde alguns minutos e tente novamente.',
@@ -75,7 +76,7 @@ type Refresh = { kind: 'refresh'; definition: ActiveForm; changed: boolean; mess
 type Recovery = { kind: 'retry'; submission: Submission } | Refresh | { kind: 'conflict' };
 
 function validRefresh(form: PublicFormDefinition | undefined, refresh: Refresh) {
-  return form?.status === 'INACTIVE' || (form?.status === 'ACTIVE'
+  return form?.status === 'INACTIVE' || form?.status === 'UNAVAILABLE' || (form?.status === 'ACTIVE'
     && Number.isInteger(form.version) && form.version >= refresh.definition.version
     && (!refresh.changed || form.version > refresh.definition.version || form.consentVersion !== refresh.definition.consentVersion)
     && Array.isArray(form.fields) && typeof form.consentText === 'string'
@@ -145,7 +146,7 @@ function AnonymousForm({ slug }: { slug: string }) {
         return;
       }
       if (error instanceof ApiError && (
-        (error.status === 409 && (error.code === 'FORM_CHANGED' || error.code === 'FORM_INACTIVE'))
+        (error.status === 409 && (error.code === 'FORM_CHANGED' || error.code === 'FORM_INACTIVE' || error.code === 'FORM_UNAVAILABLE'))
         || (error.status === 404 && error.code === 'FORM_NOT_FOUND')
       )) {
         const refresh: Refresh = { kind: 'refresh', definition, changed: error.code === 'FORM_CHANGED', message: error.message };
@@ -216,9 +217,9 @@ function AnonymousForm({ slug }: { slug: string }) {
     <FormBrand company={company} title={submit.variables.submission.definition.thankYouMessage} onLogoError={logo.onError} />
     <footer className="public-form__footer">Criado com GestãoNF</footer>
   </section></main>;
-  if (form.status === 'INACTIVE') return <main className="public-form-page"><section className="public-form public-form--message">
+  if (form.status === 'INACTIVE' || form.status === 'UNAVAILABLE') return <main className="public-form-page"><section className="public-form public-form--message">
     <FormBrand company={company} title={form.title} onLogoError={logo.onError} />
-    <p>{inactiveMessage}</p><footer className="public-form__footer">Criado com GestãoNF</footer>
+    <p>{form.status === 'UNAVAILABLE' ? unavailableMessage : inactiveMessage}</p><footer className="public-form__footer">Criado com GestãoNF</footer>
   </section></main>;
 
   return <main className="public-form-page"><PublicFormView mode="live" {...form} company={company} onLogoError={logo.onError}

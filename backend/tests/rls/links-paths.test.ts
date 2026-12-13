@@ -1,7 +1,7 @@
 // backend/tests/rls/links-paths.test.ts
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as s from '@gestaonf/database/schema';
 import type { DatabaseService } from '../../src/database/database.module.js';
@@ -10,6 +10,7 @@ import { resolveMemberships } from '../../src/permissions/permission-resolver.js
 import { AccountsService } from '../../src/accounts/accounts.service.js';
 import { CompaniesService } from '../../src/companies/companies.service.js';
 import { NfseRejectionsService } from '../../src/fiscal/nfse-rejections.service.js';
+import { makeCnpj, seedExemptPlan } from '../helpers/billing-seed.js';
 import { appDatabaseOf, createTestDatabase, seedCompany } from '../helpers/crm-test-env.js';
 import { asUser } from './context-kit.js';
 import { seedLinks, type LinksMatrix } from './links-seed.js';
@@ -51,6 +52,7 @@ describe('T-L5: resolvedor (R9)', () => {
     const ids = [host.companyId];
     for (let i = 1; i < 12; i++) {
       const [c] = await env.db.insert(s.companies).values({ accountId: host.accountId, tradeName: `H12-${i}` }).returning({ id: s.companies.id });
+      await seedExemptPlan(env.db, { accountId: host.accountId, companyId: c.id, ownerId: host.ownerId }); // sem plano a empresa não é legível (Spec Planos 11.1)
       await env.db.insert(s.companyUsers).values({ companyId: c.id, userId: host.ownerId, role: 'OWNER' });
       ids.push(c.id);
     }
@@ -77,18 +79,18 @@ describe('R10 e R11: rotas só com AccessGuard', () => {
 describe('R12: criação de empresa em dois passos', () => {
   const service = () => new CompaniesService(database, new AccountsService(database));
   it('titular cria na própria contratação, com vínculo OWNER', async () => {
-    const created = await asUser(m.ownerA, () => service().create(m.ownerA, { tradeName: 'Nova de A', accountId: m.accountA }));
+    const created = await asUser(m.ownerA, () => service().create(m.ownerA, { tradeName: 'Nova de A', accountId: m.accountA, taxId: makeCnpj(801) }));
     const [link] = await env.db.select().from(s.companyUsers).where(eq(s.companyUsers.companyId, created.id));
     expect(created.accountId).toBe(m.accountA);
     expect(link).toMatchObject({ userId: m.ownerA, role: 'OWNER', status: 'ACTIVE' });
   });
   it('sem accountId, usa a contratação disponível do titular', async () => {
-    const created = await asUser(m.u, () => service().create(m.u, { tradeName: 'Nova de U' }));
+    const created = await asUser(m.u, () => service().create(m.u, { tradeName: 'Nova de U', taxId: makeCnpj(802) }));
     expect(created.accountId).toBe(m.accountB);
   });
   it('não cria em contratação alheia', async () => {
     const before = await env.db.select({ id: s.companies.id }).from(s.companies).where(eq(s.companies.accountId, m.accountA));
-    await expect(asUser(m.u, () => service().create(m.u, { tradeName: 'Intrusa', accountId: m.accountA }))).rejects.toMatchObject({ status: 404 });
+    await expect(asUser(m.u, () => service().create(m.u, { tradeName: 'Intrusa', accountId: m.accountA, taxId: makeCnpj(803) }))).rejects.toMatchObject({ status: 404 });
     expect(await env.db.select({ id: s.companies.id }).from(s.companies).where(eq(s.companies.accountId, m.accountA))).toHaveLength(before.length);
   });
 });
@@ -101,19 +103,25 @@ describe('R9 e R12: disponibilidade e conta padrão', () => {
   };
   it('usuário sem contratação: a conta padrão nasce ACTIVE e a 2ª empresa a reaproveita (R12, desde 4395813)', async () => {
     const userId = await newUser();
-    const first = await asUser(userId, () => service().create(userId, { tradeName: 'Primeira' }));
+    const first = await asUser(userId, () => service().create(userId, { tradeName: 'Primeira', taxId: makeCnpj(804) }));
     const accounts = await env.db.select({ id: s.accounts.id, key: s.accounts.requestKey, status: s.accounts.status }).from(s.accounts).where(eq(s.accounts.ownerUserId, userId));
-    expect(accounts).toEqual([{ id: first.accountId, key: 'local-default-account', status: 'ACTIVE' }]);
-    const second = await asUser(userId, () => service().create(userId, { tradeName: 'Segunda' }));
+    expect(accounts).toEqual([{ id: first.accountId, key: 'plans-default-account', status: 'ACTIVE' }]);
+    const second = await asUser(userId, () => service().create(userId, { tradeName: 'Segunda', taxId: makeCnpj(805) }));
     expect(second.accountId).toBe(first.accountId);
     expect(await env.db.select({ id: s.accounts.id }).from(s.accounts).where(eq(s.accounts.ownerUserId, userId))).toHaveLength(1);
     expect(await asUser(userId, () => service().list(userId))).toHaveLength(2);
   });
-  it('assinatura suspensa: o resolvedor devolve [] (companyAvailable)', async () => {
-    const seed = await seedCompany(env.db, 'Suspensa');
+  // Spec Planos 11.1: o acesso vem de company_plans (companyReadable); account_subscriptions só guarda a cota de usuários.
+  it('plano EXPIRED: o resolvedor devolve [] (a empresa deixa de ser legível)', async () => {
+    const seed = await seedCompany(env.db, 'Plano expirado');
     expect(companiesOf(await resolveMemberships(database.db, seed.ownerId, 'all'))).toEqual([seed.companyId]);
-    await env.db.update(s.accountSubscriptions).set({ status: 'SUSPENDED' }).where(eq(s.accountSubscriptions.accountId, seed.accountId));
+    await env.db.execute(sql`UPDATE company_plans SET state = 'EXPIRED', tax_id = ${makeCnpj(806)}, tax_id_exception = true WHERE company_id = ${seed.companyId}`);
     expect(await resolveMemberships(database.db, seed.ownerId, 'all')).toEqual([]);
+  });
+  it('assinatura suspensa não bloqueia: o acesso por empresa não depende de account_subscriptions', async () => {
+    const seed = await seedCompany(env.db, 'Suspensa');
+    await env.db.update(s.accountSubscriptions).set({ status: 'SUSPENDED' }).where(eq(s.accountSubscriptions.accountId, seed.accountId));
+    expect(companiesOf(await resolveMemberships(database.db, seed.ownerId, 'all'))).toEqual([seed.companyId]);
   });
   it('vínculo inativo em empresa ativa: o resolvedor devolve []', async () => {
     const seed = await seedCompany(env.db, 'Vínculo inativo');

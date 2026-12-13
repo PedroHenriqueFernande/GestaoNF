@@ -60,6 +60,8 @@ O navegador não pode definir `ownerUserId`, marcar pagamento como aprovado ou e
 
 Como o provedor de cobrança ainda não foi escolhido, esta funcionalidade define a fronteira interna de ativação e as cotas. Não pressupõe que pagamento já esteja integrado. Ambiente local pode receber ativação `LEGACY_DEV`, auditada e apenas por rotina interna de desenvolvimento.
 
+**Atualização (Planos e Cobrança):** o acesso por empresa passou a vir de `company_plans`, por `companyReadable` e `companyOperational` (`accounts/account-policy.ts`), equivalentes a `planStanding`. `account_subscriptions` não participa mais do gate e fica só com a cota de usuários. A ativação local não cria acesso; em desenvolvimento, empresa nova vem pelo sandbox da cobrança ou por `billing_set_exempt`. A criação de empresa consome uma vaga de plano, e convites e gestão de acesso só vinculam empresas operacionais.
+
 ## 4. Banco de dados proposto
 
 ### `accounts` — nova

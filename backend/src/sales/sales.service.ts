@@ -546,7 +546,7 @@ export class SalesService {
     const { companyId, userId } = actor;
     const { proposal, sale } = await this.lockSaleAndProposalInTx(tx, companyId, id);
     assertDraft(sale, input.expectedVersion);
-    await requireMembershipPermission(tx, userId, companyId, 'sales.create', entry);
+    await requireMembershipPermission(tx, userId, companyId, 'sales.create', entry, 'write');
     requireInitialReceipts(actor, input.initialReceipts.length, entry);
     const { customer, installments, issues } = await this.confirmationFactsInTx(tx, companyId, sale, input.initialReceipts);
     if (issues.length || !customer) {

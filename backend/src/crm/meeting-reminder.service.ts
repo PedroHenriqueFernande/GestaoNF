@@ -1,4 +1,4 @@
-import { companyAvailable } from '../accounts/account-policy.js';
+import { companyOperational } from '../accounts/account-policy.js';
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { companies, companyUsers, crmMeetingReminderOccurrences as occurrences, crmMeetingReminders as rules, crmMeetings, userNotifications, users } from '@gestaonf/database/schema';
 import { and, asc, count, desc, eq, isNull, lte, sql } from 'drizzle-orm';
@@ -45,7 +45,7 @@ export class MeetingReminderService {
         const [occurrence] = await tx.select().from(occurrences).where(eq(occurrences.id, candidate.id)).for('update').limit(1);
         if (!meeting || !occurrence || occurrence.status !== 'PENDING') return null;
         const [member] = await tx.select({ id: users.id }).from(companyUsers).innerJoin(users, eq(users.id, companyUsers.userId)).innerJoin(companies, eq(companies.id, companyUsers.companyId))
-          .where(and(eq(companyUsers.companyId, meeting.companyId), eq(companyUsers.userId, occurrence.recipientUserId), eq(companyUsers.status, 'ACTIVE'), eq(users.status, 'ACTIVE'), eq(companies.status, 'ACTIVE'), companyAvailable(companies.id))).for('share').limit(1);
+          .where(and(eq(companyUsers.companyId, meeting.companyId), eq(companyUsers.userId, occurrence.recipientUserId), eq(companyUsers.status, 'ACTIVE'), eq(users.status, 'ACTIVE'), eq(companies.status, 'ACTIVE'), companyOperational(companies.id))).for('share').limit(1);
         const [rule] = await tx.select({ active: rules.active, minutesBefore: rules.minutesBefore }).from(rules).where(eq(rules.id, occurrence.ruleId)).limit(1);
         let status: 'DELIVERED' | 'CANCELED' | 'EXPIRED' = 'DELIVERED';
         if (meeting.status !== 'SCHEDULED' || meeting.scheduleRevision !== occurrence.scheduleRevision || meeting.assignedUserId !== occurrence.recipientUserId || !member || !rule?.active) status = 'CANCELED';
@@ -65,7 +65,7 @@ export class MeetingReminderService {
     return stats;
   }
   async notifications(ctx: CrmContext, input: { limit: number; offset: number; unreadOnly: boolean }) {
-    await this.policy.access(ctx);
+    await this.policy.access(ctx, 'read');
     const filter = and(eq(userNotifications.companyId, ctx.companyId), eq(userNotifications.recipientUserId, ctx.userId), input.unreadOnly ? isNull(userNotifications.readAt) : sql`true`);
     const [items, [total]] = await Promise.all([
       this.database.db.select().from(userNotifications).where(filter).orderBy(desc(userNotifications.createdAt), desc(userNotifications.id)).limit(input.limit).offset(input.offset),
@@ -74,7 +74,7 @@ export class MeetingReminderService {
     return { items, total: total.value, limit: input.limit, offset: input.offset };
   }
   async read(ctx: CrmContext, id: string) {
-    await this.policy.access(ctx);
+    await this.policy.access(ctx, 'write');
     const [row] = await this.database.db.update(userNotifications).set({ readAt: sql`coalesce(${userNotifications.readAt}, now())` })
       .where(and(eq(userNotifications.companyId, ctx.companyId), eq(userNotifications.recipientUserId, ctx.userId), eq(userNotifications.id, id))).returning();
     if (!row) throw new NotFoundException('Notificação não encontrada');

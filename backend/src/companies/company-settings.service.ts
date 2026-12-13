@@ -15,7 +15,7 @@ export class CompanySettingsService {
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService) {}
 
   async get(companyId: string, userId: string) {
-    const { actor } = await requireMembershipPolicy(this.database.db, userId, companyId, { kind: 'member' }, 'GET /company-settings');
+    const { actor } = await requireMembershipPolicy(this.database.db, userId, companyId, { kind: 'member' }, 'GET /company-settings', 'read');
     return this.view(this.database.db, companyId, canEditSettings(actor));
   }
 
@@ -23,7 +23,7 @@ export class CompanySettingsService {
     const { expectedVersion, ...patch } = input;
     const fields = SETTING_KEYS.filter(key => patch[key] !== undefined);
     const result = await this.database.db.transaction(async tx => {
-      const { actor } = await requireMembershipPolicy(tx, userId, companyId, { kind: 'member' }, 'PATCH /company-settings');
+      const { actor } = await requireMembershipPolicy(tx, userId, companyId, { kind: 'member' }, 'PATCH /company-settings', 'write');
       for (const key of fields) assertPolicy(actor, { kind: 'all', keys: SETTING_PERMISSIONS[key] }, 'PATCH /company-settings');
       await tx.insert(companySettings).values({ companyId }).onConflictDoNothing();
       const [old] = await tx.select().from(companySettings).where(eq(companySettings.companyId, companyId)).for('update').limit(1);

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { useReadOnlyCompanyIds } from '../../billing/useReadOnlyCompanyIds';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import { AlertCircle, ChevronLeft, ChevronRight, Copy, FileInput, Plus, Search } from 'lucide-react';
@@ -48,6 +49,7 @@ export function FormsPage({ user }: { user: User }) {
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const companies = useQuery({ queryKey: ['companies'], queryFn: api.companies });
+  const readOnly = useReadOnlyCompanyIds();
   const eligible = companies.data && companiesWithPermissions(companies.data, ['forms.access']);
   const companyFilter = useCompanyFilter(user.id, 'forms', eligible, 'consolidated');
   const { scope } = companyFilter;
@@ -242,14 +244,14 @@ export function FormsPage({ user }: { user: User }) {
                 <div className="table-scroll forms-list__desktop"><table className="customers-table forms-list__table">
                   <thead><tr><th scope="col">FORMULÁRIO</th><th scope="col">LINK</th><th scope="col">SITUAÇÃO</th><th scope="col">LEADS</th>
                     <th scope="col">ÚLTIMA ENTRADA</th><th scope="col">ATUALIZADO EM</th><th scope="col">AÇÕES</th></tr></thead>
-                  <tbody>{listData.items.map((form) => <tr key={form.id} onClick={() => openForm(form)}>
+                  <tbody>{listData.items.map((form) => <tr key={form.id} className={readOnly.has(form.companyId) ? 'is-readonly' : undefined} onClick={() => openForm(form)}>
                     <td>{scope.kind === 'all' && <small className="forms-list__company">{companies.data?.find(company => company.id === form.companyId)?.tradeName}</small>}<button type="button" className="forms-list__name" onClick={(event) => { event.stopPropagation(); openForm(form); }}>{form.name}</button></td>
                     <td><span className="forms-list__slug" title={publicLink(form.slug)}>/f/{form.slug}</span></td><td><Status status={form.status} /></td>
                     <td>{form.entryCount}</td><td className="date-cell">{entryDate(form.lastEntryAt)}</td><td className="date-cell">{entryDate(form.updatedAt)}</td>
                     <td>{rowActions(form)}</td>
                   </tr>)}</tbody>
                 </table></div>
-                <div className="mobile-customer-list forms-list__mobile">{listData.items.map((form) => <article className="mobile-customer" key={form.id}>
+                <div className="mobile-customer-list forms-list__mobile">{listData.items.map((form) => <article className={`mobile-customer${readOnly.has(form.companyId) ? ' is-readonly' : ''}`} key={form.id}>
                   <div className="mobile-customer__head"><div className="mobile-customer__identity"><button type="button" className="forms-list__name"
                     onClick={() => openForm(form)}>{form.name}</button><small>{scope.kind === 'all' && `${companies.data?.find(company => company.id === form.companyId)?.tradeName} · `}/f/{form.slug}</small></div><Status status={form.status} /></div>
                   <div className="mobile-customer__details"><div><span>LEADS</span><strong>{form.entryCount}</strong></div>

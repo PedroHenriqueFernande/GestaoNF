@@ -51,7 +51,7 @@ export class FiscalService {
   }
 
   async createSeries(companyId: string, userId: string, input: CreateSeriesInput) {
-    await requireMembershipPermission(this.database.db, userId, companyId, 'fiscal.series', 'POST /fiscal/series');
+    await requireMembershipPermission(this.database.db, userId, companyId, 'fiscal.series', 'POST /fiscal/series', 'write');
     const [company] = await this.database.db.select({ taxId: companies.taxId, city: companies.cityIbgeCode, country: companies.countryCode })
       .from(companies).where(eq(companies.id, companyId)).limit(1);
     if (!company || company.country !== 'BR' || !company.taxId || !company.city) {
@@ -76,7 +76,7 @@ export class FiscalService {
   }
 
   async selectSeries(companyId: string, userId: string, id: string, input: SelectSeriesInput) {
-    await requireMembershipPermission(this.database.db, userId, companyId, 'fiscal.series', 'PATCH /fiscal/series/:id');
+    await requireMembershipPermission(this.database.db, userId, companyId, 'fiscal.series', 'PATCH /fiscal/series/:id', 'write');
     try {
       const row = await this.database.db.transaction(async tx => {
         await tx.execute(sql`SELECT id FROM companies WHERE id = ${companyId} FOR UPDATE`);
@@ -99,7 +99,7 @@ export class FiscalService {
   }
 
   async deleteSeries(companyId: string, userId: string, id: string) {
-    await requireMembershipPermission(this.database.db, userId, companyId, 'fiscal.series', 'DELETE /fiscal/series/:id');
+    await requireMembershipPermission(this.database.db, userId, companyId, 'fiscal.series', 'DELETE /fiscal/series/:id', 'write');
     try {
       const [deleted] = await this.database.db.delete(nfseSeries)
         .where(and(eq(nfseSeries.companyId, companyId), eq(nfseSeries.id, id)))
@@ -126,7 +126,7 @@ export class FiscalService {
   }
 
   async editSeries(companyId: string, userId: string, id: string, input: EditSeriesInput) {
-    await requireMembershipPermission(this.database.db, userId, companyId, 'fiscal.series', 'PATCH /fiscal/series/:id');
+    await requireMembershipPermission(this.database.db, userId, companyId, 'fiscal.series', 'PATCH /fiscal/series/:id', 'write');
     try {
       const row = await this.database.db.transaction(async tx => {
         const [current] = await tx.select().from(nfseSeries).where(and(eq(nfseSeries.companyId, companyId), eq(nfseSeries.id, id))).for('update').limit(1);
@@ -208,7 +208,7 @@ export class FiscalService {
   }
 
   async createTaxProfile(companyId: string, userId: string, input: CreateTaxProfileInput) {
-    await requireMembershipPermission(this.database.db, userId, companyId, 'fiscal.tax', 'POST /fiscal/tax-profiles');
+    await requireMembershipPermission(this.database.db, userId, companyId, 'fiscal.tax', 'POST /fiscal/tax-profiles', 'write');
     await this.validateService(companyId, input.serviceId);
     try {
       const id = await this.database.db.transaction(async tx => {
@@ -228,7 +228,7 @@ export class FiscalService {
   }
 
   async updateTaxProfile(companyId: string, userId: string, id: string, input: UpdateTaxProfileInput) {
-    await requireMembershipPermission(this.database.db, userId, companyId, 'fiscal.tax', 'PATCH /fiscal/tax-profiles/:id');
+    await requireMembershipPermission(this.database.db, userId, companyId, 'fiscal.tax', 'PATCH /fiscal/tax-profiles/:id', 'write');
     try {
       await this.database.db.transaction(async tx => {
         const [current] = await tx.select().from(nfseTaxProfiles).where(and(eq(nfseTaxProfiles.companyId, companyId), eq(nfseTaxProfiles.id, id))).for('update').limit(1);
@@ -248,7 +248,7 @@ export class FiscalService {
   }
 
   async addTaxRevision(companyId: string, userId: string, id: string, input: AddTaxRevisionInput) {
-    await requireMembershipPermission(this.database.db, userId, companyId, 'fiscal.tax', 'POST /fiscal/tax-profiles/:id/revisions');
+    await requireMembershipPermission(this.database.db, userId, companyId, 'fiscal.tax', 'POST /fiscal/tax-profiles/:id/revisions', 'write');
     try {
       await this.database.db.transaction(async tx => {
         const [profile] = await tx.select().from(nfseTaxProfiles).where(and(eq(nfseTaxProfiles.companyId, companyId), eq(nfseTaxProfiles.id, id))).for('update').limit(1);

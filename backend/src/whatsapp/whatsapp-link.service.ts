@@ -1,4 +1,4 @@
-import { companyAvailable } from '../accounts/account-policy.js';
+import { companyOperational, companyReadable } from '../accounts/account-policy.js';
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 import { assistantActions, companies, companyUsers, neroConversations, users, whatsappConnections, whatsappConsentEvents, whatsappIdentityAliases, whatsappLinkChallenges, whatsappLinkCompanies, whatsappLinks, whatsappOutboundMessages, whatsappRequests, whatsappSessions } from '@gestaonf/database/schema';
@@ -6,7 +6,7 @@ import { and, asc, desc, eq, gt, gte, inArray, isNull, ne, or, sql } from 'drizz
 import { DatabaseService } from '../database/database.module.js';
 import { WhatsAppConnectionService } from './whatsapp-connection.service.js';
 import { can } from '../permissions/actor.js';
-import { resolveMemberships, runAsMember } from '../permissions/permission-resolver.js';
+import { hasOperationalCompany, resolveCompanyList, runAsMember } from '../permissions/permission-resolver.js';
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 type Tx = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
@@ -32,7 +32,7 @@ export class WhatsAppLinkService {
       .innerJoin(companies, eq(companies.id, whatsappLinkCompanies.companyId))
       .innerJoin(companyUsers, and(eq(companyUsers.companyId, companies.id), eq(companyUsers.userId, whatsappLinkCompanies.userId)))
       .innerJoin(users, eq(users.id, companyUsers.userId))
-      .where(and(eq(whatsappLinkCompanies.linkId, linkId), eq(whatsappLinkCompanies.userId, userId), eq(whatsappLinkCompanies.status, 'ACTIVE'), eq(whatsappLinks.status, 'ACTIVE'), eq(companies.status, 'ACTIVE'), companyAvailable(companies.id), eq(companyUsers.status, 'ACTIVE'), eq(users.status, 'ACTIVE')))
+      .where(and(eq(whatsappLinkCompanies.linkId, linkId), eq(whatsappLinkCompanies.userId, userId), eq(whatsappLinkCompanies.status, 'ACTIVE'), eq(whatsappLinks.status, 'ACTIVE'), eq(companies.status, 'ACTIVE'), companyReadable(companies.id), eq(companyUsers.status, 'ACTIVE'), eq(users.status, 'ACTIVE')))
       .orderBy(asc(companies.tradeName), asc(companies.id));
   }
 
@@ -41,8 +41,10 @@ export class WhatsAppLinkService {
    * O resultado é o mesmo de antes: linkedCompanies já exigia vínculo ativo, empresa ativa e disponível.
    */
   private async linkedInContext(linkId: string, userId: string) {
-    const memberships = await resolveMemberships(this.database.db, userId, 'all');
-    const linked = memberships.length ? await runAsMember(userId, memberships, () => this.linkedCompanies(linkId, userId)) : [];
+    // Spec Planos 11.2 (E19): o usuário travado ainda tem as empresas vinculadas (todas LOCKED); só as não travadas contam como membros do Nero.
+    const list = await resolveCompanyList(this.database.db, userId);
+    const linked = list.length ? await runAsMember(userId, list.map((entry) => entry.membership), () => this.linkedCompanies(linkId, userId)) : [];
+    const memberships = list.filter((entry) => entry.access !== 'LOCKED').map((entry) => entry.membership);
     return { memberships, linked };
   }
 
@@ -56,6 +58,17 @@ export class WhatsAppLinkService {
   /** Distingue "sem empresa vinculada" de "sem permissão do Nero" na resposta. */
   async hasLinkedCompanies(linkId: string, userId: string) {
     return (await this.linkedInContext(linkId, userId)).linked.length > 0;
+  }
+
+  /**
+   * RN-25: usuário travado (tem empresa vinculada a este número, mas nenhuma empresa operacional). Devolve a quem a resposta fixa se dirige:
+   * titular ou colaborador. `null` quando não está travado. Não depende da permissão do Nero.
+   */
+  async lockedAudience(linkId: string, userId: string): Promise<'OWNER' | 'COLLABORATOR' | null> {
+    if (!(await this.hasLinkedCompanies(linkId, userId))) return null;
+    if (await hasOperationalCompany(this.database.db, userId)) return null;
+    const list = await resolveCompanyList(this.database.db, userId);
+    return list.some((item) => item.membership.actor.accountOwner) ? 'OWNER' : 'COLLABORATOR';
   }
 
   async status(userId: string, companyId: string) {
@@ -87,7 +100,7 @@ export class WhatsAppLinkService {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${connection.id + ':' + userId}, 0))`);
       const [company] = await tx.select({ tradeName: companies.tradeName }).from(companies)
         .innerJoin(companyUsers, and(eq(companyUsers.companyId, companies.id), eq(companyUsers.userId, userId))).innerJoin(users, eq(users.id, companyUsers.userId))
-        .where(and(eq(companies.id, companyId), eq(companies.status, 'ACTIVE'), companyAvailable(companies.id), eq(companyUsers.status, 'ACTIVE'), eq(users.status, 'ACTIVE'))).limit(1);
+        .where(and(eq(companies.id, companyId), eq(companies.status, 'ACTIVE'), companyOperational(companies.id), eq(companyUsers.status, 'ACTIVE'), eq(users.status, 'ACTIVE'))).limit(1);
       if (!company) throw new NotFoundException('Empresa não encontrada ou acesso indisponível');
       const [association] = await tx.select({ id: whatsappLinkCompanies.id }).from(whatsappLinkCompanies)
         .where(and(eq(whatsappLinkCompanies.connectionId, connection.id), eq(whatsappLinkCompanies.userId, userId), eq(whatsappLinkCompanies.companyId, companyId), eq(whatsappLinkCompanies.status, 'ACTIVE'))).limit(1);
@@ -156,7 +169,7 @@ export class WhatsAppLinkService {
           .from(whatsappConnections).where(eq(whatsappConnections.id, initial.connectionId)).limit(1).for('share');
         const [challenge] = await tx.select().from(whatsappLinkChallenges).where(eq(whatsappLinkChallenges.id, challengeId)).limit(1).for('update');
         const [membership] = await tx.select({ id: users.id }).from(companyUsers).innerJoin(users, eq(users.id, companyUsers.userId)).innerJoin(companies, eq(companies.id, companyUsers.companyId))
-          .where(and(eq(companyUsers.companyId, companyId), eq(companyUsers.userId, userId), eq(companyUsers.status, 'ACTIVE'), eq(users.status, 'ACTIVE'), eq(companies.status, 'ACTIVE'), companyAvailable(companies.id))).limit(1);
+          .where(and(eq(companyUsers.companyId, companyId), eq(companyUsers.userId, userId), eq(companyUsers.status, 'ACTIVE'), eq(users.status, 'ACTIVE'), eq(companies.status, 'ACTIVE'), companyOperational(companies.id))).limit(1);
         if (!membership) throw new BadRequestException('Seu usuário não possui acesso ativo a esta empresa');
         if (challenge.status === 'CONFIRMED') {
           const [existing] = await tx.select({ phoneE164: whatsappLinks.phoneE164, verifiedAt: whatsappLinkCompanies.verifiedAt }).from(whatsappLinkCompanies).innerJoin(whatsappLinks, eq(whatsappLinks.id, whatsappLinkCompanies.linkId))

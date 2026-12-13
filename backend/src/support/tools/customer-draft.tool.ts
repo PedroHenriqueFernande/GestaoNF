@@ -16,6 +16,7 @@ const nullableString = { type: ['string', 'null'] };
 export function customerDraftTool(actions: SupportActionsService, database: DatabaseService): ToolSpec<z.output<typeof argsSchema>> {
   return {
     permission: 'customers.create',
+    mode: 'write',
     definition: {
       type: 'function', name: 'preparar_cadastro_cliente', strict: true,
       description: 'Prepara o cadastro de um cliente para o usuário conferir e confirmar. Não grava nada. Apenas o nome é obrigatório. CPF/CNPJ identifica automaticamente PF ou PJ. Use null para campos não informados.',

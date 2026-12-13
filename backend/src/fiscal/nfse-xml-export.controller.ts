@@ -3,7 +3,7 @@ import { Body, Controller, Get, Headers, HttpCode, Inject, Post, Query, Req, Res
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import type { FastifyReply } from 'fastify';
 import { AccessGuard, CompanyGuard, type RequestContext } from '../auth/access.guard.js';
-import { RequirePermission } from '../permissions/permission.decorators.js';
+import { Download, RequirePermission } from '../permissions/permission.decorators.js';
 import { parseInput } from '../common/validate.js';
 import { RequestThrottleService } from '../common/request-throttle.service.js';
 import { nfseIdSchema, xmlPeriodSchema } from './nfse.schemas.js';
@@ -25,6 +25,7 @@ export class NfseXmlExportController {
   summary(@Req() req: RequestContext, @Query() query: unknown) { return this.exports.summary(req.companyId!, parseInput(xmlPeriodSchema, query)); }
 
   @Get('fiscal/nfse/xml-export')
+  @Download() // exportação de XMLs (Spec Planos 11.3)
   @RequirePermission('fiscal.xml_export')
   async download(@Req() req: RequestContext, @Query() query: unknown, @Res() reply: FastifyReply) {
     await this.throttle.consumeForUser(req.userId!, 'xml-export');

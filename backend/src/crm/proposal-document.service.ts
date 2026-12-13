@@ -7,7 +7,7 @@ import type { CrmContext } from './crm.schemas.js';
 export class ProposalDocumentService {
   constructor(@Inject(ProposalsService) private readonly proposals: ProposalsService) {}
   async pdf(ctx: CrmContext, id: string) {
-    const { snapshot: s, draft } = await this.proposals.preview(ctx, id);
+    const { snapshot: s, draft } = await this.proposals.preview(ctx, id, 'download');
     const doc = new PDFDocument({ size: 'A4', margin: 48, bufferPages: true,
       info: { Title: `Proposta ${s.proposalCode}`, Author: s.issuer.name, CreationDate: new Date(s.issuedAt), ModDate: new Date(s.issuedAt) } });
     const chunks: Buffer[] = [];

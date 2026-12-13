@@ -65,7 +65,7 @@ export class LeadCaptureService {
   async captureInTx(ctx: CrmContext, input: CreateLead | CreateEntry, key: string, tx: CrmTx, contactId?: string, source?: VerifiedCaptureSource) {
     const namespace = `${source ? source.kind.toLowerCase() : 'manual'}:${contactId ? 'entry' : 'lead'}:${ctx.userId}`;
     const hash = commandHash({ contactId: contactId ?? null, input, source: source ?? null });
-    const a = await this.policy.access(ctx, tx);
+    const a = await this.policy.access(ctx, 'write', tx);
     await lockKeys(tx, [`crm:command:${ctx.companyId}:${namespace}:${key}`, ...(source ? [`crm:event:${ctx.companyId}:${source.namespace}:${source.eventId}`] : [])]);
     const [previous] = await tx.select().from(crmLeadEntries).where(and(eq(crmLeadEntries.companyId, ctx.companyId), or(
       and(eq(crmLeadEntries.commandNamespace, namespace), eq(crmLeadEntries.idempotencyKey, key)),

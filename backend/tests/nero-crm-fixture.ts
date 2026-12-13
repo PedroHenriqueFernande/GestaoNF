@@ -58,6 +58,7 @@ import { resolveActor } from '../src/permissions/permission-resolver.js';
 import { loadExecutionContext, type ExecutionContext } from '../src/assistant/execution-context.js';
 import { MetaCloudClient } from '../src/whatsapp/meta-cloud.client.js';
 import { WhatsAppMediaService } from '../src/whatsapp/whatsapp-media.service.js';
+import { seedExemptPlan } from './helpers/billing-seed.js';
 
 class OfflineMeta extends MetaCloudClient {
   override async uploadMedia(): Promise<{ mediaId: string }> { throw new Error('Upload indisponível no teste do Nero CRM'); }
@@ -91,6 +92,7 @@ export async function setupNeroCrm(prefix: string) {
   async function secondCompany(tradeName = 'Segunda empresa') {
     const [company] = await db.insert(s.companies).values({ accountId: seed.accountId, tradeName }).returning();
     await db.insert(s.companyUsers).values({ companyId: company.id, userId: seed.ownerId, role: 'OWNER' });
+    await seedExemptPlan(db, { accountId: seed.accountId, companyId: company.id, ownerId: seed.ownerId });
     return company.id;
   }
   /** Lead real pelo domínio de captação (cria contato, entrada e negociação). */

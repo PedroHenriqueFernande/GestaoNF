@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiBody, ApiConflictResponse, ApiHeader, ApiOperation, A
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { AccessGuard, CompanyGuard, type RequestContext } from '../auth/access.guard.js';
-import { RequirePermission } from '../permissions/permission.decorators.js';
+import { Download, RequirePermission } from '../permissions/permission.decorators.js';
 import { parseInput } from '../common/validate.js';
 import { idSchema, keySchema, pageSchema } from './crm.schemas.js';
 import { createProposalSchema, updateProposalSchema, proposalCommandSchema, declineProposalSchema, proposalListSchema, proposalPrefillSchema, proposalSettingsSchema } from './proposal.schemas.js';
@@ -61,8 +61,9 @@ export class ProposalsController {
   history(@Req() r: RequestContext, @Param('id') id: unknown, @Query() q: unknown) { const page = parseInput(pageSchema, q); return this.proposals.events(ctx(r), parseInput(idSchema, id), page.limit, page.offset); }
   @Get('proposals/:id/preview')
   @RequirePermission('proposals.access')
-  preview(@Req() r: RequestContext, @Param('id') id: unknown) { return this.proposals.preview(ctx(r), parseInput(idSchema, id)); }
+  preview(@Req() r: RequestContext, @Param('id') id: unknown) { return this.proposals.preview(ctx(r), parseInput(idSchema, id), 'read'); }
   @Get('proposals/:id/pdf') @RequirePermission('proposals.access') @ApiProduces('application/pdf')
+  @Download() // PDF da proposta (Spec Planos 11.3)
   async pdf(@Req() r: RequestContext, @Param('id') id: unknown, @Res() reply: FastifyReply) {
     await this.throttle.consumeForUser(r.userId!, 'proposal-pdf');
     const pdf = await this.documents.pdf(ctx(r), parseInput(idSchema, id));

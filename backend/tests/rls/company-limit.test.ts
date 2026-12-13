@@ -13,6 +13,7 @@ import { MAX_COMPANIES_PER_USER, USER_COMPANY_LIMIT_CODE, companyLimitMessage } 
 import { UsersModule } from '../../src/users/users.module.js';
 import { UsersService } from '../../src/users/users.service.js';
 import { appDatabaseOf, createContext, createTestDatabase, seedCompany, type TestDb } from '../helpers/crm-test-env.js';
+import { makeCnpj, seedExemptPlan } from '../helpers/billing-seed.js';
 import { seedInvitation, stubInvitationEmailEnv } from '../helpers/users-test-kit.js';
 import { asUser } from './context-kit.js';
 
@@ -36,7 +37,11 @@ afterAll(async () => { await ctx?.close(); await env?.drop(); vi.unstubAllEnvs()
 async function linkCompanies(db: TestDb, userId: string, n: number) {
   const host = await seedCompany(db, 'Hospedeira');
   const ids = [host.companyId];
-  for (let i = 1; i < n; i++) ids.push((await db.insert(s.companies).values({ accountId: host.accountId, tradeName: `H${i}` }).returning({ id: s.companies.id }))[0].id);
+  for (let i = 1; i < n; i++) {
+    const [company] = await db.insert(s.companies).values({ accountId: host.accountId, tradeName: `H${i}` }).returning({ id: s.companies.id });
+    await seedExemptPlan(db, { accountId: host.accountId, companyId: company.id, ownerId: host.ownerId }); // sem plano a empresa não é legível (Spec Planos 11.1)
+    ids.push(company.id);
+  }
   for (const companyId of ids) await db.insert(s.companyUsers).values({ companyId, userId, role: 'COLLABORATOR' });
   await db.insert(s.accountMembers).values({ accountId: host.accountId, userId, roleLabel: 'COLLABORATOR', permissions: [] });
   return { ...host, companyIds: ids };
@@ -69,9 +74,9 @@ describe('T-L7: limite nas inclusões', () => {
   it('(a) criar a 11ª: 409, sem gravar; com 9, cria a 10ª', async () => {
     const x = await person();
     await linkCompanies(env.db, x.ownerId, 8); // 1 + 8 = 9
-    await asUser(x.ownerId, () => companies.create(x.ownerId, { tradeName: 'Décima', accountId: x.accountId }));
+    await asUser(x.ownerId, () => companies.create(x.ownerId, { tradeName: 'Décima', accountId: x.accountId, taxId: makeCnpj(701) }));
     expect(await activeCount(x.ownerId)).toBe(10);
-    await expect(asUser(x.ownerId, () => companies.create(x.ownerId, { tradeName: 'Décima primeira', accountId: x.accountId })))
+    await expect(asUser(x.ownerId, () => companies.create(x.ownerId, { tradeName: 'Décima primeira', accountId: x.accountId, taxId: makeCnpj(702) })))
       .rejects.toMatchObject(limitError(companyLimitMessage('create', 10, 1)));
     expect(await activeCount(x.ownerId)).toBe(10);
     expect(await env.db.select().from(s.companies).where(eq(s.companies.tradeName, 'Décima primeira'))).toEqual([]);
@@ -89,6 +94,7 @@ describe('T-L7: limite nas inclusões', () => {
     await linkCompanies(env.db, y.ownerId, 8);
     const d = await seedCompany(env.db, 'Empresa D');
     const [d2] = await env.db.insert(s.companies).values({ accountId: d.accountId, tradeName: 'Empresa D2' }).returning({ id: s.companies.id });
+    await seedExemptPlan(env.db, { accountId: d.accountId, companyId: d2.id, ownerId: d.ownerId });
     await env.db.insert(s.companyUsers).values({ companyId: d2.id, userId: d.ownerId, role: 'OWNER' });
     await env.db.insert(s.companyUsers).values({ companyId: d.companyId, userId: y.ownerId, role: 'COLLABORATOR' });
     await env.db.insert(s.accountMembers).values({ accountId: d.accountId, userId: y.ownerId, roleLabel: 'COLLABORATOR', permissions: [] });

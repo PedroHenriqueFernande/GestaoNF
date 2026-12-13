@@ -11,6 +11,7 @@ import { WhatsAppConnectionService, PROVIDER_DEACTIVATED } from './whatsapp-conn
 import type { SendJob, SendResult } from './whatsapp-delivery.types.js';
 import { WhatsAppLinkService } from './whatsapp-link.service.js';
 import { clearWahaStagingForOutbound } from './waha-pdf-staging.js';
+import { DOCUMENT_READ_ONLY, documentAllowed } from './whatsapp-document-access.js';
 import type { OutboundDocument } from './whatsapp-outbound.service.js';
 
 export type { SendJob, SendResult } from './whatsapp-delivery.types.js';
@@ -100,6 +101,8 @@ export class WhatsAppSendService {
     // Ramo Meta (legado): mesma classificação de erros e mesmo despacho de antes.
     if (!message.phoneNumberId) throw new UnrecoverableError('Despacho indisponível para este transporte');
     if (!await this.links.canSend(message)) { await cancel(); return; }
+    // Spec Planos RN-23: arquivo enfileirado antes do bloqueio não sai de empresa só leitura.
+    if (message.messageType === 'DOCUMENT' && !(await documentAllowed(this.database, message))) { await cancel(DOCUMENT_READ_ONLY); return; }
     const [attemptRow] = await this.database.db.select({ count: count() }).from(whatsappSendAttempts).where(eq(whatsappSendAttempts.outboundMessageId, message.id));
     const attempt = attemptRow.count + 1;
     // Claim transacional: a geração é revalidada sob o lock compartilhado da conexão (a mesma ordem do corte: conexão -> saída).

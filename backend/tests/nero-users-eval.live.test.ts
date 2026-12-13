@@ -24,6 +24,7 @@ import { createHttpApp, createTestDatabase, seedCompany, type TestDb } from './h
 import { createNeroContext, createTestNeroRegistry } from './helpers/nero-test-kit.js';
 import { seedInvitation, seedPerson, stubInvitationEmailEnv } from './helpers/users-test-kit.js';
 import { dashOutsideToolData, toolOutputsOf } from './nero-eval-dash.js';
+import { seedExemptPlan } from './helpers/billing-seed.js';
 
 @Module({ imports: [SalesModule, FinanceModule, CrmModule, CustomersModule, ServicesModule, ReportsModule, CompaniesModule, FiscalModule, UsersModule] })
 class LiveFeature {}
@@ -66,6 +67,7 @@ beforeAll(async () => {
   seed = await seedCompany(db, 'Empresa Alfa');
   const [beta] = await db.insert(s.companies).values({ accountId: seed.accountId, tradeName: 'Empresa Beta' }).returning();
   await db.insert(s.companyUsers).values({ companyId: beta.id, userId: seed.ownerId, role: 'OWNER' });
+  await seedExemptPlan(db, { accountId: seed.accountId, companyId: beta.id, ownerId: seed.ownerId });
   await seedPerson(db, seed, { name: 'Fulano Souza', email: FULANO_EMAIL, companyIds: [seed.companyId, beta.id], permissions: ['nero.use', 'customers.access'] });
   await seedInvitation(db, seed, { name: 'Fulana Lima', email: 'delivered+fulana@resend.dev', companyIds: [seed.companyId] });
   manager = await seedPerson(db, seed, { name: 'Gerson Gerente', email: 'gerson@example.test', companyIds: [seed.companyId], roleLabel: 'MANAGER', permissions: ['nero.use', 'customers.access', 'sales.access'] });

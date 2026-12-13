@@ -11,6 +11,7 @@ const date = z.string().regex(/^(19|20)\d{2}-\d{2}-\d{2}$/);
 export function reportPdfTool(reports: ReportsReadService): ToolSpec<Args> {
   return {
     permission: ['reports.export', 'customers.export'],
+    mode: 'download',
     definition: {
       type: 'function', name: 'gerar_relatorio_pdf', strict: true,
       description: `Gera o link de download do PDF de um relatório. Tipos: ${reportTypes.map((type) => `${type} (${reportTitles[type]})`).join(', ')}. ` +

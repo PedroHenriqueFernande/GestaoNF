@@ -16,7 +16,7 @@ export class OpportunitiesService {
     @Inject(CrmPolicyService) private readonly policy: CrmPolicyService,
     @Inject(CrmHistoryService) private readonly history: CrmHistoryService) {}
   async list(ctx: CrmContext, input: ListInput) {
-    const a = await this.policy.access(ctx);
+    const a = await this.policy.access(ctx, 'read');
     return this.page(this.listConditions([a.companyId], input), input, can(a.actor, 'services.access') ? [a.companyId] : []);
   }
   overview(companyIds: readonly string[], input: ListInput, priceCompanyIds: readonly string[]) {
@@ -39,7 +39,7 @@ export class OpportunitiesService {
     return { items: rows.map((r) => ({ ...r.opportunity, lead: r.lead, origin: publicEntry(r.entry, r.form), servicePrice: r.servicePrice })), total: summary.total, summary, limit: input.limit, offset: input.offset };
   }
   async get(ctx: CrmContext, id: string) {
-    const db = this.database.db, a = await this.policy.access(ctx), card = await this.policy.opportunity(a, id);
+    const db = this.database.db, a = await this.policy.access(ctx, 'read'), card = await this.policy.opportunity(a, id);
     const [contact, [entry], [service], [stage]] = await Promise.all([
       this.policy.contact(a, card.contactId),
       db.select({ entry: publicEntryColumns, form: { name: crmForms.name, deletedAt: crmForms.deletedAt }, formResponse: crmLeadEntries.formResponse })
@@ -58,7 +58,7 @@ export class OpportunitiesService {
   private async mutate(ctx: CrmContext, id: string, version: number,
     apply: (tx: CrmTx, a: CrmAccess, old: typeof crmOpportunities.$inferSelect) => Promise<{ patch: Partial<typeof crmOpportunities.$inferInsert>; kind: string }>, allowArchived = false) {
     return this.database.db.transaction(async (tx) => {
-      const a = await this.policy.access(ctx, tx), initial = await this.policy.opportunity(a, id, tx);
+      const a = await this.policy.access(ctx, 'write', tx), initial = await this.policy.opportunity(a, id, tx);
       const contact = await this.policy.contact(a, initial.contactId, tx, true); this.policy.activeContact(contact);
       const old = await this.policy.opportunity(a, id, tx, true); expectVersion(old.version, version);
       if (old.archivedAt && !allowArchived) throw new BadRequestException('Restaure a negociação antes desta operação');
@@ -108,7 +108,7 @@ export class OpportunitiesService {
     if (!pipeline || !stage) throw new BadRequestException('Coluna inválida, arquivada ou de outro funil');
   }
   async pipelines(ctx: CrmContext) {
-    const a = await this.policy.access(ctx), db = this.database.db;
+    const a = await this.policy.access(ctx, 'read'), db = this.database.db;
     const [pipelines, stages] = await Promise.all([
       db.select().from(crmPipelines).where(and(eq(crmPipelines.companyId, a.companyId), isNull(crmPipelines.archivedAt))).orderBy(asc(crmPipelines.createdAt), asc(crmPipelines.id)),
       db.select().from(crmPipelineStages).where(and(eq(crmPipelineStages.companyId, a.companyId), isNull(crmPipelineStages.archivedAt))).orderBy(asc(crmPipelineStages.position), asc(crmPipelineStages.id)),

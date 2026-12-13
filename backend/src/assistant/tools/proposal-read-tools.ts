@@ -98,7 +98,7 @@ export function createProposalDetailTool(db: DatabaseService['db'], proposals: P
 /** PDF da proposta só para o usuário da conversa (D4), no padrão de `enviar_relatorio_pdf`. */
 export function createProposalPdfTool(proposals: ProposalsService, documents: ProposalDocumentService, delivery: NeroDocumentDelivery): ReadTool {
   return {
-    kind: 'READ', name: 'enviar_proposta_pdf', permission: 'proposals.access', sendsDocument: true,
+    kind: 'READ', name: 'enviar_proposta_pdf', permission: 'proposals.access', sendsDocument: true, delivers: 'file',
     description: 'Gera o PDF de uma proposta e o envia ao próprio usuário, junto com a resposta, para ele encaminhar ao cliente. Nunca envia ao cliente. Proposta em rascunho sai com a marca RASCUNHO.',
     parameters: proposalIdParameters,
     async run(ctx, raw) {

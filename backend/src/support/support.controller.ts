@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Inject, NotFoundException, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AccessGuard, CompanyGuard, type RequestContext } from '../auth/access.guard.js';
-import { AnyMember, RequirePermission } from '../permissions/permission.decorators.js';
+import { AnyMember, ReadOnlySafe, RequirePermission } from '../permissions/permission.decorators.js';
 import { parseInput } from '../common/validate.js';
 import { SupportHelpCatalog } from './help-catalog.js';
 import { SupportActionsService } from './support-actions.service.js';
@@ -37,6 +37,8 @@ export class SupportController {
 
   @Post('conversation/messages')
   @RequirePermission('support.assistant')
+  // Spec Planos 11.5: conversa em só leitura; ferramentas filtradas por mode
+  @ReadOnlySafe()
   @HttpCode(200)
   @ApiOperation({ summary: 'Envia uma mensagem ao assistente' })
   send(@Req() request: RequestContext, @Body() body: unknown) {
@@ -45,6 +47,8 @@ export class SupportController {
 
   @Post('conversation/reset')
   @RequirePermission('support.assistant')
+  // Spec Planos 11.5: conversa em só leitura; ferramentas filtradas por mode
+  @ReadOnlySafe()
   @HttpCode(204)
   async reset(@Req() request: RequestContext) { await this.conversations.reset(ctx(request)); }
 

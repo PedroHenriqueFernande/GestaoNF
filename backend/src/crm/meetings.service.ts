@@ -9,6 +9,7 @@ import type { CrmContext } from './crm.schemas.js';
 import type { ConflictInput, CreateMeeting, MeetingListInput, MeetingStatusInput, RescheduleMeeting, UpdateMeeting } from './meeting.schemas.js';
 import { MeetingReminderService } from './meeting-reminder.service.js';
 import { requirePermission } from '../permissions/actor.js';
+import type { AccessMode } from '../permissions/permission-resolver.js';
 import { readCompanySettings } from '../companies/company-settings.js';
 
 type Meeting = typeof crmMeetings.$inferSelect;
@@ -28,8 +29,8 @@ export class MeetingsService {
     @Inject(CrmPolicyService) private readonly policy: CrmPolicyService,
     @Inject(MeetingReminderService) private readonly reminders: MeetingReminderService) {}
 
-  private async access(ctx: MeetingContext, db: CrmDb = this.database.db): Promise<Access> {
-    return { ...await this.policy.access(ctx, db), actorType: ctx.actorType ?? 'USER', causeReference: ctx.causeReference };
+  private async access(ctx: MeetingContext, mode: AccessMode, db: CrmDb = this.database.db): Promise<Access> {
+    return { ...await this.policy.access(ctx, mode, db), actorType: ctx.actorType ?? 'USER', causeReference: ctx.causeReference };
   }
   private settings(a: CrmAccess, db: CrmDb) {
     return db.select().from(crmSettings).where(eq(crmSettings.companyId, a.companyId)).limit(1)
@@ -107,7 +108,7 @@ export class MeetingsService {
   /** Fronteira de composição (ex.: ensaio do Nero): o chamador é dono da transação e já validou a entrada. */
   async createInTx(tx: CrmTx, ctx: MeetingContext, input: CreateMeeting, key: string) {
     const hash = commandHash(input), namespace = `crm.meetings.create:${ctx.userId}:${ctx.actorType ?? 'USER'}`;
-    const a = await this.access(ctx, tx);
+    const a = await this.access(ctx, 'write', tx);
     await lockKeys(tx, [`${a.companyId}:${namespace}:${key}`]);
     const [existing] = await tx.select().from(crmMeetings).where(and(eq(crmMeetings.companyId, a.companyId), eq(crmMeetings.commandNamespace, namespace), eq(crmMeetings.idempotencyKey, key))).limit(1);
     if (existing) {
@@ -144,7 +145,7 @@ export class MeetingsService {
   }
 
   async list(ctx: CrmContext, input: MeetingListInput) {
-    const a = await this.access(ctx);
+    const a = await this.access(ctx, 'read');
     return this.page(this.listConditions([a.companyId], input), input);
   }
   overview(companyIds: readonly string[], input: MeetingListInput) {
@@ -171,7 +172,7 @@ export class MeetingsService {
     return { items: rows.map((r) => ({ ...publicMeeting(r.meeting), lead: r.lead, responsible: r.responsible })), total: summary.total, summary, limit: input.limit, offset: input.offset };
   }
   async get(ctx: CrmContext, id: string) {
-    const a = await this.access(ctx), meeting = await this.policy.meeting(a, id), db = this.database.db;
+    const a = await this.access(ctx, 'read'), meeting = await this.policy.meeting(a, id), db = this.database.db;
     const [lead] = await db.select({ id: crmContacts.id, name: crmContacts.name, organizationName: crmContacts.organizationName, email: crmContacts.email, phone: crmContacts.phone }).from(crmContacts)
       .where(and(eq(crmContacts.companyId, a.companyId), eq(crmContacts.id, meeting.contactId))).limit(1);
     const [opportunity] = meeting.opportunityId ? await db.select({ id: crmOpportunities.id, title: crmOpportunities.title, commercialStatus: crmOpportunities.commercialStatus }).from(crmOpportunities)
@@ -181,13 +182,13 @@ export class MeetingsService {
     return { ...publicMeeting(meeting), lead, opportunity: opportunity ?? null, responsible, participants, reminderMinutes };
   }
   async conflicts(ctx: CrmContext, input: ConflictInput) {
-    const a = await this.access(ctx);
+    const a = await this.access(ctx, 'read');
     await this.policy.assignee(a, input.assignedUserId, this.database.db, input.excludeMeetingId ? await this.policy.meeting(a, input.excludeMeetingId) : undefined);
     const items = await this.conflictsFor(a, input.assignedUserId, input.startsAt, input.endsAt, input.excludeMeetingId, this.database.db);
     return { hasConflict: items.length > 0, items };
   }
   async responsibles(ctx: CrmContext) {
-    const a = await this.access(ctx);
+    const a = await this.access(ctx, 'read');
     return { items: await this.responsibleList([a.companyId]) };
   }
   async overviewResponsibles(companyIds: readonly string[]) {
@@ -202,7 +203,7 @@ export class MeetingsService {
     return this.database.db.transaction((tx) => this.mutateInTx(tx, ctx, id, version, nextResponsible, apply));
   }
   private async mutateInTx(tx: CrmTx, ctx: MeetingContext, id: string, version: number, nextResponsible: string | undefined, apply: (tx: CrmTx, a: Access, old: Meeting) => Promise<Meeting>): Promise<PublicMeeting> {
-    const a = await this.access(ctx, tx), initial = await this.policy.meeting(a, id, tx);
+    const a = await this.access(ctx, 'write', tx), initial = await this.policy.meeting(a, id, tx);
     await this.lockAgenda(tx, a, [initial.assignedUserId, nextResponsible ?? initial.assignedUserId]);
     await tx.select({ id: crmContacts.id }).from(crmContacts).where(and(eq(crmContacts.companyId, a.companyId), eq(crmContacts.id, initial.contactId))).for('update');
     if (initial.opportunityId) await tx.select({ id: crmOpportunities.id }).from(crmOpportunities).where(and(eq(crmOpportunities.companyId, a.companyId), eq(crmOpportunities.id, initial.opportunityId))).for('update');
@@ -284,17 +285,17 @@ export class MeetingsService {
     });
   }
   async history(ctx: CrmContext, id: string, limit: number, offset: number) {
-    const a = await this.access(ctx), db = this.database.db;
+    const a = await this.access(ctx, 'read'), db = this.database.db;
     await this.policy.meeting(a, id);
     const filter = and(eq(crmMeetingEvents.companyId, a.companyId), eq(crmMeetingEvents.meetingId, id));
     const [items, [total]] = await Promise.all([db.select().from(crmMeetingEvents).where(filter).orderBy(desc(crmMeetingEvents.occurredAt), desc(crmMeetingEvents.id)).limit(limit).offset(offset), db.select({ value: count() }).from(crmMeetingEvents).where(filter)]);
     // Eventos podem conter dados comerciais de participantes e notas; seguem a permissão da reunião.
     return { items, total: total.value, limit, offset };
   }
-  async getSettings(ctx: CrmContext) { const a = await this.access(ctx); return this.settings(a, this.database.db); }
+  async getSettings(ctx: CrmContext) { const a = await this.access(ctx, 'read'); return this.settings(a, this.database.db); }
   async updateSettings(ctx: CrmContext, input: { expectedVersion: number; defaultReminderMinutes?: number | null; conflictPolicy?: 'WARN' | 'ALLOW' }) {
     return this.database.db.transaction(async (tx) => {
-      const a = await this.access(ctx, tx);
+      const a = await this.access(ctx, 'write', tx);
       requirePermission(a.actor, 'agenda.settings', 'PATCH /crm/meeting-settings');
       await tx.insert(crmSettings).values({ companyId: a.companyId }).onConflictDoNothing();
       const [old] = await tx.select().from(crmSettings).where(eq(crmSettings.companyId, a.companyId)).for('update').limit(1);

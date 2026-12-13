@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 import { Link } from 'react-router';
-import { ChevronDown, LogOut, UserRound } from 'lucide-react';
+import { ChevronDown, CreditCard, LogOut, UserRound } from 'lucide-react';
 import type { User } from '../api/client';
 import { UserAvatar } from './UserAvatar';
 import { useDropdown } from './useDropdown';
@@ -33,8 +33,9 @@ export function UserMenu({ user, roleLabel, profileActive, onLogout, loggingOut 
       </div>
       <div className="dropdown-separator" />
       <Link to="/meu-perfil" className="dropdown-item" style={stagger(0)} aria-current={profileActive ? 'page' : undefined} onClick={() => dropdown.close()}><UserRound size={17} aria-hidden="true" />Meu perfil</Link>
+      <Link to="/pagamento" className="dropdown-item" style={stagger(1)} onClick={() => dropdown.close()}><CreditCard size={17} aria-hidden="true" />Planos e pagamento</Link>
       <div className="dropdown-separator" />
-      <button type="button" className="dropdown-item dropdown-item--danger" style={stagger(1)} disabled={loggingOut} onClick={() => { dropdown.close(); onLogout(); }}><LogOut size={17} aria-hidden="true" />{loggingOut ? 'Saindo…' : 'Sair'}</button>
+      <button type="button" className="dropdown-item dropdown-item--danger" style={stagger(2)} disabled={loggingOut} onClick={() => { dropdown.close(); onLogout(); }}><LogOut size={17} aria-hidden="true" />{loggingOut ? 'Saindo…' : 'Sair'}</button>
     </div>
   </div>;
 }
