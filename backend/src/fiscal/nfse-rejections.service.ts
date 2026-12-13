@@ -3,7 +3,7 @@ import { companies, nfseDocumentEvents, nfseDocuments, nfseDps, nfseEmissionRequ
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.module.js';
 import { denialOf, type PermissionPolicy } from '../permissions/actor.js';
-import { resolveMemberships } from '../permissions/permission-resolver.js';
+import { resolveMemberships, runAsMember } from '../permissions/permission-resolver.js';
 import { cancellationOutcome, emissionOutcome, latestSaleOutcomes } from './nfse-rejections.js';
 
 export type NfseRejectionKind = 'EMISSION' | 'CANCELLATION';
@@ -19,9 +19,15 @@ export class NfseRejectionsService {
 
   /** Recusas ainda atuais pedidas pelo usuário, nas empresas ativas em que ele acessa vendas; encerra o que não é mais aviso; `watch` = há pedido dele em andamento. */
   async pending(userId: string, now = new Date()): Promise<{ rejections: NfseRejectionNotice[]; watch: boolean }> {
-    const db = this.database.db;
-    const companyIds = (await resolveMemberships(db, userId, 'all')).filter(m => denialOf(m.actor, SALES_ACCESS) === null).map(m => m.actor.companyId);
+    const memberships = (await resolveMemberships(this.database.db, userId, 'all')).filter(m => denialOf(m.actor, SALES_ACCESS) === null);
+    const companyIds = memberships.map(m => m.actor.companyId);
     if (!companyIds.length) return { rejections: [], watch: false };
+    // R10: as leituras de NFS-e e de empresa rodam com essas empresas no contexto.
+    return runAsMember(userId, memberships, () => this.pendingIn(userId, companyIds, now));
+  }
+
+  private async pendingIn(userId: string, companyIds: string[], now: Date): Promise<{ rejections: NfseRejectionNotice[]; watch: boolean }> {
+    const db = this.database.db;
     const emissions = await db.select({ id: nfseEmissionRequests.id, companyId: nfseEmissionRequests.companyId, companyName: companies.tradeName, saleId: sales.id, orderCode: sales.orderCode, createdAt: nfseEmissionRequests.createdAt })
       .from(nfseEmissionRequests).innerJoin(sales, and(eq(sales.companyId, nfseEmissionRequests.companyId), eq(sales.id, nfseEmissionRequests.saleId))).innerJoin(companies, eq(companies.id, nfseEmissionRequests.companyId))
       .where(and(eq(nfseEmissionRequests.createdByUserId, userId), inArray(nfseEmissionRequests.companyId, companyIds), isNull(nfseEmissionRequests.noticeClosedAt)));

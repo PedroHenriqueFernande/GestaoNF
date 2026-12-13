@@ -4,8 +4,9 @@ import { accountantXmlDeliveries, emailMessages, nfseDocumentEvents, nfseDps } f
 import { and, desc, eq, lt, sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseService } from '../database/database.module.js';
+import { runWithContext } from '../database/tenant-context.js';
+import { AccountantXmlCandidates, type AccountantXmlCandidate } from './accountant-xml-candidates.js';
 import { EMAIL_ATTACHMENT_MAX_BYTES, emailErrorCode, EmailsService, type EmailTransaction } from '../emails/emails.service.js';
-import { companyAvailable } from '../accounts/account-policy.js';
 import { readCompanySettings } from '../companies/company-settings.js';
 import { statusIn } from './company-fiscal-lock.js';
 import { DPS_IN_PROGRESS, EVENT_IN_PROGRESS } from './sale-fiscal-state.js';
@@ -44,7 +45,7 @@ export function accountantEmail(company: XmlCompany, p: XmlPeriod, documentCount
       'Este é um e-mail automático, não responda.'].join('\n'),
   };
 }
-type Candidate = { companyId: string; ownerUserId: string; period: string; localDay: number };
+type Candidate = AccountantXmlCandidate;
 type AutomaticResult = 'QUEUED' | 'EMPTY' | 'FAILED' | 'DEFERRED' | 'RETRY' | 'SKIPPED';
 /** Recusas definitivas da base de e-mail no envio automático. Limite diário e e-mail desativado tentam de novo no próximo tick. */
 const AUTOMATIC_FAILURES: Record<string, string> = { EMAIL_RECIPIENT_NOT_ALLOWED: 'RECIPIENT_NOT_ALLOWED', EMAIL_RECIPIENT_SUPPRESSED: 'RECIPIENT_SUPPRESSED', EMAIL_SENDER_NOT_MEMBER: 'SENDER_UNAVAILABLE' };
@@ -62,7 +63,8 @@ export class AccountantXmlDeliveryService {
   /** Limite do anexo; os testes reduzem para exercitar o RN7. */
   attachmentLimit = EMAIL_ATTACHMENT_MAX_BYTES;
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(NfseXmlExportService) private readonly exports: NfseXmlExportService,
-    @Inject(EmailsService) private readonly emails: EmailsService, @Inject(ResendProviderService) private readonly provider: ResendProviderService) {}
+    @Inject(EmailsService) private readonly emails: EmailsService, @Inject(ResendProviderService) private readonly provider: ResendProviderService,
+    @Inject(AccountantXmlCandidates) private readonly candidates: AccountantXmlCandidates) {}
 
   private async byKey(db: XmlDb, companyId: string, key: string, requestHash: string): Promise<ManualDelivery | null> {
     const [row] = await db.select({ d: accountantXmlDeliveries, sendStatus: emailMessages.sendStatus, deliveryStatus: emailMessages.deliveryStatus }).from(accountantXmlDeliveries)
@@ -125,20 +127,10 @@ export class AccountantXmlDeliveryService {
   async runMonthlyAutomation(now = new Date()) {
     const report = { queued: 0, empty: 0, failed: 0, deferred: 0, retry: 0 };
     if (!this.provider.config.enabled) return report;
-    const at = now.toISOString();
-    const local = sql`(${at}::timestamptz at time zone c.timezone)`;
-    const candidates = await this.database.db.execute<Candidate>(sql`select c.id as "companyId", a.owner_user_id as "ownerUserId",
-        to_char(date_trunc('month', ${local}) - interval '1 month', 'YYYY-MM-DD') as "period", extract(day from ${local})::int as "localDay"
-      from companies c join accounts a on a.id = c.account_id
-      where c.accounting_email is not null and ${companyAvailable(sql`c.id`)}
-        and not exists (select 1 from company_settings s where s.company_id = c.id and not s.accountant_xml_auto_send)
-        and extract(day from ${local}) between 1 and 5 and extract(hour from ${local}) >= 6
-        and not exists (select 1 from accountant_xml_deliveries d where d.company_id = c.id and d.trigger = 'AUTOMATIC'
-          and d.period = (date_trunc('month', ${local}) - interval '1 month')::date)
-      order by c.id`);
+    const candidates = await this.candidates.due(now);
     for (const candidate of candidates) {
       // Defesa final: nada que aconteça numa empresa pode impedir as seguintes (seção 9.2.3 da Spec).
-      const result = await this.processAutomatic(candidate, now).catch((error: unknown): AutomaticResult => {
+      const result = await runWithContext({ kind: 'job', userId: candidate.ownerUserId, companyIds: [candidate.companyId] }, () => this.processAutomatic(candidate, now)).catch((error: unknown): AutomaticResult => {
         this.logger.error({ event: 'accountant_xml_automation_failed', companyId: candidate.companyId, period: candidate.period.slice(0, 7), errorType: error instanceof Error ? error.name : 'Unknown', code: null });
         return 'RETRY';
       });

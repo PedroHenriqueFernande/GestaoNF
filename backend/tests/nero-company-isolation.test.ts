@@ -58,7 +58,7 @@ import { WhatsAppConnectionService } from '../src/whatsapp/whatsapp-connection.s
 import { WhatsAppLinkService } from '../src/whatsapp/whatsapp-link.service.js';
 import { WhatsAppMediaService } from '../src/whatsapp/whatsapp-media.service.js';
 import { WhatsAppOutboundService } from '../src/whatsapp/whatsapp-outbound.service.js';
-import { createHttpApp, createTestDatabase, seedCompany, type TestDb } from './helpers/crm-test-env.js';
+import { adminContextDatabaseOf, appDatabaseOf, createHttpApp, createTestDatabase, seedCompany, type TestDb } from './helpers/crm-test-env.js';
 import { asCompany } from './rls/context-kit.js';
 import { seedInvitation, seedPerson, userTablesSnapshot } from './helpers/users-test-kit.js';
 
@@ -162,7 +162,7 @@ beforeAll(async () => {
 
   salesService = app.get(SalesService);
   const confirmedSale = async (companyId: string, customerId: string, serviceId: string, amount: string) => {
-    const actor = (await resolveActor(db, ownerId, companyId))!;
+    const actor = (await resolveActor(appDatabaseOf(db).db, ownerId, companyId))!;
     // Domínio como o titular na empresa alvo, como faria a rota HTTP (Spec RLS 00, R23).
     const created = await asCompany(companyId, ownerId, () => salesService.create(actor, randomUUID(), {
       customerId, soldOn: '2030-01-10',
@@ -251,7 +251,7 @@ async function contextOf(conversation: typeof s.neroConversations.$inferSelect):
   const [run] = await db.insert(s.assistantRuns).values({
     inboxEventId: event.id, linkId, companyId: conversation.companyId!, companyLinkId: conversation.companyLinkId, userId: ownerId, model: 'teste',
   }).returning();
-  const ctx = await loadExecutionContext(db, {
+  const ctx = await loadExecutionContext(adminContextDatabaseOf(db).db, {
     channel: 'WHATSAPP', confirmation: 'TEXT', userId: ownerId, companyId: conversation.companyId!, companyLinkId: conversation.companyLinkId!,
     companyName: companyName(conversation.companyId!), linkId, conversationId: conversation.id, runId: run.id,
   });
@@ -435,7 +435,7 @@ describe('3. mídia recebida em B não pode ser anexada a partir de A', () => {
     expect((await media.resolve(db, asB.ctx, [1, 2])).map((file) => file.storedFileId)).toEqual([fileB1.id, fileB2.id]);
 
     // Forjar a empresa de A com a conversa de B (ainda aberta) não serve: a conversa pertence a B.
-    const actorA = (await resolveActor(db, ownerId, companyA))!;
+    const actorA = (await resolveActor(appDatabaseOf(db).db, ownerId, companyA))!;
     const forged = { ...asB.ctx, companyId: companyA, companyLinkId: linkCompanyA, companyName: 'Empresa A', actor: actorA };
     expect(await refusal(media.resolve(db, forged, [1]))).toMatchObject({ status: 404 });
 
@@ -670,7 +670,7 @@ describe('C2. empresa e fiscal: a conversa em A não enxerga B', () => {
     const other = await seedCompany(db, 'Empresa C');
     await db.insert(s.companyUsers).values({ companyId: other.companyId, userId: ownerId, role: 'COLLABORATOR' });
     await db.insert(s.accountMembers).values({ accountId: other.accountId, userId: ownerId, roleLabel: 'COLLABORATOR', permissions: ['company.access'] });
-    const ctxC = await loadExecutionContext(db, {
+    const ctxC = await loadExecutionContext(adminContextDatabaseOf(db).db, {
       channel: 'WHATSAPP', confirmation: 'TEXT', userId: ownerId, companyId: other.companyId, companyLinkId: randomUUID(), companyName: 'Empresa C',
       linkId, conversationId: randomUUID(), runId: randomUUID(),
     });
@@ -745,7 +745,7 @@ describe('C1. usuários: alcance da empresa da conversa, conta cruzada e revoga�
     const other = await seedCompany(db, 'Empresa D');
     await db.insert(s.companyUsers).values({ companyId: other.companyId, userId: ownerId, role: 'MANAGER' });
     await db.insert(s.accountMembers).values({ accountId: other.accountId, userId: ownerId, roleLabel: 'MANAGER', permissions: [...ALL_PERMISSIONS] });
-    const ctxD = await loadExecutionContext(db, {
+    const ctxD = await loadExecutionContext(adminContextDatabaseOf(db).db, {
       channel: 'WHATSAPP', confirmation: 'TEXT', userId: ownerId, companyId: other.companyId, companyLinkId: randomUUID(), companyName: 'Empresa D',
       linkId, conversationId: randomUUID(), runId: randomUUID(),
     });
@@ -803,7 +803,7 @@ describe('C1. usuários: alcance da empresa da conversa, conta cruzada e revoga�
     expect(model.seen.at(-1)).toContain('Empresa desta conversa: Empresa B');
     expect(model.seen.at(-1)).not.toContain('Empresa desta conversa: Empresa A');
     // A proposta pendente em A não pode mais ser confirmada: o contexto da Marta em A não existe.
-    expect(await loadExecutionContext(db, { channel: 'WHATSAPP', confirmation: 'TEXT', userId: marta, companyId: companyA, companyLinkId: martaA, companyName: 'Empresa A',
+    expect(await loadExecutionContext(adminContextDatabaseOf(db).db, { channel: 'WHATSAPP', confirmation: 'TEXT', userId: marta, companyId: companyA, companyLinkId: martaA, companyName: 'Empresa A',
       linkId: martaLink.id, conversationId: martaConversationA.id, runId: martaRun.id })).toBeNull();
     expect((await db.select().from(s.assistantActions).where(eq(s.assistantActions.id, martaPending.id)))[0].status).not.toBe('EXECUTED');
     expect((await db.select().from(s.customers).where(eq(s.customers.id, customerA.id)))[0].email).toBe(customerEmailBefore);

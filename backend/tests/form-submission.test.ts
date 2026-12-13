@@ -1,3 +1,4 @@
+import { withCallerContext, type InContext } from './rls/context-kit.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { INestApplicationContext } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -12,7 +13,7 @@ import { createLeadSchema } from '../src/crm/crm.schemas.js';
 import { createContext, createTestDatabase, seedCompany } from './helpers/crm-test-env.js';
 
 let env: Awaited<ReturnType<typeof createTestDatabase>>, app: INestApplicationContext;
-let forms: FormsService, subs: FormSubmissionService, capture: LeadCaptureService;
+let forms: InContext<FormsService>, subs: FormSubmissionService, capture: InContext<LeadCaptureService>;
 let seed: Awaited<ReturnType<typeof seedCompany>>, form: Awaited<ReturnType<FormsService['create']>>;
 let consentVersion: string;
 const ctx = () => ({ userId: seed.ownerId, companyId: seed.companyId });
@@ -30,7 +31,7 @@ const manual = (lead: object) => capture.create(ctx(), createLeadSchema.parse({ 
 beforeAll(async () => {
   env = await createTestDatabase('form_submission'); await env.migrate();
   app = await createContext(env.db, CrmModule);
-  forms = app.get(FormsService); subs = app.get(FormSubmissionService); capture = app.get(LeadCaptureService);
+  forms = withCallerContext(app.get(FormsService)); subs = app.get(FormSubmissionService); capture = withCallerContext(app.get(LeadCaptureService));
 });
 afterAll(async () => { await app?.close(); await env?.drop(); });
 beforeEach(async () => {

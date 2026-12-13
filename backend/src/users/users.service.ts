@@ -6,16 +6,20 @@ import { createOpaqueToken, hashOpaqueToken } from '../common/opaque-token.js';
 import { ALL_PERMISSIONS, validate, type PermissionKey, type RoleLabel } from '@gestaonf/permissions';
 import { z } from 'zod';
 import { DatabaseService } from '../database/database.module.js';
+import { runWithContext, type TenantContext } from '../database/tenant-context.js';
 import { AccountOwnerRequiredException } from '../permissions/actor.js';
+import { userLinks } from '../permissions/permission-resolver.js';
 import { AccountsService } from '../accounts/accounts.service.js';
 import type { AccountTx } from '../accounts/account-policy.js';
 import { AuthService } from '../auth/auth.service.js';
 import { EmailsService } from '../emails/emails.service.js';
+import { assertCompanyLimit } from '../permissions/company-limit.js';
 import type { createInvitationSchema, InvitationAccessInput, MemberAccessInput, userListSchema } from './users.schemas.js';
 
 type Invitation = typeof userInvitations.$inferSelect;
 type AccessRow = typeof accountMembers.$inferSelect;
 type OwnerDb = Parameters<AccountsService['owner']>[2];
+type OwnerRow = Awaited<ReturnType<AccountsService['owner']>>;
 const hash = (value: unknown) => createHash('sha256').update(typeof value === 'string' ? value : JSON.stringify(value)).digest('hex');
 function conflict(code: string, extra: Record<string, unknown> = {}) { return new ConflictException({ message: code, code, ...extra }); }
 function publicInvitation(i: Invitation) { return { id: i.id, type: 'INVITATION', name: i.invitedName, email: i.emailNormalized, status: i.status === 'PENDING' && i.expiresAt <= new Date() ? 'EXPIRED' : i.status, expiresAt: i.expiresAt, version: i.version, createdAt: i.createdAt, roleLabel: i.roleLabel, permissions: i.permissions }; }
@@ -89,12 +93,21 @@ export class UsersService {
       return await this.accountService.owner(accountId, actor, db, lock, requireActive);
     } catch (error) {
       if (!(error instanceof NotFoundException)) throw error;
-      const [member] = await (db ?? this.database.db).select({ userId: companyUsers.userId }).from(companyUsers).innerJoin(companies, eq(companies.id, companyUsers.companyId))
-        .where(and(eq(companies.accountId, accountId), eq(companyUsers.userId, actor))).limit(1);
-      if (!member) throw error;
+      // R14: o vínculo do ator nesta contratação, ativo ou não, pelo resolvedor DEFINER (os vínculos estão fora do contexto).
+      const links = await userLinks(this.database.db, actor);
+      if (!links.some((link) => link.account_id === accountId)) throw error;
       this.logger.warn({ event: 'permission_denied', userId: actor, accountId, permission: 'ACCOUNT_OWNER', entry: 'accounts/:accountId/users' });
       throw new AccountOwnerRequiredException();
     }
+  }
+
+  /**
+   * Spec RLS 01, R13: titularidade conferida fora de transação, no contexto da requisição; `fn` roda no contexto da contratação
+   * (origem R4a). A revalidação com trava continua dentro da transação (commandInTx, owner com lock).
+   */
+  private async asOwner<T>(accountId: string, actor: string, fn: (owner: OwnerRow) => Promise<T>): Promise<T> {
+    const owner = await this.requireOwner(accountId, actor);
+    return runWithContext({ kind: 'user', userId: actor, companyIds: [], accountIds: [accountId] }, () => fn(owner));
   }
 
   private async selected(tx: AccountTx, accountId: string, companyIds: string[]) {
@@ -104,8 +117,7 @@ export class UsersService {
     return rows;
   }
   async capacity(accountId: string, actor: string) {
-    await this.requireOwner(accountId, actor);
-    return this.database.db.transaction(tx => this.capacityInTx(tx, accountId));
+    return this.asOwner(accountId, actor, () => this.database.db.transaction(tx => this.capacityInTx(tx, accountId)));
   }
   private async capacityInTx(tx: AccountTx, accountId: string, excludeInvitation?: string) {
     const rows = await tx.execute(sql`
@@ -157,7 +169,7 @@ export class UsersService {
     return { replayed: false, result };
   }
   private command(accountId: string, actor: string, key: string, operation: string, input: unknown, action: (tx: AccountTx, account: Awaited<ReturnType<AccountsService['owner']>>) => Promise<Record<string, unknown>>, requireActive = true) {
-    return this.database.db.transaction(async tx => (await this.commandInTx(tx, accountId, actor, key, operation, input, action, requireActive)).result);
+    return this.asOwner(accountId, actor, () => this.database.db.transaction(async tx => (await this.commandInTx(tx, accountId, actor, key, operation, input, action, requireActive)).result));
   }
   async inviteDetails(tx: AccountTx, invitation: Invitation) {
     const destinations = await tx.select({ id: companies.id, tradeName: companies.tradeName }).from(userInvitationCompanies).innerJoin(companies, eq(companies.id, userInvitationCompanies.companyId)).where(eq(userInvitationCompanies.invitationId, invitation.id)).orderBy(asc(companies.id));
@@ -259,6 +271,17 @@ export class UsersService {
     if (!invite) throw new GoneException('Convite inválido ou expirado');
     return invite;
   }
+  /**
+   * Spec RLS 01, R16: resolve o convite pelo hash no resolvedor DEFINER e devolve o contexto do aceite, com a contratação dele (origem R4c).
+   * Público: `kind: 'public'`; aceite logado: o usuário da requisição.
+   */
+  private async invitationContext(token: string, userId: string | null): Promise<TenantContext> {
+    const base: TenantContext = userId ? { kind: 'user', userId, companyIds: [] } : { kind: 'public', userId: null, companyIds: [] };
+    const [row] = await runWithContext(base, () =>
+      this.database.db.execute<{ account_id: string }>(sql`select account_id from public.app_resolve_invitation(${hashOpaqueToken(token)})`));
+    if (!row) throw new GoneException('Convite inválido ou expirado');
+    return { ...base, accountIds: [row.account_id] };
+  }
   private async lockToken(tx: AccountTx, original: Invitation, token: string) {
     await tx.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, original.accountId)).for('update');
     const [invite] = await tx.select().from(userInvitations).where(and(eq(userInvitations.id, original.id), eq(userInvitations.tokenHash, hashOpaqueToken(token)))).for('update');
@@ -275,41 +298,47 @@ export class UsersService {
     return { destinations, account };
   }
   async preview(token: string) {
-    const original = await this.lookup(token);
-    return this.database.db.transaction(async tx => {
-      const invite = await this.lockToken(tx, original, token);
-      const { destinations, account } = await this.requirePendingInvitation(tx, invite);
-      const [existing] = await tx.select({ id: users.id }).from(users).where(eq(users.email, invite.emailNormalized));
-      return { invitationId: invite.id, name: invite.invitedName, accountName: account.account.name, email: maskEmail(invite.emailNormalized), companies: destinations.map(c => ({ id: c.id, tradeName: c.tradeName })), expiresAt: invite.expiresAt, nextStep: existing ? 'LOGIN' : 'DEFINE_PASSWORD' };
+    return runWithContext(await this.invitationContext(token, null), async () => {
+      const original = await this.lookup(token);
+      return this.database.db.transaction(async tx => {
+        const invite = await this.lockToken(tx, original, token);
+        const { destinations, account } = await this.requirePendingInvitation(tx, invite);
+        const [existing] = await tx.select({ id: users.id }).from(users).where(eq(users.email, invite.emailNormalized));
+        return { invitationId: invite.id, name: invite.invitedName, accountName: account.account.name, email: maskEmail(invite.emailNormalized), companies: destinations.map(c => ({ id: c.id, tradeName: c.tradeName })), expiresAt: invite.expiresAt, nextStep: existing ? 'LOGIN' : 'DEFINE_PASSWORD' };
+      });
     });
   }
   async acceptNew(token: string, password: string) {
-    const original = await this.lookup(token);
-    if (original.status !== 'PENDING' || original.expiresAt <= new Date()) throw new GoneException('Convite inválido ou expirado');
-    const passwordHash = await this.auth.hashPassword(password);
-    return this.database.db.transaction(async tx => {
-      const invite = await this.lockToken(tx, original, token);
-      const { destinations } = await this.requirePendingInvitation(tx, invite);
-      const [created] = await tx.insert(users).values({ name: invite.invitedName, email: invite.emailNormalized, emailVerifiedAt: new Date() }).onConflictDoNothing().returning();
-      if (!created) throw conflict('LOGIN_REQUIRED');
-      await tx.insert(userCredentials).values({ userId: created.id, passwordHash });
-      await this.grant(tx, invite, created.id, destinations.map(c => c.id));
-      return { user: { id: created.id, name: created.name, email: created.email, avatarId: created.avatarId, profileVersion: created.profileVersion }, companies: destinations.map(c => ({ id: c.id, tradeName: c.tradeName })), ...(await this.auth.issueTokens(created.id, created.authVersion, tx)) };
+    return runWithContext(await this.invitationContext(token, null), async () => {
+      const original = await this.lookup(token);
+      if (original.status !== 'PENDING' || original.expiresAt <= new Date()) throw new GoneException('Convite inválido ou expirado');
+      const passwordHash = await this.auth.hashPassword(password);
+      return this.database.db.transaction(async tx => {
+        const invite = await this.lockToken(tx, original, token);
+        const { destinations } = await this.requirePendingInvitation(tx, invite);
+        const [created] = await tx.insert(users).values({ name: invite.invitedName, email: invite.emailNormalized, emailVerifiedAt: new Date() }).onConflictDoNothing().returning();
+        if (!created) throw conflict('LOGIN_REQUIRED');
+        await tx.insert(userCredentials).values({ userId: created.id, passwordHash });
+        await this.grant(tx, invite, created.id, destinations.map(c => c.id));
+        return { user: { id: created.id, name: created.name, email: created.email, avatarId: created.avatarId, profileVersion: created.profileVersion }, companies: destinations.map(c => ({ id: c.id, tradeName: c.tradeName })), ...(await this.auth.issueTokens(created.id, created.authVersion, tx)) };
+      });
     });
   }
   async acceptExisting(token: string, userId: string) {
-    const original = await this.lookup(token);
-    return this.database.db.transaction(async tx => {
-      const invite = await this.lockToken(tx, original, token);
-      if (invite.status === 'ACCEPTED' && invite.acceptedByUserId === userId) return { accepted: true, invitationId: invite.id };
-      const { destinations } = await this.requirePendingInvitation(tx, invite);
-      // O aceite atualiza o e-mail verificado. Trave para escrita desde a leitura, inclusive entre contratações.
-      const [user] = await tx.select().from(users).where(and(eq(users.id, userId), eq(users.status, 'ACTIVE'))).for('no key update');
-      if (!user || user.email !== invite.emailNormalized) throw new ForbiddenException({ message: 'Use a conta do e-mail convidado', code: 'INVITATION_EMAIL_MISMATCH' });
-      const [credential] = await tx.select().from(userCredentials).where(eq(userCredentials.userId, userId));
-      if (!credential) throw conflict('LOGIN_REQUIRED');
-      await this.grant(tx, invite, userId, destinations.map(c => c.id));
-      return { accepted: true, invitationId: invite.id, companies: destinations.map(c => ({ id: c.id, tradeName: c.tradeName })) };
+    return runWithContext(await this.invitationContext(token, userId), async () => {
+      const original = await this.lookup(token);
+      return this.database.db.transaction(async tx => {
+        const invite = await this.lockToken(tx, original, token);
+        if (invite.status === 'ACCEPTED' && invite.acceptedByUserId === userId) return { accepted: true, invitationId: invite.id };
+        const { destinations } = await this.requirePendingInvitation(tx, invite);
+        // O aceite atualiza o e-mail verificado. Trave para escrita desde a leitura, inclusive entre contratações.
+        const [user] = await tx.select().from(users).where(and(eq(users.id, userId), eq(users.status, 'ACTIVE'))).for('no key update');
+        if (!user || user.email !== invite.emailNormalized) throw new ForbiddenException({ message: 'Use a conta do e-mail convidado', code: 'INVITATION_EMAIL_MISMATCH' });
+        const [credential] = await tx.select().from(userCredentials).where(eq(userCredentials.userId, userId));
+        if (!credential) throw conflict('LOGIN_REQUIRED');
+        await this.grant(tx, invite, userId, destinations.map(c => c.id));
+        return { accepted: true, invitationId: invite.id, companies: destinations.map(c => ({ id: c.id, tradeName: c.tradeName })) };
+      });
     });
   }
   private async grant(tx: AccountTx, invite: Invitation, userId: string, companyIds: string[]) {
@@ -323,6 +352,8 @@ export class UsersService {
       await tx.insert(accountMembers).values({ accountId: invite.accountId, userId, ...access })
         .onConflictDoUpdate({ target: [accountMembers.accountId, accountMembers.userId], set: { ...access, version: sql`${accountMembers.version} + 1`, updatedAt: new Date() } });
     }
+    // R21 e R22: limite de empresas do convidado, depois de accounts (lockToken) e account_members, antes de company_users.
+    await assertCompanyLimit(tx, userId, 'accept', companyIds);
     const added: string[] = [];
     for (const companyId of companyIds) {
       const [existing] = await tx.select().from(companyUsers).where(and(eq(companyUsers.companyId, companyId), eq(companyUsers.userId, userId))).for('update');
@@ -358,7 +389,12 @@ export class UsersService {
     for (const i of pending) { await tx.update(userInvitations).set({ status: 'REVOKED', revokedAt: new Date() }).where(eq(userInvitations.id, i.id)); await this.cancelEmails(tx, i.id); await this.event(tx, accountId, actor, 'INVITATION_REVOKED', { invitationId: i.id }, origin); }
     const added = selected.filter(c => !before.some(r => r.companyId === c.id && r.status === 'ACTIVE'));
     if (added.length && user.status !== 'ACTIVE') throw new ForbiddenException('Usuário global indisponível');
-    if (added.length) { await this.requireOwner(accountId, actor, tx, false, true); await this.checkSpace(tx, accountId, added.map(c => c.id), user.email); }
+    if (added.length) {
+      await this.requireOwner(accountId, actor, tx, false, true);
+      await this.checkSpace(tx, accountId, added.map(c => c.id), user.email);
+      // R21: limite de empresas do membro (mensagem sem contagem, R24). Reativar conta como inclusão.
+      await assertCompanyLimit(tx, userId, 'member', added.map(c => c.id));
+    }
     for (const c of selected) {
       const existing = before.find(r => r.companyId === c.id);
       if (!existing) await tx.insert(companyUsers).values({ companyId: c.id, userId, role: 'COLLABORATOR' });
@@ -413,8 +449,7 @@ export class UsersService {
     return associations.length;
   }
   async list(accountId: string, actor: string, input: z.output<typeof userListSchema>) {
-    const { account } = await this.requireOwner(accountId, actor);
-    return this.database.db.transaction(async tx => {
+    return this.asOwner(accountId, actor, ({ account }) => this.database.db.transaction(async tx => {
       const ids = await tx.selectDistinct({ id: users.id, name: users.name, email: users.email }).from(companyUsers).innerJoin(companies, eq(companies.id, companyUsers.companyId)).innerJoin(users, eq(users.id, companyUsers.userId)).where(eq(companies.accountId, accountId));
       if (!ids.some(u => u.id === account.ownerUserId)) {
         const [owner] = await tx.select({ id: users.id, name: users.name, email: users.email }).from(users).where(eq(users.id, account.ownerUserId));
@@ -433,7 +468,7 @@ export class UsersService {
       const query = input.search.toLowerCase();
       const all = [...members, ...invitations].filter(r => !query || `${r.name} ${r.email}`.toLowerCase().includes(query)).sort((a, b) => a.name.localeCompare(b.name));
       return { items: all.slice(input.offset, input.offset + input.limit), total: all.length };
-    });
+    }));
   }
   /** Convite da contratação com destino nesta empresa, travado. Fora do alcance: "não encontrado", sem revelar se existe (Spec C1 INV-3). */
   private async invitationInCompany(tx: AccountTx, accountId: string, companyId: string, id: string) {
@@ -520,8 +555,7 @@ export class UsersService {
    * Só o titular. Filtra no servidor; não reaproveita `list`, que carrega a conta inteira com e-mails completos e permissões.
    */
   async companyRoster(accountId: string, actor: string, companyId: string, filter: RosterFilter): Promise<CompanyRoster> {
-    const { account } = await this.requireOwner(accountId, actor);
-    return this.database.db.transaction(async tx => {
+    return this.asOwner(accountId, actor, ({ account }) => this.database.db.transaction(async tx => {
       const [company] = await tx.select({ tradeName: companies.tradeName }).from(companies).where(and(eq(companies.id, companyId), eq(companies.accountId, accountId)));
       if (!company) throw new NotFoundException('Empresa não encontrada nesta contratação');
       const capacity = (await this.capacityInTx(tx, accountId)).find(r => r.companyId === companyId)!;
@@ -562,10 +596,12 @@ export class UsersService {
         totals: { active: count('OWNER', 'ACTIVE'), noAccess: count('INACTIVE'), pendingInvites: count('PENDING'), closedInvites: count('EXPIRED', 'REVOKED') },
         items: matched.slice(0, filter.limit), matched: matched.length,
       };
-    });
+    }));
   }
   async expireDue() {
     const candidates = await this.database.db.selectDistinct({ accountId: userInvitations.accountId }).from(userInvitations).where(and(eq(userInvitations.status, 'PENDING'), lte(userInvitations.expiresAt, new Date()))).limit(50);
-    for (const c of candidates) await this.database.db.transaction(async tx => { await tx.select().from(accounts).where(eq(accounts.id, c.accountId)).for('update'); await this.expireInTx(tx, c.accountId); });
+    // R18: uma transação por contratação, no contexto de job dela (origem R4e; a varredura vai para o system na Spec 02).
+    for (const c of candidates) await runWithContext({ kind: 'job', userId: null, companyIds: [], accountIds: [c.accountId] }, () =>
+      this.database.db.transaction(async tx => { await tx.select().from(accounts).where(eq(accounts.id, c.accountId)).for('update'); await this.expireInTx(tx, c.accountId); }));
   }
 }

@@ -7,6 +7,7 @@ import * as s from '@gestaonf/database/schema';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AuthModule } from '../../src/auth/auth.module.js';
+import { CrmPolicyService } from '../../src/crm/crm-policy.service.js';
 import { CustomersModule } from '../../src/customers/customers.module.js';
 import { CustomersService } from '../../src/customers/customers.service.js';
 import { listCustomersSchema } from '../../src/customers/customers.schemas.js';
@@ -97,7 +98,7 @@ describe('T-E4: ferramenta de rascunho do suporte', () => {
     await expectPgError(tool.run(ctxFor(pilot.a.companyId), args), '42501', 'rls_context_missing');
   });
   it('CREATE_CUSTOMER confirmado pela rota grava em A', async () => {
-    const actor = await resolveActor(env.db, pilot.a.ownerId, pilot.a.companyId);
+    const actor = await resolveActor(appDatabaseOf(env.db).db, pilot.a.ownerId, pilot.a.companyId);
     if (!actor) throw new Error('titular A sem acesso');
     // Conversa e mensagem do suporte pelo administrador; o cartão da ação precisa estar na mensagem para a confirmação.
     const [conversation] = await env.db.insert(s.supportConversations).values({ companyId: pilot.a.companyId, userId: pilot.a.ownerId }).returning();
@@ -117,14 +118,22 @@ describe('T-E4: ferramenta de rascunho do suporte', () => {
 });
 
 describe('T-E5: relatórios', () => {
-  it('SQL cru do relatório respeita o contexto', async () => {
-    const actorB = await resolveActor(env.db, pilot.b.ownerId, pilot.b.companyId);
+  it('SQL cru do relatório respeita o contexto; com a Spec 01, o ator fora do contexto é negado antes', async () => {
+    const actorB = await resolveActor(appDatabaseOf(env.db).db, pilot.b.ownerId, pilot.b.companyId);
     if (!actorB) throw new Error('titular B sem acesso');
     const reader = app.get(ReportsReadService);
     const input = reportFiltersSchema.parse({ limit: '1' });
     const own = await asCompany(pilot.b.companyId, pilot.b.ownerId, () => reader.read(actorB, 'customers', input, 'teste'));
-    const crossed = await asCompany(pilot.a.companyId, pilot.a.ownerId, () => reader.read(actorB, 'customers', input, 'teste'));
-    expect([(own.summary as { total: number }).total, (crossed.summary as { total: number }).total]).toEqual([1, 0]);
+    expect((own.summary as { total: number }).total).toBe(1);
+    // Spec 01: o vínculo de B é invisível no contexto de A; a política do CRM nega antes do SQL, com a mensagem de sempre.
+    await expect(asCompany(pilot.a.companyId, pilot.a.ownerId, () => reader.read(actorB, 'customers', input, 'teste')))
+      .rejects.toMatchObject({ status: 403, message: 'Sem acesso ativo à empresa' });
+    // Segunda camada (Spec 00, T-E5): mesmo sem a autorização, o SQL cru não devolve linha de B no contexto de A.
+    const access = vi.spyOn(CrmPolicyService.prototype, 'access').mockResolvedValue({ timezone: 'America/Sao_Paulo' } as never);
+    try {
+      const crossed = await asCompany(pilot.a.companyId, pilot.a.ownerId, () => reader.read(actorB, 'customers', input, 'teste'));
+      expect((crossed.summary as { total: number }).total).toBe(0);
+    } finally { access.mockRestore(); }
   });
   it('o CSV gerado depois da resposta termina completo e só com A', async () => {
     const res = await app.inject({ method: 'GET', url: '/reports/customers.csv', headers: await headers(pilot.a.ownerId, pilot.a.companyId) });

@@ -1,5 +1,8 @@
 [
   [
+    "Bitmap Heap Scan companies",
+    "Bitmap Index Scan (companies_pkey)",
+    "Bitmap Index Scan (companies_account_id_id_uq)",
     "Index Only Scan sales (sales_company_finance_recent_idx)",
     "Index Scan sales (sales_company_customer_date_id_idx)",
     "Index Scan receivables (receivables_company_sale_idx)",
@@ -9,7 +12,6 @@
     "Bitmap Index Scan (finance_manual_installments_company_due_idx)",
     "Index Scan finance_manual_entries (finance_manual_entries_company_created_idx)",
     "Index Scan finance_manual_movements (finance_manual_movements_installment_id_uq)",
-    "Index Scan finance_manual_movements (finance_manual_movements_reversal_uq)",
-    "Index Scan companies (companies_pkey)"
+    "Index Scan finance_manual_movements (finance_manual_movements_reversal_uq)"
   ]
 ]

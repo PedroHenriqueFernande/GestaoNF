@@ -1,4 +1,6 @@
 // backend/tests/accountant-xml-delivery.test.ts
+import { AccountantXmlCandidates } from '../src/fiscal/accountant-xml-candidates.js';
+import type { SystemDatabaseService } from '../src/database/system-database.service.js';
 import 'reflect-metadata';
 import { Module } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -27,7 +29,7 @@ afterAll(async () => { await env?.drop(); });
 function deliveries(db: TestDb, emailEnv: Record<string, string | undefined> = {}, limit?: number) {
   const stack = emailStack(db, emailEnv);
   const exports = new NfseXmlExportService({ db } as unknown as DatabaseService);
-  const service = new AccountantXmlDeliveryService({ db } as unknown as DatabaseService, exports, stack.emails, stack.provider);
+  const service = new AccountantXmlDeliveryService({ db } as unknown as DatabaseService, exports, stack.emails, stack.provider, new AccountantXmlCandidates({ db } as unknown as SystemDatabaseService));
   if (limit) service.attachmentLimit = limit;
   return { service, stack };
 }
@@ -187,7 +189,7 @@ describe('histórico', () => {
 });
 
 describe('rotas HTTP de envio e histórico', () => {
-  @Module({ imports: [AuthModule, EmailsModule, ThrottleModule], controllers: [NfseXmlExportController], providers: [NfseXmlExportService, AccountantXmlDeliveryService] })
+  @Module({ imports: [AuthModule, EmailsModule, ThrottleModule], controllers: [NfseXmlExportController], providers: [NfseXmlExportService, AccountantXmlCandidates, AccountantXmlDeliveryService] })
   class DeliveryFeature {}
   let app: NestFastifyApplication;
   let allowed: Record<string, string>, denied: Record<string, string>;

@@ -25,3 +25,23 @@ export function withContext<T extends object>(target: T, context: TenantContext 
     },
   }) as InContext<T>;
 }
+
+/**
+ * Como `withContext`, mas o contexto vem do 1º argumento da chamada (`{ userId, companyId }`, o `CrmContext` que o guard monta):
+ * o teste chama o serviço direto com o autor de cada caso, e o contexto acompanha. Sem esse argumento, a chamada segue sem contexto.
+ */
+export function withCallerContext<T extends object>(target: T): InContext<T> {
+  return new Proxy(target, {
+    get(object, key, receiver) {
+      const value = Reflect.get(object, key, receiver);
+      if (typeof value !== 'function') return value;
+      return (...args: unknown[]) => {
+        const caller = args[0] as { userId?: unknown; companyId?: unknown } | undefined;
+        if (typeof caller?.userId === 'string' && typeof caller.companyId === 'string') {
+          return runWithContext(companyContext(caller.companyId, caller.userId), () => value.apply(object, args));
+        }
+        return value.apply(object, args);
+      };
+    },
+  }) as InContext<T>;
+}

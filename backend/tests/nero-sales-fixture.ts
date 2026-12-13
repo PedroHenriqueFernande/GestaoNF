@@ -14,7 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import * as s from '@gestaonf/database/schema';
 import type { PermissionKey } from '@gestaonf/permissions';
-import { createHttpApp, createTestDatabase, seedCompany, seedMember, type TestDb } from './helpers/crm-test-env.js';
+import { adminContextDatabaseOf, appDatabaseOf, createHttpApp, createTestDatabase, seedCompany, seedMember, type TestDb } from './helpers/crm-test-env.js';
 import { SalesModule } from '../src/sales/sales.module.js';
 import { SalesService } from '../src/sales/sales.service.js';
 import { SalesPaymentsService } from '../src/sales/sales-payments.service.js';
@@ -83,7 +83,7 @@ export async function setupNeroSales(prefix: string) {
   const [connection] = await db.insert(s.whatsappConnections).values({ metaAppId: 'app', messagingAccountId: 'waba', phoneNumberId: `pn-${randomUUID()}`, displayPhoneNumber: '+5500000000000' }).returning();
 
   async function actor(userId = seed.ownerId): Promise<Actor> {
-    const resolved = await resolveActor(db, userId, seed.companyId);
+    const resolved = await resolveActor(appDatabaseOf(db).db, userId, seed.companyId);
     if (!resolved) throw new Error('Usuário sem acesso à empresa de teste');
     return resolved;
   }
@@ -128,7 +128,7 @@ export async function setupNeroSales(prefix: string) {
     const [event] = await db.insert(s.whatsappInboxEvents).values({ connectionId: connection.id, providerMessageId: randomUUID(), senderId: link.senderId, eventType: 'MESSAGE', messageType: 'text', messageText: 'teste', payload: {} }).returning();
     const [run] = await db.insert(s.assistantRuns).values({ inboxEventId: event.id, linkId: link.id, companyId: seed.companyId, userId, model: 'test' }).returning();
     const [conversation] = await db.insert(s.neroConversations).values({ linkId: link.id, userId }).returning();
-    const ctx = await loadExecutionContext(db, { channel: 'WHATSAPP', userId, companyId: seed.companyId, companyLinkId: randomUUID(), companyName: 'Empresa de teste',
+    const ctx = await loadExecutionContext(adminContextDatabaseOf(db).db, { channel: 'WHATSAPP', userId, companyId: seed.companyId, companyLinkId: randomUUID(), companyName: 'Empresa de teste',
       linkId: link.id, conversationId: conversation.id, runId: run.id });
     if (!ctx) throw new Error('Contexto do Nero indisponível');
     return ctx;

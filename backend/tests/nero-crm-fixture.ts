@@ -15,7 +15,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import * as s from '@gestaonf/database/schema';
 import type { PermissionKey } from '@gestaonf/permissions';
-import { createContext, createTestDatabase, seedCompany, seedMember, type TestDb } from './helpers/crm-test-env.js';
+import { adminContextDatabaseOf, appDatabaseOf, createContext, createTestDatabase, seedCompany, seedMember, type TestDb } from './helpers/crm-test-env.js';
 import { asCompany } from './rls/context-kit.js';
 import { SalesModule } from '../src/sales/sales.module.js';
 import { SalesService } from '../src/sales/sales.service.js';
@@ -112,7 +112,7 @@ export async function setupNeroCrm(prefix: string) {
     const [event] = await db.insert(s.whatsappInboxEvents).values({ connectionId: connection.id, providerMessageId: randomUUID(), senderId: link.senderId, eventType: 'MESSAGE', messageType: 'text', messageText: 'teste', payload: {} }).returning();
     const [run] = await db.insert(s.assistantRuns).values({ inboxEventId: event.id, linkId: link.id, companyId, userId, model: 'test' }).returning();
     const [conversation] = await db.insert(s.neroConversations).values({ linkId: link.id, userId }).returning();
-    const ctx = await loadExecutionContext(db, { channel: 'WHATSAPP', userId, companyId, companyLinkId: randomUUID(), companyName: 'Empresa de teste',
+    const ctx = await loadExecutionContext(adminContextDatabaseOf(db).db, { channel: 'WHATSAPP', userId, companyId, companyLinkId: randomUUID(), companyName: 'Empresa de teste',
       linkId: link.id, conversationId: conversation.id, runId: run.id });
     if (!ctx) throw new Error('Contexto do Nero indisponível');
     return options.today ? { ...ctx, today: options.today } : ctx;
@@ -137,7 +137,7 @@ export async function setupNeroCrm(prefix: string) {
   /** Rascunho de pedido convertido pelo domínio (caminho do site). */
   async function convertedProposal(opportunityId: string) {
     const id = await acceptedProposal(opportunityId);
-    const actor = await resolveActor(db, seed.ownerId, seed.companyId);
+    const actor = await resolveActor(appDatabaseOf(db).db, seed.ownerId, seed.companyId);
     if (!actor) throw new Error('Titular sem acesso à empresa de teste');
     const converted = await inCompany(undefined, async () => proposals.convert(owner(), id, { expectedVersion: await proposalVersion(id) }, randomUUID(), actor));
     return { proposalId: id, saleId: String(converted.saleId), orderCode: String(converted.orderCode) };

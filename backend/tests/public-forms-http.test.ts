@@ -1,3 +1,4 @@
+import { withCallerContext, type InContext } from './rls/context-kit.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { createHash, randomUUID } from 'node:crypto';
@@ -14,7 +15,7 @@ import { updateFormSchema } from '../src/crm/form.schemas.js';
 import { R2StorageService } from '../src/files/r2-storage.service.js';
 import { createHttpApp, createTestDatabase, seedCompany } from './helpers/crm-test-env.js';
 
-let env: Awaited<ReturnType<typeof createTestDatabase>>, app: NestFastifyApplication, forms: FormsService;
+let env: Awaited<ReturnType<typeof createTestDatabase>>, app: NestFastifyApplication, forms: InContext<FormsService>;
 let seed: Awaited<ReturnType<typeof seedCompany>>, form: Awaited<ReturnType<FormsService['create']>>;
 let consentVersion: string;
 const fixed = [{ id: 'name', system: true, label: 'Nome' }, { id: 'phone', system: true, label: 'Telefone' }, { id: 'email', system: true, label: 'E-mail' }];
@@ -32,7 +33,7 @@ beforeAll(async () => {
     registerPublicRequestHandling(adapter.getInstance());
     a.useGlobalFilters(new PublicRequestExceptionFilter(adapter));
   });
-  forms = app.get(FormsService);
+  forms = withCallerContext(app.get(FormsService));
 });
 afterAll(async () => { await app?.close(); await env?.drop(); vi.unstubAllEnvs(); });
 afterEach(() => { vi.restoreAllMocks(); });

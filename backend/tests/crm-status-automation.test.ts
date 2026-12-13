@@ -15,7 +15,7 @@ import type { Actor } from '../src/permissions/actor.js';
 import { createEntrySchema, createLeadSchema, statusSchema } from '../src/crm/crm.schemas.js';
 import { createMeetingSchema, meetingStatusSchema, rescheduleMeetingSchema, updateMeetingSchema } from '../src/crm/meeting.schemas.js';
 import { createProposalSchema } from '../src/crm/proposal.schemas.js';
-import { createContext, createTestDatabase, type TestDb } from './helpers/crm-test-env.js';
+import { appDatabaseOf, createContext, createTestDatabase, type TestDb } from './helpers/crm-test-env.js';
 import { companyContext, withContext, type InContext } from './rls/context-kit.js';
 
 // Escopo: automações de status do CRM e o entorno (Spec "Status automáticos do CRM", seção 13).
@@ -126,7 +126,7 @@ beforeEach(async () => {
   const [created] = await db.insert(s.companies).values({ accountId: account.id, tradeName: 'Empresa de teste' }).returning();
   company = created.id;
   await db.insert(s.companyUsers).values({ companyId: company, userId: owner, role: 'OWNER' });
-  const resolved = await resolveActor(db, owner, company);
+  const resolved = await resolveActor(appDatabaseOf(db).db, owner, company);
   if (!resolved) throw new Error('Titular sem acesso à empresa de teste');
   actor = resolved;
   const [registered] = await db.insert(s.services).values({ companyId: company, name: 'Implantação', suggestedUnitPrice: '1000.00' }).returning();

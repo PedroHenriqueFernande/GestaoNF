@@ -843,7 +843,7 @@ describe('migração 0069 (Spec §10)', () => {
       await t.db.execute(sql`ALTER TABLE users ADD COLUMN auth_version integer DEFAULT 1 NOT NULL`);
       await t.db.execute(sql`ALTER TABLE account_members DROP CONSTRAINT account_members_permissions_chk`);
       await t.db.execute(sql`ALTER TABLE account_members ADD CONSTRAINT account_members_permissions_chk CHECK (true)`);
-      const world = await createWorld(t.db);
+      const world = await createWorld(t.db, 'HOMOLOGATION', { ownerActor: 'literal' });
       const sale = await createConfirmedSale(t.db, world);
       await t.db.update(s.sales).set({ fiscalSeriesId: world.series.id }).where(eq(s.sales.id, sale.id));
       await t.db.execute(sql`ALTER TABLE companies DROP COLUMN accounting_email`);

@@ -6,7 +6,7 @@ import { and, asc, desc, eq, gt, gte, inArray, isNull, ne, or, sql } from 'drizz
 import { DatabaseService } from '../database/database.module.js';
 import { WhatsAppConnectionService } from './whatsapp-connection.service.js';
 import { can } from '../permissions/actor.js';
-import { resolveMemberships } from '../permissions/permission-resolver.js';
+import { resolveMemberships, runAsMember } from '../permissions/permission-resolver.js';
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 type Tx = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
@@ -36,18 +36,26 @@ export class WhatsAppLinkService {
       .orderBy(asc(companies.tradeName), asc(companies.id));
   }
 
+  /**
+   * R25 (Spec RLS 01): vínculos pelo resolvedor; a leitura das empresas vinculadas ao número roda com essas empresas no contexto.
+   * O resultado é o mesmo de antes: linkedCompanies já exigia vínculo ativo, empresa ativa e disponível.
+   */
+  private async linkedInContext(linkId: string, userId: string) {
+    const memberships = await resolveMemberships(this.database.db, userId, 'all');
+    const linked = memberships.length ? await runAsMember(userId, memberships, () => this.linkedCompanies(linkId, userId)) : [];
+    return { memberships, linked };
+  }
+
   /** Único ponto de elegibilidade do Nero: vínculo ativo e `nero.use` na empresa (Spec 9). */
   async eligibleCompanies(linkId: string, userId: string) {
-    const linked = await this.linkedCompanies(linkId, userId);
-    if (!linked.length) return linked;
-    const allowed = new Set((await resolveMemberships(this.database.db, userId, linked.map((item) => item.companyId)))
-      .filter((membership) => can(membership.actor, 'nero.use')).map((membership) => membership.actor.companyId));
+    const { memberships, linked } = await this.linkedInContext(linkId, userId);
+    const allowed = new Set(memberships.filter((membership) => can(membership.actor, 'nero.use')).map((membership) => membership.actor.companyId));
     return linked.filter((item) => allowed.has(item.companyId));
   }
 
   /** Distingue "sem empresa vinculada" de "sem permissão do Nero" na resposta. */
   async hasLinkedCompanies(linkId: string, userId: string) {
-    return (await this.linkedCompanies(linkId, userId)).length > 0;
+    return (await this.linkedInContext(linkId, userId)).linked.length > 0;
   }
 
   async status(userId: string, companyId: string) {

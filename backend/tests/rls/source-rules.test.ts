@@ -21,6 +21,7 @@ const SYSTEM_ALLOWLIST = new Set([
   'src/main.ts', 'src/worker-main.ts',        // só exigem a variável no boot
   'scripts/db-bootstrap-roles.ts',            // lê nome e senha do papel
   'scripts/users-preflight.ts', 'scripts/whatsapp-cutover.ts', // scripts de operador (R18)
+  'src/fiscal/accountant-xml-candidates.ts',  // varredura do XML ao contador (Spec RLS 01, R25 e R29)
 ]);
 
 describe('F2: uso do pool system', () => {
@@ -57,4 +58,26 @@ describe('T-E6: scripts de operador no papel system', () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('Empresas verificadas: 0');
   }, 60_000);
+});
+
+describe('Spec 01: T-L7d, só os três pontos de inclusão gravam vínculo ativo', () => {
+  it('insert em companyUsers ou reativação só em companies.service e users.service, ambos com o limite', () => {
+    const allowed = new Set(['src/companies/companies.service.ts', 'src/users/users.service.ts']);
+    const writers = ALL.filter((file) => /\.insert\(companyUsers\)|\.update\(companyUsers\)\.set\(\{[^}]*status:\s*'ACTIVE'/.test(read(file)));
+    expect(writers.filter((file) => !allowed.has(file))).toEqual([]);
+    for (const file of allowed) expect(read(file)).toContain('assertCompanyLimit(');
+  });
+});
+
+describe('Spec 01: T-L8, origem de accountIds (R4)', () => {
+  it('accountIds não vazio só nos arquivos da allowlist', () => {
+    const ACCOUNT_IDS_ALLOWLIST = new Set([
+      'src/users/users.service.ts',           // R4a (asOwner), R4c (convite), R4e (expireDue)
+      'src/companies/companies.service.ts',   // R4d (passo 2 da criação)
+      'src/assistant/actions/action.service.ts', // R4b (Actor titular)
+      'src/accounts/accounts.service.ts',     // R4f (applySubscription)
+    ]);
+    const offenders = ALL.filter((file) => /accountIds:\s*\[(?!\s*\])/.test(read(file)) && !ACCOUNT_IDS_ALLOWLIST.has(file));
+    expect(offenders).toEqual([]);
+  });
 });

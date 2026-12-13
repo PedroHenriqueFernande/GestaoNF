@@ -72,6 +72,8 @@ export type WriteOperation<A = any> = {
   permission: ToolPermission;
   /** D23: a operação trava a empresa para trabalho fiscal; o lote que a contém trava a empresa antes da primeira operação. */
   lockCompanyFirst?: true;
+  /** Spec RLS 01, R15: operação de gestão do titular; a transação da ação ganha o contexto da contratação (só para o titular). */
+  accountScope?: true;
   /** Uma linha em português, sem IDs. args ainda pode conter {"$ref": n}; labels são os rótulos das operações do lote. */
   summarize(args: Record<string, unknown>, labels: string[]): string;
   /**

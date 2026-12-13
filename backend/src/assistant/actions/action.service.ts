@@ -6,7 +6,7 @@ import { and, asc, desc, eq, gt, inArray, isNull, like, not, sql } from 'drizzle
 import { z } from 'zod';
 import { derivedKey } from '../../common/derived-key.js';
 import { DatabaseService } from '../../database/database.module.js';
-import { runWithContext } from '../../database/tenant-context.js';
+import { runWithContext, type TenantContext } from '../../database/tenant-context.js';
 import type { DbExecutor } from '../db-types.js';
 import { tenantContextOf, type ExecutionContext } from '../execution-context.js';
 import { FileUnavailableError } from '../media/received-media.service.js';
@@ -109,9 +109,16 @@ export class ActionService {
     return results;
   }
 
-  /** R17: o ensaio, a gravação da proposta e o `beforeConfirm` rodam sob o contexto da empresa da execução. */
+  /** Spec RLS 01, R15: com operação `accountScope` e ator titular (origem R4b), a ação ganha a contratação no contexto; senão, só a empresa. */
+  private contextFor(ctx: ExecutionContext, operations: readonly { tool: string }[]): TenantContext {
+    const base = tenantContextOf(ctx);
+    const accountScope = ctx.actor.accountOwner && operations.some((operation) => this.registry.write(operation.tool)?.accountScope);
+    return accountScope ? { ...base, accountIds: [ctx.actor.accountId] } : base;
+  }
+
+  /** R17 (00) e R15 (01): o ensaio, a gravação da proposta e o `beforeConfirm` rodam sob o contexto da execução. */
   propose(ctx: ExecutionContext, operations: ProposedOperation[]): Promise<ProposeResult> {
-    return runWithContext(tenantContextOf(ctx), () => this.proposeInContext(ctx, operations));
+    return runWithContext(this.contextFor(ctx, operations), () => this.proposeInContext(ctx, operations));
   }
 
   private async proposeInContext(ctx: ExecutionContext, operations: ProposedOperation[]): Promise<ProposeResult> {
@@ -310,8 +317,11 @@ export class ActionService {
    * baixado e guardado) rodam fora dela, depois de uma pré-checagem sem trava. Se o resultado não for EXECUTED nem
    * ALREADY_EXECUTED, o que elas guardaram é desfeito.
    */
-  confirm(actionId: string, ctx: ExecutionContext): Promise<ConfirmResult> {
-    return runWithContext(tenantContextOf(ctx), () => this.confirmInContext(actionId, ctx));
+  async confirm(actionId: string, ctx: ExecutionContext): Promise<ConfirmResult> {
+    // As operações gravadas decidem o escopo; o confirmInContext relê a ação sob trava e confere o estado.
+    const [stored] = await runWithContext(tenantContextOf(ctx), () =>
+      this.database.db.select({ operations: assistantActions.operations }).from(assistantActions).where(eq(assistantActions.id, actionId)).limit(1));
+    return runWithContext(this.contextFor(ctx, stored?.operations ?? []), () => this.confirmInContext(actionId, ctx));
   }
 
   private async confirmInContext(actionId: string, ctx: ExecutionContext): Promise<ConfirmResult> {

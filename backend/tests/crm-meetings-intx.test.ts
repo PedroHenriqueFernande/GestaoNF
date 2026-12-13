@@ -1,4 +1,5 @@
 // Caracterização do MeetingsService, INV-1 (ensaio não grava) e ator NERO na captação (Spec Nero CRM, seção 7).
+import { companyContext, withContext, type InContext } from './rls/context-kit.js';
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HttpException, type INestApplicationContext } from '@nestjs/common';
@@ -16,8 +17,8 @@ import { createMeetingSchema, meetingStatusSchema, rescheduleMeetingSchema } fro
 let database: Awaited<ReturnType<typeof createTestDatabase>>;
 let db: TestDb;
 let app: INestApplicationContext;
-let meetings: MeetingsService;
-let leads: LeadCaptureService;
+let meetings: InContext<MeetingsService>;
+let leads: InContext<LeadCaptureService>;
 let seed: Awaited<ReturnType<typeof seedCompany>>;
 const ctx = () => ({ userId: seed.ownerId, companyId: seed.companyId });
 
@@ -27,8 +28,10 @@ beforeAll(async () => {
   db = database.db;
   await database.migrate();
   app = await createContext(db, CrmModule);
-  meetings = app.get(MeetingsService);
-  leads = app.get(LeadCaptureService);
+  // Chamada direta ao domínio sem o guard: contexto da empresa e do usuário, como a rota HTTP faria (Spec RLS 00, R23).
+  const inCompany = () => companyContext(seed.companyId, seed.ownerId);
+  meetings = withContext(app.get(MeetingsService), inCompany);
+  leads = withContext(app.get(LeadCaptureService), inCompany);
 }, 60_000);
 
 afterAll(async () => {

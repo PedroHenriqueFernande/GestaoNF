@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CompaniesService } from '../src/companies/companies.service.js';
 import { accountingEmailSchema, updateCompanySchema } from '../src/companies/companies.schemas.js';
 import type { DatabaseService } from '../src/database/database.module.js';
-import { seedMember } from './helpers/crm-test-env.js';
+import { adminContextDatabaseOf, seedMember } from './helpers/crm-test-env.js';
 import { createIsolatedDatabase, createWorld, type World } from './nfse-fixtures.js';
 
 let env: Awaited<ReturnType<typeof createIsolatedDatabase>>;
@@ -12,7 +12,7 @@ let service: CompaniesService;
 beforeAll(async () => {
   env = await createIsolatedDatabase('company_accounting');
   world = await createWorld(env.db, 'PRODUCTION');
-  service = new CompaniesService({ db: env.db } as unknown as DatabaseService, undefined as never);
+  service = new CompaniesService(adminContextDatabaseOf(env.db), undefined as never);
 });
 afterAll(async () => { await env?.drop(); });
 

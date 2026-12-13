@@ -5,9 +5,11 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { isValidCnpj } from '../customers/tax-id.js';
 import { DatabaseService } from '../database/database.module.js';
+import { runWithContext } from '../database/tenant-context.js';
 import type { createCompanySchema, updateCompanySchema } from './companies.schemas.js';
 import { AccountsService } from '../accounts/accounts.service.js';
-import { presentMembership, requireMembershipPermission, resolveMemberships } from '../permissions/permission-resolver.js';
+import { assertCompanyLimit } from '../permissions/company-limit.js';
+import { presentMembership, requireMembershipPermission, resolveMemberships, runAsMember } from '../permissions/permission-resolver.js';
 import { SPECIAL_TAX_REGIME, simplesTaxationRegimeFor } from '../fiscal/simples-regime.js';
 
 /** O GestãoNF só atende pessoa jurídica: toda empresa é gravada como PJ, com CNPJ. */
@@ -27,8 +29,9 @@ export class CompaniesService {
   async list(userId: string) {
     const memberships = await resolveMemberships(this.database.db, userId, 'all');
     if (!memberships.length) return [];
-    const rows = await this.database.db.select({ id: companies.id, tradeName: companies.tradeName, accountId: companies.accountId, logoId: companies.logoId })
-      .from(companies).where(inArray(companies.id, memberships.map(m => m.actor.companyId)));
+    // R10: a leitura roda com as empresas do resolvedor no contexto.
+    const rows = await runAsMember(userId, memberships, () => this.database.db.select({ id: companies.id, tradeName: companies.tradeName, accountId: companies.accountId, logoId: companies.logoId })
+      .from(companies).where(inArray(companies.id, memberships.map(m => m.actor.companyId))));
     const byId = new Map(rows.map(row => [row.id, row]));
     return memberships.flatMap(m => {
       const row = byId.get(m.actor.companyId);
@@ -46,12 +49,16 @@ export class CompaniesService {
   async create(userId: string, input: z.output<typeof createCompanySchema>) {
     this.validateTaxId(input.taxId);
     this.validateTaxRegime(input.simplesNationalOption, input.simplesIbsCbsRegime);
-    const company = await this.database.db.transaction(async (tx) => {
-      const accountId = await this.accounts.companyAccount(tx, userId, input.tradeName, input.accountId);
+    // R12, passo 1: usa a informada, escolhe uma disponível ou cria a padrão já ACTIVE (qualquer ambiente; idempotente), no contexto de usuário.
+    const accountId = await this.database.db.transaction((tx) => this.accounts.companyAccount(tx, userId, input.tradeName, input.accountId));
+    // Passo 2: contexto da contratação (origem R4d). Revalida o titular com trava; e aplica o limite (R21).
+    const company = await runWithContext({ kind: 'user', userId, companyIds: [], accountIds: [accountId] }, () => this.database.db.transaction(async (tx) => {
+      await this.accounts.owner(accountId, userId, tx, true, true);
+      await assertCompanyLimit(tx, userId, 'create', [], 1);
       const [created] = await tx.insert(companies).values({ ...input, ...fixedTaxRegimes(input.simplesNationalOption), accountId, kind: COMPANY_KIND }).returning();
       await tx.insert(companyUsers).values({ companyId: created.id, userId, role: 'OWNER' });
       return created;
-    });
+    }));
     return { ...company, roleLabel: 'OWNER' as const, accountOwner: true, permissions: [...ALL_PERMISSIONS], role: 'OWNER' as const };
   }
 

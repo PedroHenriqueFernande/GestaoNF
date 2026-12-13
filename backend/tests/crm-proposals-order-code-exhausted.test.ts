@@ -1,6 +1,7 @@
 // backend/tests/crm-proposals-order-code-exhausted.test.ts
 // Caracterização do convert HTTP quando as 16 tentativas do código do pedido se esgotam: 409, sem pedido e proposta ACCEPTED.
 // Arquivo próprio porque o vi.mock de sales-codes vale para o arquivo inteiro.
+import { appDatabaseOf } from './helpers/crm-test-env.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
@@ -34,7 +35,7 @@ describe('convert HTTP com o código do pedido esgotado', () => {
     const second = await f.lead('Jonas Código', { email: 'jonas@example.test', serviceId: f.service.id });
     const id = await f.acceptedProposal(second.opportunityId);
     const version = await f.proposalVersion(id);
-    const actor = await resolveActor(f.db, f.seed.ownerId, f.seed.companyId);
+    const actor = await resolveActor(appDatabaseOf(f.db).db, f.seed.ownerId, f.seed.companyId);
     if (!actor) throw new Error('Titular sem acesso à empresa de teste');
     const proposals = withContext(f.app.get(ProposalsService), companyContext(f.seed.companyId, f.seed.ownerId));
     const ctx = { userId: f.seed.ownerId, companyId: f.seed.companyId };

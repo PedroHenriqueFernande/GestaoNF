@@ -1,5 +1,6 @@
 // backend/tests/nero-crm-integration.test.ts
 // Nero CRM ponta a ponta no ActionService: INV-3, cancelamento, conflito novo, concorrência, duas empresas, auditoria e logs (Spec seções 7, 10, 13 e 14).
+import { appDatabaseOf } from './helpers/crm-test-env.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Logger } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
@@ -138,7 +139,7 @@ describe('auditoria e logs (seção 13, critério 15)', () => {
     const reports = f.app.get(ReportsReadService);
     const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
     const period = { from: day(-1), to: day(1) };
-    const actor = await resolveActor(f.db, f.seed.ownerId, f.seed.companyId);
+    const actor = await resolveActor(appDatabaseOf(f.db).db, f.seed.ownerId, f.seed.companyId);
     if (!actor) throw new Error('Titular sem acesso à empresa de teste');
     const byNero = await asCompany(f.seed.companyId, f.seed.ownerId, () => reports.read(actor, 'lead-entries', reportFiltersSchema.parse({ captureKind: 'NERO', ...period }), 'test:report'));
     const manual = await asCompany(f.seed.companyId, f.seed.ownerId, () => reports.read(actor, 'lead-entries', reportFiltersSchema.parse({ captureKind: 'MANUAL', ...period }), 'test:report'));

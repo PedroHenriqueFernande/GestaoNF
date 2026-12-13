@@ -3,6 +3,7 @@ import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { companies, companyUsers, crmMeetingReminderOccurrences as occurrences, crmMeetingReminders as rules, crmMeetings, userNotifications, users } from '@gestaonf/database/schema';
 import { and, asc, count, desc, eq, isNull, lte, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.module.js';
+import { runWithContext } from '../database/tenant-context.js';
 import { CrmPolicyService } from './crm-policy.service.js';
 import type { CrmContext } from './crm.schemas.js';
 import type { CrmDb, CrmTx } from './crm-normalization.js';
@@ -37,7 +38,8 @@ export class MeetingReminderService {
       .from(occurrences).where(and(eq(occurrences.status, 'PENDING'), lte(occurrences.remindAt, now))).orderBy(asc(occurrences.remindAt), asc(occurrences.id)).limit(limit);
     const stats = { delivered: 0, canceled: 0, expired: 0 };
     for (const candidate of candidates) {
-      const result = await this.database.db.transaction(async (tx) => {
+      // R25 (Spec RLS 01): uma transação por ocorrência, no contexto de job da empresa da linha.
+      const result = await runWithContext({ kind: 'job', userId: null, companyIds: [candidate.companyId] }, () => this.database.db.transaction(async (tx) => {
         // Mesma ordem de locks das mutações: reunião antes da ocorrência.
         const [meeting] = await tx.select().from(crmMeetings).where(and(eq(crmMeetings.companyId, candidate.companyId), eq(crmMeetings.id, candidate.meetingId))).for('update').limit(1);
         const [occurrence] = await tx.select().from(occurrences).where(eq(occurrences.id, candidate.id)).for('update').limit(1);
@@ -55,7 +57,7 @@ export class MeetingReminderService {
         }
         await tx.update(occurrences).set({ status, deliveredAt: status === 'DELIVERED' ? now : null }).where(eq(occurrences.id, occurrence.id));
         return status;
-      });
+      }));
       if (result === 'DELIVERED') stats.delivered++;
       if (result === 'CANCELED') stats.canceled++;
       if (result === 'EXPIRED') stats.expired++;

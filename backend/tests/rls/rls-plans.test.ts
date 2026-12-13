@@ -116,6 +116,9 @@ beforeAll(async () => {
 });
 afterAll(async () => { recorder?.stop(); await app?.close(); await env?.drop(); vi.unstubAllEnvs(); });
 
+/** A igualdade da 00 é do piloto; os nós das 5 tabelas da Spec 01 têm o F7 próprio (links-plans.test.ts). */
+const pilotNodes = (nodes: string[]) => nodes.filter((node) => PILOT_TABLES.test(node) || pilotIndexes.has(node.match(/\(([^)]+)\)/)?.[1] ?? ''));
+
 /** R26: todo acesso às tabelas do piloto usa índice que começa por company_id, com a policy como Index Cond (R9). */
 function pilotViolations(nodes: string[]): string[] {
   return nodes.flatMap((node) => {
@@ -158,7 +161,7 @@ describe('F7: o RLS do piloto mantém o acesso por company_id (R26)', () => {
     for (const plan of plans) {
       expect(plan.withRls.some((node) => node.startsWith('Seq Scan'))).toBe(false);
       expect(pilotViolations(plan.withRls)).toEqual([]);
-      if (!planCase.estimateFlip) expect(planShape(plan.withRls)).toEqual(planShape(plan.withoutRls));
+      if (!planCase.estimateFlip) expect(planShape(pilotNodes(plan.withRls))).toEqual(planShape(pilotNodes(plan.withoutRls)));
     }
     if (planCase.index) expect(plans.flatMap((plan) => (planCase.estimateFlip ? plan.withoutRls : plan.withRls)).join('\n')).toContain(planCase.index);
     matchSnapshot(`${PLANS}${name}.json`, stable(plans.map((plan) => plan.withRls)));

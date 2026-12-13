@@ -1,5 +1,6 @@
 // backend/tests/crm-form-entries.test.ts
 // Entradas de formulário para o Nero e candidatos a cliente (Spec Nero propostas, seções 5.1, 6 e 8).
+import { withCallerContext, type InContext } from './rls/context-kit.js';
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -21,7 +22,7 @@ import { asCompany } from './rls/context-kit.js';
 
 let env: Awaited<ReturnType<typeof createTestDatabase>>;
 let app: NestFastifyApplication;
-let forms: FormsService, subs: FormSubmissionService, leads: LeadsService, capture: LeadCaptureService;
+let forms: InContext<FormsService>, subs: FormSubmissionService, leads: InContext<LeadsService>, capture: InContext<LeadCaptureService>;
 let seed: Awaited<ReturnType<typeof seedCompany>>;
 const ctx = () => ({ userId: seed.ownerId, companyId: seed.companyId });
 const ids = { plan: randomUUID(), topics: randomUUID(), notes: randomUUID(), monthly: randomUUID(), yearly: randomUUID(), seo: randomUUID(), ads: randomUUID() };
@@ -49,7 +50,7 @@ beforeAll(async () => {
   env = await createTestDatabase('crm_form_entries');
   await env.migrate();
   app = await createHttpApp(env.db, CrmModule);
-  forms = app.get(FormsService); subs = app.get(FormSubmissionService); leads = app.get(LeadsService); capture = app.get(LeadCaptureService);
+  forms = withCallerContext(app.get(FormsService)); subs = app.get(FormSubmissionService); leads = withCallerContext(app.get(LeadsService)); capture = withCallerContext(app.get(LeadCaptureService));
 }, 60_000);
 afterAll(async () => {
   try { await app?.close(); } finally { vi.unstubAllEnvs(); await env?.drop(); }
@@ -64,7 +65,7 @@ describe('formEntries', () => {
     const archived = await contactByEmail('pessoa4@example.test');
     // O lead só arquiva depois que as negociações abertas são arquivadas.
     const [deal] = await env.db.select().from(s.crmOpportunities).where(eq(s.crmOpportunities.contactId, archived.id));
-    await app.get(OpportunitiesService).archive(ctx(), deal.id, deal.version);
+    await withCallerContext(app.get(OpportunitiesService)).archive(ctx(), deal.id, deal.version);
     await leads.archive(ctx(), archived.id, archived.version);
 
     const all = await leads.formEntries(ctx(), { formId: null, limit: 10 });

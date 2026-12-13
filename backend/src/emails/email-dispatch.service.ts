@@ -3,6 +3,7 @@ import { accounts, companies, companyUsers, emailAttachments, emailMessages, pas
 import { and, asc, desc, eq, inArray, lte, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../database/database.module.js';
+import { MAX_CONTEXT_COMPANIES, runWithContext } from '../database/tenant-context.js';
 import { allowedTestRecipient } from './emails.config.js';
 import { EmailsService, type EmailTransaction } from './emails.service.js';
 import { EmailProviderError, ResendProviderService } from './resend-provider.service.js';
@@ -39,6 +40,30 @@ export class EmailDispatchService {
   private readonly logger = new Logger(EmailDispatchService.name);
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(ResendProviderService) private readonly provider: ResendProviderService, @Inject(EmailsService) private readonly emails: EmailsService, @Inject(EmailPayloadService) private readonly payloads: EmailPayloadService) {}
 
+  /**
+   * R25 (Spec RLS 01): as checagens nas tabelas protegidas saem da transação do claim e viram consultas avulsas, no contexto de job das
+   * empresas da própria linha. Em READ COMMITTED, cada comando vê o mesmo que veria dentro do claim, que não altera essas tabelas.
+   * Lotes de até MAX_CONTEXT_COMPANIES: um convite nunca fica preso por ter muitas empresas.
+   */
+  private async usableCompanies(companyIds: string[], authorId: string | null) {
+    const usable: { id: string }[] = [];
+    for (let i = 0; i < companyIds.length; i += MAX_CONTEXT_COMPANIES) {
+      const chunk = companyIds.slice(i, i + MAX_CONTEXT_COMPANIES);
+      usable.push(...await runWithContext({ kind: 'job', userId: authorId, companyIds: chunk }, () =>
+        this.database.db.select({ id: companies.id }).from(companies).where(and(inArray(companies.id, chunk), companyAvailable(companies.id)))));
+    }
+    return usable;
+  }
+
+  private async authorMembership(companyId: string, authorId: string) {
+    const [member] = await runWithContext({ kind: 'job', userId: authorId, companyIds: [companyId] }, () =>
+      this.database.db.select({ id: companyUsers.userId, ownerUserId: accounts.ownerUserId }).from(companyUsers)
+        .innerJoin(companies, eq(companies.id, companyUsers.companyId)).innerJoin(accounts, eq(accounts.id, companies.accountId))
+        .where(and(eq(companyUsers.companyId, companyId), eq(companyUsers.userId, authorId), eq(companyUsers.status, 'ACTIVE'), eq(companies.status, 'ACTIVE'), companyAvailable(companies.id)))
+        .limit(1));
+    return member;
+  }
+
   async dispatchOne() {
     if (!this.provider.config.enabled) return;
     const claimed = await this.database.db.transaction(async tx => {
@@ -55,7 +80,7 @@ export class EmailDispatchService {
       if (row.invitationId) {
         const [invite] = await tx.select().from(userInvitations).where(eq(userInvitations.id, row.invitationId));
         const targets = await tx.select({ id: userInvitationCompanies.companyId }).from(userInvitationCompanies).where(eq(userInvitationCompanies.invitationId, row.invitationId));
-        const usable = targets.length ? await tx.select({ id: companies.id }).from(companies).where(and(inArray(companies.id, targets.map(t => t.id)), companyAvailable(companies.id))) : [];
+        const usable = targets.length ? await this.usableCompanies(targets.map(t => t.id), row.createdByUserId) : [];
         if (!invite || invite.status !== 'PENDING' || invite.version !== row.invitationVersion || invite.expiresAt <= now || !targets.length || usable.length !== targets.length) return cancel();
       }
       if (row.sensitiveRef && !(await accountSecretUsable(tx, row.sensitiveRef, now))) return cancel();
@@ -65,7 +90,7 @@ export class EmailDispatchService {
       const companyId = row.companyId, authorId = row.createdByUserId;
       // Mensagens de conta (Spec Endurecimento E4.1) não têm empresa nem autor: sem checagem de vínculo nem supressão por empresa.
       if (companyId && authorId) {
-        const [member] = await tx.select({ id: companyUsers.userId, ownerUserId: accounts.ownerUserId }).from(companyUsers).innerJoin(companies, eq(companies.id, companyUsers.companyId)).innerJoin(accounts, eq(accounts.id, companies.accountId)).where(and(eq(companyUsers.companyId, companyId), eq(companyUsers.userId, authorId), eq(companyUsers.status, 'ACTIVE'), eq(companies.status, 'ACTIVE'), companyAvailable(companies.id))).limit(1);
+        const member = await this.authorMembership(companyId, authorId);
         if (!member) return finish('company_access_revoked');
         if (['MESSAGE', 'TEST'].includes(row.purpose) && member.ownerUserId !== authorId) return finish('send_permission_revoked');
       }

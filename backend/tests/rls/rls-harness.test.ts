@@ -46,9 +46,9 @@ describe('contexto HTTP (R14, R15)', () => {
     expect(res.json()).toEqual({ companies: 51 });
   });
   it('o handler roda com o contexto, também depois de await; rota sem usuário fica sem contexto', async () => {
-    expect((await app.inject({ method: 'GET', url: '/probe' })).json()).toEqual({ context: { kind: 'user', userId: USER, companyIds: [COMPANY] } });
+    expect((await app.inject({ method: 'GET', url: '/probe' })).json()).toEqual({ context: { kind: 'user', userId: USER, companyIds: [COMPANY], accountIds: [] } });
     expect((await app.inject({ method: 'GET', url: '/probe/anon' })).json()).toEqual({ context: null });
-    expect((await app.inject({ method: 'GET', url: '/probe/lazy' })).json()).toEqual({ context: { kind: 'user', userId: USER, companyIds: [COMPANY] } });
+    expect((await app.inject({ method: 'GET', url: '/probe/lazy' })).json()).toEqual({ context: { kind: 'user', userId: USER, companyIds: [COMPANY], accountIds: [] } });
   });
 });
 

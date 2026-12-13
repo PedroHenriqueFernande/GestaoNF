@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import * as s from '@gestaonf/database/schema';
 import { COMPANY_SETTINGS_DEFAULTS, canEditSettings, readCompanySettings } from '../src/companies/company-settings.js';
 import { resolveActor } from '../src/permissions/permission-resolver.js';
-import { seedMember } from './helpers/crm-test-env.js';
+import { adminContextDatabaseOf, appDatabaseOf, seedMember } from './helpers/crm-test-env.js';
 import { createIsolatedDatabase, createWorld, type World } from './nfse-fixtures.js';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import type { DatabaseService } from '../src/database/database.module.js';
@@ -30,13 +30,13 @@ describe('leitura única (Spec D2)', () => {
   });
   it('canEdit por campo segue D14', async () => {
     const member = await seedMember(env.db, { accountId: world.actor.accountId, companyId: world.company }, 'MANAGER', ['sales.access', 'sales.nfse_cancel', 'sales.delete', 'fiscal.xml_export', 'agenda.access', 'agenda.settings']);
-    const actor = (await resolveActor(env.db, member, world.company))!;
+    const actor = (await resolveActor(appDatabaseOf(env.db).db, member, world.company))!;
     expect(canEditSettings(actor)).toEqual({ cancelSaleOnNfseCancel: false, accountantXmlAutoSend: true, crmStatusAutomation: false });
     expect(canEditSettings(world.actor)).toEqual({ cancelSaleOnNfseCancel: true, accountantXmlAutoSend: true, crmStatusAutomation: true });
   });
 });
 
-const service = () => new CompanySettingsService({ db: env.db } as unknown as DatabaseService);
+const service = () => new CompanySettingsService(adminContextDatabaseOf(env.db));
 
 describe('GET/PATCH /company-settings (T1 a T4)', () => {
   it('T1: GET sem linha traz padrões, versão 1, canEdit e contexto', async () => {

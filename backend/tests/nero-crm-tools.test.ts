@@ -1,5 +1,6 @@
 // backend/tests/nero-crm-tools.test.ts
 // Ferramentas do Nero CRM: leituras, criar_lead, reuniões, prompt e catálogo (Spec Nero CRM, seções 5, 11, 12 e 14).
+import { withCallerContext } from './rls/context-kit.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import * as s from '@gestaonf/database/schema';
@@ -68,11 +69,11 @@ describe('buscar_leads: arquivados', () => {
     const archivedLead = await f.lead('Zelia Arquivada', { phone: '11955550001' });
     const active = await f.lead('Zenon Ativo', { phone: '11955550002', serviceId: f.service.id });
     const crm = { userId: f.seed.ownerId, companyId: f.seed.companyId };
-    await f.app.get(OpportunitiesService).archive(crm, active.opportunityId, 1);
+    await withCallerContext(f.app.get(OpportunitiesService)).archive(crm, active.opportunityId, 1);
     const [card] = await f.db.select().from(s.crmOpportunities).where(eq(s.crmOpportunities.id, archivedLead.opportunityId));
-    await f.app.get(OpportunitiesService).archive(crm, card.id, card.version);
+    await withCallerContext(f.app.get(OpportunitiesService)).archive(crm, card.id, card.version);
     const [contact] = await f.db.select().from(s.crmContacts).where(eq(s.crmContacts.id, archivedLead.leadId));
-    await f.app.get(LeadsService).archive(crm, contact.id, contact.version);
+    await withCallerContext(f.app.get(LeadsService)).archive(crm, contact.id, contact.version);
     const ctx = await f.neroContext();
     const result = await nero.read(ctx, 'buscar_leads')({ busca: 'Ze' });
     const leads = result.output.leads as { nome: string; negociacoes: unknown[] }[];
@@ -92,7 +93,7 @@ describe('consultar_agenda e listar_responsaveis', () => {
     const e = await f.meeting(carlos.leadId, '2031-06-11T09:00:00-03:00', '2031-06-11T09:30:00-03:00');
     const b = await f.meeting(carlos.leadId, '2031-06-12T14:00:00-03:00', '2031-06-12T15:00:00-03:00', { assignedUserId: memberId });
     const c = await f.meeting(carlos.leadId, '2031-06-16T09:00:00-03:00', '2031-06-16T10:00:00-03:00');
-    await f.app.get(MeetingsService).status({ userId: f.seed.ownerId, companyId: f.seed.companyId }, e,
+    await withCallerContext(f.app.get(MeetingsService)).status({ userId: f.seed.ownerId, companyId: f.seed.companyId }, e,
       meetingStatusSchema.parse({ expectedVersion: 1, status: 'CANCELED', cancellationReason: 'Cliente pediu' }));
     ids = { a, b, c, e };
   });
@@ -282,7 +283,7 @@ describe('criar_reuniao', () => {
     const ctx = await f.neroContext();
     const base = { lead: elias.leadId, data: '2041-01-22', inicio: '10:00', duracao_minutos: 30 };
     expect(proposed(await one(ctx, 'criar_reuniao', base)).summary).toContain('(negociação: Atendimento de Elias Prado)');
-    await f.app.get(LeadCaptureService).addEntry({ userId: f.seed.ownerId, companyId: f.seed.companyId }, elias.leadId, createEntrySchema.parse({ title: 'Renovação' }), randomUUID());
+    await withCallerContext(f.app.get(LeadCaptureService)).addEntry({ userId: f.seed.ownerId, companyId: f.seed.companyId }, elias.leadId, createEntrySchema.parse({ title: 'Renovação' }), randomUUID());
     expect(refused(await one(ctx, 'criar_reuniao', base)).message).toBe('Esse lead tem mais de uma negociação. Diga qual delas devo vincular à reunião.');
     const none = proposed(await one(ctx, 'criar_reuniao', { ...base, negociacao_id: null }));
     expect(none.summary).toContain('1. Reunião com Elias Prado (sem negociação); ');
@@ -419,7 +420,7 @@ describe('remarcar_reuniao', () => {
     const id = await f.meeting(lara.leadId, '2041-01-31T10:00:00-03:00', '2041-01-31T11:00:00-03:00', { opportunityId: null });
     const ctx = await f.neroContext();
     const result = proposed(await one(ctx, 'remarcar_reuniao', { reuniao_id: id, data: '2041-01-31', inicio: '16:00' }));
-    await f.app.get(MeetingsService).reschedule(ownerCrm(), id, rescheduleMeetingSchema.parse({ expectedVersion: 1, startsAt: '2041-01-31T09:00:00-03:00', endsAt: '2041-01-31T10:00:00-03:00' }));
+    await withCallerContext(f.app.get(MeetingsService)).reschedule(ownerCrm(), id, rescheduleMeetingSchema.parse({ expectedVersion: 1, startsAt: '2041-01-31T09:00:00-03:00', endsAt: '2041-01-31T10:00:00-03:00' }));
     expect(await nero.actions.confirm(result.actionId, ctx)).toMatchObject({ status: 'FAILED', cause: { kind: 'CONFLICT' } });
     expect((await meetingRow(id)).startsAt.toISOString()).toBe('2041-01-31T12:00:00.000Z');
   });
@@ -436,7 +437,7 @@ describe('remarcar_reuniao', () => {
   it('reunião não agendada é recusada com a mensagem do Nero (D13)', async () => {
     const bruna = await f.lead('Bruna Cancelada', { email: 'bruna@example.test' });
     const id = await f.meeting(bruna.leadId, '2041-08-12T10:00:00-03:00', '2041-08-12T11:00:00-03:00', { opportunityId: null });
-    await f.app.get(MeetingsService).status(ownerCrm(), id, meetingStatusSchema.parse({ expectedVersion: 1, status: 'CANCELED' }));
+    await withCallerContext(f.app.get(MeetingsService)).status(ownerCrm(), id, meetingStatusSchema.parse({ expectedVersion: 1, status: 'CANCELED' }));
     expect(refused(await one(await f.neroContext(), 'remarcar_reuniao', { reuniao_id: id, data: '2041-08-13', inicio: '10:00' })).message)
       .toBe('Pelo WhatsApp só consigo remarcar, desmarcar ou registrar o resultado de reuniões agendadas. Para mudar uma reunião já encerrada, use o GestãoNF.');
   });
@@ -454,7 +455,7 @@ describe('remarcar_reuniao', () => {
 describe('desmarcar_reuniao', () => {
   it('resumo exato; a confirmação cancela com motivo, cancela lembretes e registra ator NERO', async () => {
     const karla = await f.lead('Karla Reis', { email: 'karla@example.test' });
-    const created = await f.app.get(MeetingsService).create(ownerCrm(), createMeetingSchema.parse({ contactId: karla.leadId, opportunityId: null,
+    const created = await withCallerContext(f.app.get(MeetingsService)).create(ownerCrm(), createMeetingSchema.parse({ contactId: karla.leadId, opportunityId: null,
       startsAt: '2041-01-28T10:00:00-03:00', endsAt: '2041-01-28T11:00:00-03:00', reminderMinutes: [30], allowConflict: true }), randomUUID());
     const id = String(created.meetingId);
     expect(await pendingReminders(id)).not.toHaveLength(0);
@@ -477,7 +478,7 @@ describe('desmarcar_reuniao', () => {
     const ctx = await f.neroContext();
     const result = proposed(await one(ctx, 'desmarcar_reuniao', { reuniao_id: id }));
     expect(result.summary).toContain('1. Desmarcar reunião com Nina Rocha de qua., 06/02/2041, 10:00 às 11:00 (responsável: Titular)\n');
-    await f.app.get(MeetingsService).reschedule(ownerCrm(), id, rescheduleMeetingSchema.parse({ expectedVersion: 1, startsAt: '2041-02-06T14:00:00-03:00', endsAt: '2041-02-06T15:00:00-03:00' }));
+    await withCallerContext(f.app.get(MeetingsService)).reschedule(ownerCrm(), id, rescheduleMeetingSchema.parse({ expectedVersion: 1, startsAt: '2041-02-06T14:00:00-03:00', endsAt: '2041-02-06T15:00:00-03:00' }));
     expect(await nero.actions.confirm(result.actionId, ctx)).toMatchObject({ status: 'FAILED', cause: { kind: 'CONFLICT' } });
     expect((await meetingRow(id)).status).toBe('SCHEDULED');
   });
@@ -529,7 +530,7 @@ describe('registrar_resultado_reuniao', () => {
   it('o domínio continua permissivo (cancelada aceita COMPLETED), mas o Nero recusa reunião cancelada (D13)', async () => {
     const vera = await f.lead('Vera Antiga', { email: 'vera@example.test' });
     const id = await f.meeting(vera.leadId, '2026-01-13T10:00:00-03:00', '2026-01-13T11:00:00-03:00', { opportunityId: null });
-    await f.app.get(MeetingsService).status(ownerCrm(), id, meetingStatusSchema.parse({ expectedVersion: 1, status: 'CANCELED' }));
+    await withCallerContext(f.app.get(MeetingsService)).status(ownerCrm(), id, meetingStatusSchema.parse({ expectedVersion: 1, status: 'CANCELED' }));
     expect(refused(await one(await f.neroContext(), 'registrar_resultado_reuniao', { reuniao_id: id, resultado: 'REALIZADA' })).message).toContain('só consigo remarcar, desmarcar ou registrar o resultado de reuniões agendadas');
   });
 });

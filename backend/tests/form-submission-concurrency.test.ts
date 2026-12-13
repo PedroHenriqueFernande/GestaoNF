@@ -1,3 +1,4 @@
+import { withCallerContext, type InContext } from './rls/context-kit.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { randomUUID } from 'node:crypto';
@@ -22,10 +23,10 @@ let app: NestFastifyApplication;
 let seed: Awaited<ReturnType<typeof seedCompany>>;
 let form: Awaited<ReturnType<FormsService['create']>>;
 let consentVersion: string;
-let forms: FormsService;
+let forms: InContext<FormsService>;
 let submissions: FormSubmissionService;
-let capture: LeadCaptureService;
-let leads: LeadsService;
+let capture: InContext<LeadCaptureService>;
+let leads: InContext<LeadsService>;
 
 const ctx = () => ({ userId: seed.ownerId, companyId: seed.companyId });
 const entries = () => env.db.select().from(s.crmLeadEntries).where(eq(s.crmLeadEntries.formId, form.id));
@@ -39,10 +40,10 @@ beforeAll(async () => {
   await env.migrate();
   vi.stubEnv('JWT_SECRET', 'forms-concurrency-isolated-test-secret-with-32-characters');
   app = await createHttpApp(env.db, CrmModule);
-  forms = app.get(FormsService);
+  forms = withCallerContext(app.get(FormsService));
   submissions = app.get(FormSubmissionService);
-  capture = app.get(LeadCaptureService);
-  leads = app.get(LeadsService);
+  capture = withCallerContext(app.get(LeadCaptureService));
+  leads = withCallerContext(app.get(LeadsService));
 });
 afterAll(async () => {
   try { await app?.close(); } finally { vi.unstubAllEnvs(); await env?.drop(); }

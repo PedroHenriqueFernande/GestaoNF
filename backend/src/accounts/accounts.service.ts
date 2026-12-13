@@ -3,6 +3,7 @@ import { accounts, accountSubscriptions, userManagementEvents, users } from '@ge
 import { and, eq, sql } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 import { DatabaseService } from '../database/database.module.js';
+import { runWithContext } from '../database/tenant-context.js';
 import type { AccountTx, AccountDb } from './account-policy.js';
 import { userManagementCommands } from '@gestaonf/database/schema';
 import { z } from 'zod';
@@ -41,7 +42,8 @@ export class AccountsService {
   async applySubscription(accountId: string, expectedVersion: number, eventKey: string, input: { status: 'PENDING' | 'ACTIVE' | 'SUSPENDED' | 'CANCELED'; source: 'BILLING' | 'MANUAL'; additionalUsersPerCompany: number; currentPeriodEndsAt: string | null }) {
     const validated = z.object({ status: z.enum(['PENDING', 'ACTIVE', 'SUSPENDED', 'CANCELED']), source: z.enum(['BILLING', 'MANUAL']), additionalUsersPerCompany: z.number().int().min(0).max(10000), currentPeriodEndsAt: z.iso.datetime({ offset: true }).nullable() }).refine(v => v.status !== 'ACTIVE' || !!v.currentPeriodEndsAt, 'Plano ativo exige validade').parse(input);
     const requestHash = createHash('sha256').update(JSON.stringify({ expectedVersion, ...validated })).digest('hex');
-    return this.database.db.transaction(async tx => {
+    // R19: fronteira de cobrança (origem R4f).
+    return runWithContext({ kind: 'job', userId: null, companyIds: [], accountIds: [accountId] }, () => this.database.db.transaction(async tx => {
       const [account] = await tx.select().from(accounts).where(eq(accounts.id, accountId)).for('update');
       if (!account) throw new NotFoundException('Contratação não encontrada');
       const key = z.string().min(1).max(170).parse(eventKey), requestKey = `subscription/${key}`;
@@ -55,6 +57,6 @@ export class AccountsService {
       const result = { accountId, status: updated.status, version: updated.version };
       await tx.insert(userManagementCommands).values({ accountId, actorUserId: account.ownerUserId, requestKey, requestHash, operation: 'SUBSCRIPTION', result });
       return result;
-    });
+    }));
   }
 }

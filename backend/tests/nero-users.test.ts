@@ -10,6 +10,7 @@ import { CompaniesModule } from '../src/companies/companies.module.js';
 import { CrmModule } from '../src/crm/crm.module.js';
 import { CustomersModule } from '../src/customers/customers.module.js';
 import { DatabaseService } from '../src/database/database.module.js';
+import { runWithContext } from '../src/database/tenant-context.js';
 import { FinanceModule } from '../src/finance/finance.module.js';
 import { FiscalModule } from '../src/fiscal/fiscal.module.js';
 import { ReportsModule } from '../src/reports/reports.module.js';
@@ -44,7 +45,7 @@ beforeAll(async () => {
   await database.migrate();
   app = await createHttpApp(db, NeroUsersFeature);
   close = async () => { try { await app.close(); } finally { await database.drop(); } };
-  users = app.get(UsersService);
+  users = actingAsSiteUser(app.get(UsersService));
 }, 90_000);
 
 afterAll(async () => {
@@ -57,9 +58,28 @@ async function account() {
   const seed = await seedCompany(db, 'Empresa A');
   const [b] = await db.insert(s.companies).values({ accountId: seed.accountId, tradeName: 'Empresa B' }).returning();
   await db.insert(s.companyUsers).values({ companyId: b.id, userId: seed.ownerId, role: 'OWNER' });
-  return { ...seed, companyA: seed.companyId, companyB: b.id };
+  const created = { ...seed, companyA: seed.companyId, companyB: b.id };
+  lastAccount = created;
+  return created;
 }
-const inTx = <T>(work: (tx: AccountTx) => Promise<T>) => app.get(DatabaseService).db.transaction(work);
+/**
+ * Chamada direta ao serviço sem o guard: reproduz o contexto da requisição do site (usuário, sem empresa), como o interceptor faria.
+ * O ator é o 2º argumento dos métodos públicos (`accountId`, `actor`, ...). Os `...InTx` recebem a transação já aberta.
+ */
+function actingAsSiteUser(service: UsersService): UsersService {
+  return new Proxy(service, {
+    get(target, key, receiver) {
+      const value = Reflect.get(target, key, receiver);
+      if (typeof value !== 'function') return value;
+      if (String(key).endsWith('InTx')) return value.bind(target);
+      return (...args: unknown[]) => runWithContext({ kind: 'user', userId: String(args[1]), companyIds: [] }, () => value.apply(target, args));
+    },
+  });
+}
+/** Transação do Nero: contexto da empresa da conversa com a contratação do titular (Spec RLS 01, R15). */
+const inTx = <T>(work: (tx: AccountTx) => Promise<T>, as: Pick<Account, 'ownerId' | 'companyA' | 'accountId'> = lastAccount) =>
+  runWithContext({ kind: 'user', userId: as.ownerId, companyIds: [as.companyA], accountIds: [as.accountId] }, () => app.get(DatabaseService).db.transaction(work));
+let lastAccount: Account;
 const refusal = async (promise: Promise<unknown>) => { try { await promise; } catch (error) { return error; } return null; };
 const eventsOf = (accountId: string) => db.select().from(s.userManagementEvents).where(eq(s.userManagementEvents.accountId, accountId)).orderBy(asc(s.userManagementEvents.createdAt));
 
@@ -112,7 +132,7 @@ describe('UsersService: convites pelo Nero (InTx)', () => {
     const revoked = await seedInvitation(db, seed, { name: 'Dora', email: 'dora@example.test', companyIds: [seed.companyA], status: 'REVOKED' });
     const expired = await seedInvitation(db, seed, { name: 'Edu', email: 'edu@example.test', companyIds: [seed.companyA], expiresAt: new Date(Date.now() - 60_000) });
     const pending = await seedInvitation(db, seed, { name: 'Fabi', email: 'fabi@example.test', companyIds: [seed.companyA] });
-    const attempt = (id: string, over: Partial<InvitationCommandInput> = {}) => refusal(inTx((tx) => users.revokeInvitationInTx(tx, invitationInput(seed, id, over))));
+    const attempt = (id: string, over: Partial<InvitationCommandInput> = {}) => refusal(inTx((tx) => users.revokeInvitationInTx(tx, invitationInput(seed, id, over)), seed));
 
     expect(await attempt(onlyB.id)).toMatchObject({ status: 404 });
     expect(await attempt(foreign.id)).toMatchObject({ status: 404 });
@@ -205,7 +225,7 @@ describe('UsersService: desativar pelo Nero (InTx)', () => {
     const paula = await seedPerson(db, seed, { name: 'Paula', email: 'paula@example.test', companyIds: [seed.companyA, seed.companyB] });
     const rita = await seedPerson(db, seed, { name: 'Rita', email: 'rita@example.test', companyIds: [seed.companyA] });
     const attempt = (userId: string, scope: 'COMPANY' | 'ACCOUNT' = 'COMPANY', over: Partial<MemberRemovalInput> = {}) =>
-      refusal(inTx((tx) => users.removeMemberInTx(tx, memberInput(seed, userId, scope, over))));
+      refusal(inTx((tx) => users.removeMemberInTx(tx, memberInput(seed, userId, scope, over)), seed));
 
     expect(codeOf(await attempt(seed.ownerId))).toBe('OWNER_PROTECTED');
     expect(await attempt(bruno)).toMatchObject({ status: 404 });

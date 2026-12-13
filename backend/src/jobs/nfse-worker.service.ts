@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleD
 import { integrationOutbox, nfseDocumentEvents, nfseDocuments, nfseDps } from '@gestaonf/database/schema';
 import { and, asc, desc, eq, exists, inArray, isNull, like, lt, lte, or, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.module.js';
+import { runWithContext } from '../database/tenant-context.js';
 import { statusIn } from '../fiscal/company-fiscal-lock.js';
 import { NFSE_MESSAGES } from '../fiscal/nfse-messages.js';
 import { NfseProcessorService } from '../fiscal/nfse-processor.service.js';
@@ -21,6 +22,11 @@ const ALERT_SCAN_INTERVAL_MS = 5 * 60_000;
 const ALERT_STALE_AFTER_MS = 30 * 60_000;
 const ALERT_SCAN_LIMIT = 200;
 const alertKey = (alert: OperatorAlert) => `${alert.condition}:${alert.resourceType}:${alert.resourceId}`;
+
+/** R25 (Spec RLS 01): o processamento de cada item roda no contexto de job da empresa da linha reservada. */
+function inCompany<T>(companyId: string, fn: () => PromiseLike<T>): Promise<T> {
+  return runWithContext({ kind: 'job', userId: null, companyIds: [companyId] }, fn);
+}
 
 @Injectable()
 export class NfseWorkerService implements OnApplicationBootstrap, OnModuleDestroy {
@@ -72,7 +78,7 @@ export class NfseWorkerService implements OnApplicationBootstrap, OnModuleDestro
         .limit(ALERT_SCAN_LIMIT),
     ]);
     // D14 por outbox FAILED: candidatos próprios, sem disputar o teto do alerta. Pré-condições só no descarte (indício de envio = recusa).
-    for (const row of discardable) await this.processor.discardUnsentDps(row.companyId, row.dpsId, row.lastError ?? 'O processamento da nota foi interrompido antes do envio. Nada foi emitido.');
+    for (const row of discardable) await inCompany(row.companyId, () => this.processor.discardUnsentDps(row.companyId, row.dpsId, row.lastError ?? 'O processamento da nota foi interrompido antes do envio. Nada foi emitido.'));
     const alert = (condition: OperatorAlert['condition'], resourceType: OperatorAlert['resourceType']) => (row: { id: string; companyId: string }): OperatorAlert =>
       ({ event: 'nfse_operator_alert', condition, resourceType, resourceId: row.id, companyId: row.companyId });
     const found = [
@@ -100,15 +106,15 @@ export class NfseWorkerService implements OnApplicationBootstrap, OnModuleDestro
     if (!job) return;
     const companyId = String(job.payload.companyId ?? '');
     try {
-      const result = job.topic === 'nfse.sale_cancel' ? await this.saleCancellation.apply(companyId, String(job.payload.eventId ?? ''))
+      const result = await inCompany(companyId, async () => job.topic === 'nfse.sale_cancel' ? await this.saleCancellation.apply(companyId, String(job.payload.eventId ?? ''))
         : job.topic === 'nfse.archive' ? (await this.processor.archive(companyId, String(job.payload.documentId ?? '')), 'DONE')
         : job.topic === 'nfse.event' ? await this.events.process(companyId, String(job.payload.eventId ?? ''))
-        : await this.processor.process(companyId, String(job.payload.dpsId ?? ''));
+        : await this.processor.process(companyId, String(job.payload.dpsId ?? '')));
       const exhausted = job.attempts >= 8;
       const retry = result === 'WAIT' || (result === 'UNKNOWN' || result === 'RETRY') && !exhausted;
       const delay = result === 'WAIT' ? 5000 : Math.min(900000, 15000 * 2 ** Math.min(job.attempts, 6));
       // D14: conexão sem envio esgotada. A DPS é descartada; o evento de documento não é descartável e vai para FAILED (alerta, seção 9).
-      if (result === 'RETRY' && exhausted && job.topic === 'nfse.process') await this.processor.discardUnsentDps(companyId, String(job.payload.dpsId ?? ''), NFSE_MESSAGES.SEFIN_CONNECTION);
+      if (result === 'RETRY' && exhausted && job.topic === 'nfse.process') await inCompany(companyId, () => this.processor.discardUnsentDps(companyId, String(job.payload.dpsId ?? ''), NFSE_MESSAGES.SEFIN_CONNECTION));
       const failed = result === 'RETRY' && exhausted && job.topic === 'nfse.event';
       await this.database.db.update(integrationOutbox).set({ state: retry ? 'PENDING' : failed ? 'FAILED' : 'COMPLETED', availableAt: new Date(Date.now() + delay), completedAt: retry || failed ? null : new Date(),
         ...(failed ? { lastError: 'Pedido de evento sem conexão com a SEFIN depois das tentativas automáticas.' } : {}) }).where(eq(integrationOutbox.id, job.id));

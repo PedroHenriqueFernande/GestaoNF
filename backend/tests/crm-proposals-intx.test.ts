@@ -7,8 +7,8 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import * as s from '@gestaonf/database/schema';
 import type { PermissionKey } from '@gestaonf/permissions';
-import { createContext, createTestDatabase, seedCompany, seedMember, type TestDb } from './helpers/crm-test-env.js';
-import { companyContext, withContext, type InContext } from './rls/context-kit.js';
+import { appDatabaseOf, createContext, createTestDatabase, seedCompany, seedMember, type TestDb } from './helpers/crm-test-env.js';
+import { companyContext, withCallerContext, withContext, type InContext } from './rls/context-kit.js';
 import { CrmModule } from '../src/crm/crm.module.js';
 import { LeadCaptureService } from '../src/crm/lead-capture.service.js';
 import { ProposalsService } from '../src/crm/proposals.service.js';
@@ -37,7 +37,7 @@ beforeAll(async () => {
   app = await createContext(db, CrmModule);
   // Domínio como gestaonf_app na empresa do beforeEach (Spec RLS 00, R23).
   const scope = () => companyContext(seed.companyId, seed.ownerId);
-  proposals = withContext(app.get(ProposalsService), scope);
+  proposals = withCallerContext(app.get(ProposalsService));
   capture = withContext(app.get(LeadCaptureService), scope);
 }, 60_000);
 
@@ -61,7 +61,7 @@ async function proposalRow(id: string) {
   return row;
 }
 async function actor(userId = seed.ownerId) {
-  const resolved = await resolveActor(db, userId, seed.companyId);
+  const resolved = await resolveActor(appDatabaseOf(db).db, userId, seed.companyId);
   if (!resolved) throw new Error('Usuário sem acesso à empresa de teste');
   return resolved;
 }

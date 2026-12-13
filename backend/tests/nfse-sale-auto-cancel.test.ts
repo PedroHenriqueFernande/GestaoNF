@@ -1,3 +1,4 @@
+import { asCompany } from './rls/context-kit.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
@@ -116,7 +117,7 @@ describe('pedido de cancelamento: retrato e permissão (T9, T19)', () => {
     const event = await cancelNote(services, world, document.id, true, member);
     await db.update(s.accountMembers).set({ permissions: ['sales.access', 'sales.nfse_cancel', 'finance.access', 'finance.reverse'] })
       .where(and(eq(s.accountMembers.accountId, world.actor.accountId), eq(s.accountMembers.userId, member)));
-    await saleCancellationService(db).apply(world.company, event.id);
+    await asCompany(world.company, null, () => saleCancellationService(db).apply(world.company, event.id));
     expect(await eventRow(event.id)).toMatchObject({ saleEffect: 'SALE_CANCELED' });
     expect(await saleRow(sale.id)).toMatchObject({ status: 'CANCELED' });
     const [history] = await db.select().from(s.saleStatusHistory).where(and(eq(s.saleStatusHistory.saleId, sale.id), eq(s.saleStatusHistory.toStatus, 'CANCELED')));
@@ -214,7 +215,7 @@ describe('efeito na venda (T11 a T15, T17)', () => {
     const r3 = await receive(world, sale.id, first.id, '10.00');
     await paymentsService(db).reverse(world.company, sale.id, r3.id, world.owner, randomUUID(), 'Estorno manual');
     const event = await cancelNote(services, world, document.id, true);
-    expect(await saleCancellationService(db).apply(world.company, event.id)).toBe('DONE');
+    expect(await asCompany(world.company, null, () => saleCancellationService(db).apply(world.company, event.id))).toBe('DONE');
 
     const auto = (await reversals(await receivablesOf(sale.id))).filter(m => m.reference === `NFS-e ${document.number} cancelada`);
     expect(auto.map(m => [m.reversesMovementId, m.amount, m.effectiveOn, m.createdByUserId]).sort()).toEqual(
@@ -230,7 +231,7 @@ describe('efeito na venda (T11 a T15, T17)', () => {
   it('T11: sem recebimentos, a mensagem diz que não havia o que estornar', async () => {
     const { world, sale, services, document } = await authorizedSale({ cancelSale: true });
     const event = await cancelNote(services, world, document.id, true);
-    await saleCancellationService(db).apply(world.company, event.id);
+    await asCompany(world.company, null, () => saleCancellationService(db).apply(world.company, event.id));
     expect((await effectLogs(sale.id))[0].message).toBe(`Venda #${sale.orderCode} cancelada automaticamente após o cancelamento da NFS-e ${document.number}. Nenhum recebimento a estornar.`);
   });
 
@@ -248,14 +249,14 @@ describe('efeito na venda (T11 a T15, T17)', () => {
     const r1 = await receive(world, sale.id, sale.installments[0].id, '25.00');
 
     const first = await cancelNote(services, world, noteA.id, true);
-    await saleCancellationService(db).apply(world.company, first.id);
+    await asCompany(world.company, null, () => saleCancellationService(db).apply(world.company, first.id));
     expect(await eventRow(first.id)).toMatchObject({ saleEffect: 'KEPT_ACTIVE_NOTES' });
     expect(await saleRow(sale.id)).toMatchObject({ status: 'CONFIRMED' });
     expect(await reversals(await receivablesOf(sale.id))).toHaveLength(0);
     expect((await effectLogs(sale.id)).at(-1)?.message).toBe(`Venda #${sale.orderCode} mantida: ainda há NFS-e autorizada para ela.`);
 
     const last = await cancelNote(services, world, noteB.id, true);
-    await saleCancellationService(db).apply(world.company, last.id);
+    await asCompany(world.company, null, () => saleCancellationService(db).apply(world.company, last.id));
     expect(await eventRow(last.id)).toMatchObject({ saleEffect: 'SALE_CANCELED' });
     expect((await reversals(await receivablesOf(sale.id))).map(m => m.reversesMovementId)).toEqual([r1.id]);
   });
@@ -265,11 +266,11 @@ describe('efeito na venda (T11 a T15, T17)', () => {
     const event = await cancelNote(services, world, document.id, true);
     await seedEmission(db, world, sale, { dpsStatus: 'READY', number: 90 });
     const cancellation = saleCancellationService(db);
-    await cancellation.apply(world.company, event.id);
+    await asCompany(world.company, null, () => cancellation.apply(world.company, event.id));
     expect(await eventRow(event.id)).toMatchObject({ saleEffect: 'KEPT_IN_PROGRESS' });
     expect((await effectLogs(sale.id)).at(-1)?.message).toBe(`Venda #${sale.orderCode} mantida: há outra solicitação fiscal em andamento para ela.`);
     await db.update(s.nfseDps).set({ status: 'REJECTED' }).where(and(eq(s.nfseDps.sourceSaleId, sale.id), eq(s.nfseDps.status, 'READY')));
-    await cancellation.apply(world.company, event.id);
+    await asCompany(world.company, null, () => cancellation.apply(world.company, event.id));
     expect(await saleRow(sale.id)).toMatchObject({ status: 'CONFIRMED' });
   });
 
@@ -277,13 +278,13 @@ describe('efeito na venda (T11 a T15, T17)', () => {
     const canceled = await authorizedSale({ cancelSale: true });
     const e1 = await cancelNote(canceled.services, canceled.world, canceled.document.id, true);
     await db.update(s.sales).set({ status: 'CANCELED', canceledAt: new Date() }).where(eq(s.sales.id, canceled.sale.id));
-    await saleCancellationService(db).apply(canceled.world.company, e1.id);
+    await asCompany(canceled.world.company, null, () => saleCancellationService(db).apply(canceled.world.company, e1.id));
     expect(await eventRow(e1.id)).toMatchObject({ saleEffect: 'SALE_ALREADY_CANCELED' });
     expect((await effectLogs(canceled.sale.id)).at(-1)?.message).toBe(`Venda #${canceled.sale.orderCode} já estava cancelada.`);
     const draft = await authorizedSale({ cancelSale: true });
     const e2 = await cancelNote(draft.services, draft.world, draft.document.id, true);
     await db.update(s.sales).set({ status: 'DRAFT' }).where(eq(s.sales.id, draft.sale.id));
-    await saleCancellationService(db).apply(draft.world.company, e2.id);
+    await asCompany(draft.world.company, null, () => saleCancellationService(db).apply(draft.world.company, e2.id));
     expect(await eventRow(e2.id)).toMatchObject({ saleEffect: 'KEPT_NOT_CONFIRMED' });
     expect((await effectLogs(draft.sale.id)).at(-1)?.message).toBe(`Venda #${draft.sale.orderCode} mantida: ela não está confirmada.`);
   });
@@ -292,8 +293,8 @@ describe('efeito na venda (T11 a T15, T17)', () => {
     const { world, sale, services, document } = await authorizedSale({ cancelSale: true });
     await receive(world, sale.id, sale.installments[0].id, '40.00');
     const event = await cancelNote(services, world, document.id, true);
-    await Promise.all([saleCancellationService(db).apply(world.company, event.id), saleCancellationService(db).apply(world.company, event.id)]);
-    await saleCancellationService(db).apply(world.company, event.id);
+    await Promise.all([asCompany(world.company, null, () => saleCancellationService(db).apply(world.company, event.id)), asCompany(world.company, null, () => saleCancellationService(db).apply(world.company, event.id))]);
+    await asCompany(world.company, null, () => saleCancellationService(db).apply(world.company, event.id));
     expect(await reversals(await receivablesOf(sale.id))).toHaveLength(1);
     expect(await db.select().from(s.saleStatusHistory).where(and(eq(s.saleStatusHistory.saleId, sale.id), eq(s.saleStatusHistory.toStatus, 'CANCELED')))).toHaveLength(1);
     expect(await effectLogs(sale.id)).toHaveLength(1);
@@ -304,7 +305,7 @@ describe('efeito na venda (T11 a T15, T17)', () => {
     const event = await cancelNote(services, world, document.id, true);
     await Promise.allSettled([
       paymentsService(db).receipt(world.company, sale.id, sale.installments[0].id, world.owner, randomUUID(), { amount: '30.00', paymentMethod: 'PIX', receivedOn: COMPETENCE }),
-      saleCancellationService(db).apply(world.company, event.id),
+      asCompany(world.company, null, () => saleCancellationService(db).apply(world.company, event.id)),
     ]);
     expect(await saleRow(sale.id)).toMatchObject({ status: 'CANCELED' });
     expect(await netReceived(sale.id)).toBe(0);
@@ -314,7 +315,7 @@ describe('efeito na venda (T11 a T15, T17)', () => {
     const { world, sale, services, document } = await authorizedSale({ cancelSale: true });
     const event = await cancelNote(services, world, document.id, true);
     const spy = vi.spyOn(SalesService.prototype, 'cancelInTx');
-    await saleCancellationService(db).apply(world.company, event.id);
+    await asCompany(world.company, null, () => saleCancellationService(db).apply(world.company, event.id));
     expect(spy).toHaveBeenCalledWith(expect.anything(), world.company, sale.id, world.owner, sale.version, `Cancelamento automático: NFS-e ${document.number} cancelada.`, { ignoreSaleEffectOf: event.id });
   });
 });
@@ -326,7 +327,7 @@ describe('recusa e resultado incerto nunca mexem na venda (D8, T10)', () => {
     const event = await services.actions.requestCancellation(world.company, world.owner, document.id, randomUUID(), cancelInput(true));
     await db.update(s.nfseDocumentEvents).set({ status }).where(eq(s.nfseDocumentEvents.id, event.id));
     expect(await saleCancelJobs(event.id)).toHaveLength(0);
-    expect(await saleCancellationService(db).apply(world.company, event.id)).toBe('DONE');
+    expect(await asCompany(world.company, null, () => saleCancellationService(db).apply(world.company, event.id))).toBe('DONE');
     expect(await eventRow(event.id)).toMatchObject({ saleEffect: null, saleEffectAt: null });
     expect(await saleRow(sale.id)).toMatchObject({ status: 'CONFIRMED', version: sale.version });
     expect(await reversals(await receivablesOf(sale.id))).toHaveLength(0);

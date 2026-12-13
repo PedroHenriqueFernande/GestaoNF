@@ -1,5 +1,6 @@
 // backend/tests/nero-multicompany-eval.live.test.ts
 // Avaliação do Nero multiempresa com modelo real e o NiloService completo. Só roda com NERO_LIVE_EVAL=1, NILO_ENABLED=true e OPENAI_API_KEY.
+import { appDatabaseOf } from './helpers/crm-test-env.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -53,7 +54,7 @@ beforeAll(async () => {
   const today = new Date().toISOString().slice(0, 10);
   for (const [company, customer] of [[A, carlos], [B, denise]] as const) {
     const [service] = await kit.db.insert(s.services).values({ companyId: company.companyId, name: 'Consultoria', internalCode: 'CONS', suggestedUnitPrice: '100.00' }).returning();
-    const actor = (await resolveActor(kit.db, kit.ownerId, company.companyId))!;
+    const actor = (await resolveActor(appDatabaseOf(kit.db).db, kit.ownerId, company.companyId))!;
     const created = await kit.sales.create(actor, randomUUID(), {
       customerId: customer.id, soldOn: today,
       items: [{ serviceId: service.id, quantity: '1.0000', unitPrice: '100.00', discountAmount: '0.00' }],

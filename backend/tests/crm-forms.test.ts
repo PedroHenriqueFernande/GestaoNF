@@ -1,3 +1,4 @@
+import { withCallerContext, type InContext } from './rls/context-kit.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { INestApplicationContext } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -14,7 +15,7 @@ const fixed = [
 ];
 let env: Awaited<ReturnType<typeof createTestDatabase>>;
 let app: INestApplicationContext;
-let forms: FormsService;
+let forms: InContext<FormsService>;
 let seed: Awaited<ReturnType<typeof seedCompany>>;
 
 const ctx = () => ({ userId: seed.ownerId, companyId: seed.companyId });
@@ -24,7 +25,7 @@ beforeAll(async () => {
   env = await createTestDatabase('crm_forms');
   await env.migrate();
   app = await createContext(env.db, CrmModule);
-  forms = app.get(FormsService);
+  forms = withCallerContext(app.get(FormsService));
 });
 afterAll(async () => {
   try {
@@ -124,7 +125,7 @@ describe('edição, exclusão e listagem', () => {
     expect(before).toMatchObject({ id: form.id, entryCount: 0, lastEntryAt: null });
     expect(before).not.toHaveProperty('fields');
 
-    const capture = app.get(LeadCaptureService);
+    const capture = withCallerContext(app.get(LeadCaptureService));
     await env.db.transaction((tx) => capture.captureFormInTx(tx, {
       companyId: seed.companyId, formId: form.id, formName: form.name,
       profile: { name: 'Lia', email: 'lia@example.test', phone: '11 98888-1111', phoneKey: '5511988881111' },

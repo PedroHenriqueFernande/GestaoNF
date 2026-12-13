@@ -1,12 +1,12 @@
 import { BadRequestException, ConflictException, GoneException, HttpException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
-import { companies, companyLogoFiles, companyUsers } from '@gestaonf/database/schema';
+import { companies, companyLogoFiles } from '@gestaonf/database/schema';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
-import { companyAvailable } from '../accounts/account-policy.js';
 import { DatabaseService } from '../database/database.module.js';
+import { runWithContext } from '../database/tenant-context.js';
 import { COMPANY_LOGO_IMAGE, normalizeImage, type BeginImageUpload } from '../files/image-normalize.js';
 import { InvalidStoredContent, ObjectNotUploaded, R2StorageService } from '../files/r2-storage.service.js';
-import { presentMembership, requireMembershipPermission } from '../permissions/permission-resolver.js';
+import { presentMembership, requireMembershipPermission, resolveMemberships, runAsMember } from '../permissions/permission-resolver.js';
 
 export type LogoContext = { companyId: string; userId: string };
 type LogoFile = typeof companyLogoFiles.$inferSelect;
@@ -146,12 +146,14 @@ export class CompanyLogoService {
   }
 
   async access(userId: string) {
-    const rows = await this.database.db.select({ companyId: companies.id, logoId: companyLogoFiles.id, bucket: companyLogoFiles.bucket, key: companyLogoFiles.thumbObjectKey })
-      .from(companyUsers)
-      .innerJoin(companies, eq(companies.id, companyUsers.companyId))
+    // R10: vínculo ativo, empresa ativa e disponibilidade vêm do resolvedor; a leitura roda com essas empresas no contexto.
+    const memberships = await resolveMemberships(this.database.db, userId, 'all');
+    if (!memberships.length) return { items: [] };
+    const rows = await runAsMember(userId, memberships, () => this.database.db
+      .select({ companyId: companies.id, logoId: companyLogoFiles.id, bucket: companyLogoFiles.bucket, key: companyLogoFiles.thumbObjectKey })
+      .from(companies)
       .innerJoin(companyLogoFiles, and(eq(companyLogoFiles.id, companies.logoId), eq(companyLogoFiles.companyId, companies.id)))
-      .where(and(eq(companyUsers.userId, userId), eq(companyUsers.status, 'ACTIVE'), eq(companies.status, 'ACTIVE'), companyAvailable(companies.id),
-        eq(companyLogoFiles.status, 'ACTIVE'), isNull(companyLogoFiles.objectDeletedAt)));
+      .where(and(inArray(companies.id, memberships.map((m) => m.actor.companyId)), eq(companyLogoFiles.status, 'ACTIVE'), isNull(companyLogoFiles.objectDeletedAt))));
     if (!rows.length) return { items: [] };
     try {
       const expiresAt = new Date(Date.now() + ACCESS_TTL_SECONDS * 1000).toISOString();
@@ -201,11 +203,12 @@ export class CompanyLogoService {
         (${companyLogoFiles.status} = 'READY' and ${companyLogoFiles.unattachedExpiresAt} < now())
       ))
     )`;
-    const candidates = await this.database.db.select({ id: companyLogoFiles.id }).from(companyLogoFiles).where(due).orderBy(companyLogoFiles.updatedAt).limit(limit);
+    const candidates = await this.database.db.select({ id: companyLogoFiles.id, companyId: companyLogoFiles.companyId }).from(companyLogoFiles).where(due).orderBy(companyLogoFiles.updatedAt).limit(limit);
     let cleaned = 0, failed = 0;
     for (const candidate of candidates) {
       try {
-        const changed = await this.database.db.transaction(async tx => {
+        // R25 (Spec RLS 01): cada arquivo é tratado no contexto de job da empresa dona dele (origem: linha lida).
+        const changed = await runWithContext({ kind: 'job', userId: null, companyIds: [candidate.companyId] }, () => this.database.db.transaction(async tx => {
           const [row] = await tx.select().from(companyLogoFiles).where(and(eq(companyLogoFiles.id, candidate.id), due)).for('update', { skipLocked: true }).limit(1);
           if (!row) return false;
           // Não trava a empresa: evita inverter a ordem de travas do PUT (empresa → arquivo).
@@ -224,7 +227,7 @@ export class CompanyLogoService {
           if (Object.keys(patch).length === 1) return false;
           await tx.update(companyLogoFiles).set(patch).where(eq(companyLogoFiles.id, row.id));
           return true;
-        });
+        }));
         if (changed) cleaned++;
       } catch (error) {
         failed++;

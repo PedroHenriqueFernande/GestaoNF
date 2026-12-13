@@ -1,3 +1,4 @@
+import { withCallerContext, type InContext } from './rls/context-kit.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { INestApplicationContext } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -10,7 +11,7 @@ import { createContext, createTestDatabase, seedCompany } from './helpers/crm-te
 
 let env: Awaited<ReturnType<typeof createTestDatabase>>;
 let app: INestApplicationContext;
-let capture: LeadCaptureService;
+let capture: InContext<LeadCaptureService>;
 let seed: Awaited<ReturnType<typeof seedCompany>>;
 let formId: string;
 
@@ -18,7 +19,7 @@ beforeAll(async () => {
   env = await createTestDatabase('capture_form');
   await env.migrate();
   app = await createContext(env.db, CrmModule);
-  capture = app.get(LeadCaptureService);
+  capture = withCallerContext(app.get(LeadCaptureService));
 });
 
 afterAll(async () => {

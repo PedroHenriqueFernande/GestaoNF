@@ -1,3 +1,4 @@
+import { adminContextDatabaseOf, appDatabaseOf } from './helpers/crm-test-env.js';
 import { and, eq, inArray, isNull, like, ne } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -17,7 +18,7 @@ import { WahaTransientError } from '../src/whatsapp/waha.client.js';
 import { NOT_ALLOWED_GUIDANCE } from '../src/permissions/actor.js';
 import { resolveActor } from '../src/permissions/permission-resolver.js';
 import { call, CHAT, createMultiCompanyKit, say, type InboxEventInput, type MultiCompanyKit, type Seeded } from './helpers/nero-multicompany-kit.js';
-import { asCompany } from './rls/context-kit.js';
+import { asCompany, asUser } from './rls/context-kit.js';
 
 /**
  * Nero multiempresa (Spec 08/12/2026), por etapa. Banco real, serviços reais e o NiloService completo;
@@ -362,7 +363,7 @@ describe('orquestrador', () => {
     const eligible = options.eligible ?? await kit.links.eligibleCompanies(kit.link.id, kit.ownerId);
     const conversation = await kit.conversations.resumeOrOpen(linkRef(), eligible);
     const [run] = await kit.db.insert(s.assistantRuns).values({ inboxEventId: await newRun(), linkId: kit.link.id, companyId: null, userId: kit.ownerId, model: 'teste' }).returning();
-    const scope = TurnScope.create(kit.db, eligible, { channel: 'WHATSAPP', confirmation: 'TEXT', userId: kit.ownerId, linkId: kit.link.id, conversationId: conversation.id, runId: run.id },
+    const scope = TurnScope.create(adminContextDatabaseOf(kit.db).db, eligible, { channel: 'WHATSAPP', confirmation: 'TEXT', userId: kit.ownerId, linkId: kit.link.id, conversationId: conversation.id, runId: run.id },
       options.focus === undefined ? null : options.focus?.companyLinkId ?? null);
     return { scope, conversation, runId: run.id };
   }
@@ -716,7 +717,7 @@ describe('entrega e confirmação pelo escopo da conversa (cobertura que não de
     await resetConversations();
     const eligible = (await kit.links.eligibleCompanies(kit.link.id, kit.ownerId)).filter((company) => company.companyId === A.companyId);
     const conversation = await kit.conversations.resumeOrOpen(linkRef(), eligible);
-    const scope = TurnScope.create(kit.db, eligible, { channel: 'WHATSAPP', confirmation: 'TEXT', userId: kit.ownerId, linkId: kit.link.id, conversationId: conversation.id, runId: randomUUID() }, null);
+    const scope = TurnScope.create(adminContextDatabaseOf(kit.db).db, eligible, { channel: 'WHATSAPP', confirmation: 'TEXT', userId: kit.ownerId, linkId: kit.link.id, conversationId: conversation.id, runId: randomUUID() }, null);
     const ctxA = (await scope.context(scope.companies[0]))!;
     expect(await stage(ctxA)).toBe('OK');
     expect(await stage({ ...ctxA, companyId: B.companyId, companyLinkId: B.companyLinkId })).toBe('UNAVAILABLE');
@@ -784,7 +785,7 @@ async function openTurn(k: MultiCompanyKit, options: { eligible?: CompanyOption[
     connectionId: k.link.connectionId, providerMessageId: `waha:${randomUUID()}`, senderId: k.link.senderId, eventType: 'MESSAGE', messageType: 'text', messageText: 'x', payload: {},
   }).returning();
   const [run] = await k.db.insert(s.assistantRuns).values({ inboxEventId: event.id, linkId: k.link.id, companyId: null, userId: k.ownerId, model: 'teste' }).returning();
-  const scope = TurnScope.create(k.db, eligible, { channel: 'WHATSAPP', confirmation: 'TEXT', userId: k.ownerId, linkId: k.link.id, conversationId: conversation.id, runId: run.id },
+  const scope = TurnScope.create(adminContextDatabaseOf(k.db).db, eligible, { channel: 'WHATSAPP', confirmation: 'TEXT', userId: k.ownerId, linkId: k.link.id, conversationId: conversation.id, runId: run.id },
     options.focus === undefined ? null : options.focus?.companyLinkId ?? null);
   return { scope, conversation, runId: run.id };
 }
@@ -1753,7 +1754,7 @@ describe('marca da empresa nas saídas com nomes repetidos (INV3 e D2)', () => {
       connectionId: twin.link.connectionId, providerMessageId: `waha:${randomUUID()}`, senderId: twin.link.senderId, eventType: 'MESSAGE', messageType: 'text', messageText: 'x', payload: {},
     }).returning();
     const [run] = await twin.db.insert(s.assistantRuns).values({ inboxEventId: event.id, linkId: twin.link.id, companyId: null, userId: twin.ownerId, model: 'teste' }).returning();
-    return TurnScope.create(twin.db, eligible, { channel: 'WHATSAPP', confirmation: 'TEXT', userId: twin.ownerId, linkId: twin.link.id, conversationId: conversation.id, runId: run.id }, null);
+    return TurnScope.create(adminContextDatabaseOf(twin.db).db, eligible, { channel: 'WHATSAPP', confirmation: 'TEXT', userId: twin.ownerId, linkId: twin.link.id, conversationId: conversation.id, runId: run.id }, null);
   }
   const outputsOf = (index: number) => (twin.model.requests[index + 1].input as Array<{ type?: string; output?: string }>).filter((item) => item.type === 'function_call_output').map((item) => JSON.parse(item.output!) as Record<string, any>);
   const history = [{ role: 'USER' as const, content: 'quem tem acesso?', source: 'TEXT' as const, createdAt: new Date() }];
@@ -1859,7 +1860,7 @@ describe('Etapa 4: mídia e documentos', () => {
   }
 
   async function confirmedSale(company: Seeded) {
-    const actor = (await resolveActor(sk.db, sk.ownerId, company.companyId))!;
+    const actor = (await resolveActor(appDatabaseOf(sk.db).db, sk.ownerId, company.companyId))!;
     const suffix = randomUUID().slice(0, 6);
     const [customer] = await sk.db.insert(s.customers).values({ companyId: company.companyId, name: `Cliente de mídia ${suffix}` }).returning();
     const [service] = await sk.db.insert(s.services).values({ companyId: company.companyId, name: `Serviço ${suffix}`, internalCode: `M${suffix}`, suggestedUnitPrice: '100.00' }).returning();
@@ -1893,7 +1894,7 @@ describe('Etapa 4: mídia e documentos', () => {
       connectionId: sk.link.connectionId, providerMessageId: `waha:${randomUUID()}`, senderId: sk.link.senderId, eventType: 'MESSAGE', messageType: 'text', messageText: 'x', payload: {},
     }).returning();
     const [run] = await sk.db.insert(s.assistantRuns).values({ inboxEventId: event.id, linkId: sk.link.id, companyId: null, userId: sk.ownerId, model: 'teste' }).returning();
-    const scope = TurnScope.create(sk.db, eligible, { channel: 'WHATSAPP', confirmation: 'TEXT', userId: sk.ownerId, linkId: sk.link.id, conversationId, runId: run.id }, null);
+    const scope = TurnScope.create(adminContextDatabaseOf(sk.db).db, eligible, { channel: 'WHATSAPP', confirmation: 'TEXT', userId: sk.ownerId, linkId: sk.link.id, conversationId, runId: run.id }, null);
     return (await scope.context(scope.byCompanyId(company.companyId)!))!;
   }
   /** Marca as saídas da conversa como enviadas, para as respostas escritas valerem. */
@@ -2099,7 +2100,7 @@ describe('Etapa 4: mídia e documentos', () => {
       const [, actionB] = actions;
       // O que o storeOne faz com o perdedor da corrida: guarda na empresa e descarta pelo `remove`.
       const loser = await sk.storage!.files.storeReceivedFile({ companyId: SB.companyId, userId: sk.ownerId }, { bytes: Buffer.from('%PDF-1.4 teste'), mimeType: 'application/pdf', fileName: 'perdedor.pdf', requestKey: `nero:${eventId}` });
-      await sk.storage!.files.remove({ companyId: SB.companyId, userId: sk.ownerId }, loser.id);
+      await asCompany(SB.companyId, sk.ownerId, () => sk.storage!.files.remove({ companyId: SB.companyId, userId: sk.ownerId }, loser.id));
       expect((await stored(eventId)).map((file) => file.status)).toEqual(['DELETING']);
       const result = await sk.actions.confirm(actionB.id, await ctxOf(conversation.id, SB));
       expect(result.status).toBe('EXECUTED');
@@ -2114,7 +2115,7 @@ describe('Etapa 4: mídia e documentos', () => {
         expectedBytes: 10, sizeBytes: 10, sha256: '1'.repeat(64), pageCount: 1, bucket: 'teste', stagingKey: `uploads/${SA.companyId}/${objectKey}`, objectKey: `objects/${objectKey}`,
         status: 'READY', expiresAt: new Date(Date.now() + 3_600_000), unattachedExpiresAt: new Date(Date.now() + 3_600_000), readyAt: new Date(),
       }).returning();
-      await sk.storage!.files.remove({ companyId: SA.companyId, userId: sk.ownerId }, web.id);
+      await asCompany(SA.companyId, sk.ownerId, () => sk.storage!.files.remove({ companyId: SA.companyId, userId: sk.ownerId }, web.id));
       const [removed] = await sk.db.select().from(s.storedFiles).where(eq(s.storedFiles.id, web.id));
       expect(removed).toMatchObject({ status: 'DELETING', requestKey: key });
     });
@@ -2123,7 +2124,7 @@ describe('Etapa 4: mídia e documentos', () => {
       const { eventId, sales, conversation } = await pendingFile();
       const proposed = await proposeAttach(sales, 'A');
       const [saleA] = await sk.db.select().from(s.sales).where(and(eq(s.sales.companyId, SA.companyId), eq(s.sales.orderCode, sales.A.orderCode)));
-      await sk.sales.cancel(SA.companyId, saleA.id, sk.ownerId, saleA.version, 'Cancelado no teste');
+      await asCompany(SA.companyId, sk.ownerId, () => sk.sales.cancel(SA.companyId, saleA.id, sk.ownerId, saleA.version, 'Cancelado no teste'));
       sk.model.script = [say('Não deu.')];
       await decide(await voteOn(proposed.conversation.id, proposed.actions[0].id));
       expect((await actionOf(proposed.actions[0].id)).status).toBe('FAILED');
@@ -2255,7 +2256,7 @@ describe('Etapa 4: mídia e documentos', () => {
         linkId: sk.link.id, userId: sk.ownerId, status: 'ACTIVE', activationId: sk.activationId, companyId: SA.companyId, companyLinkId: SA.companyLinkId, companyScope: null,
       }).returning();
       const eligible = await sk.links.eligibleCompanies(sk.link.id, sk.ownerId);
-      const scope = TurnScope.create(sk.db, eligible, { channel: 'WHATSAPP', confirmation: 'TEXT', userId: sk.ownerId, linkId: sk.link.id, conversationId: legacy.id, runId: randomUUID() }, null);
+      const scope = TurnScope.create(adminContextDatabaseOf(sk.db).db, eligible, { channel: 'WHATSAPP', confirmation: 'TEXT', userId: sk.ownerId, linkId: sk.link.id, conversationId: legacy.id, runId: randomUUID() }, null);
       const upload = async (company: Seeded) => sk.delivery.upload((await scope.context(scope.byCompanyId(company.companyId)!))!, { bytes: Buffer.from('%PDF-1.4 teste'), fileName: 'legado.pdf', mimeType: 'application/pdf' })
         .then(() => 'OK', (error: { code?: string; message: string }) => error.code ?? error.message);
       expect(await upload(SA)).toBe('OK');
@@ -2582,9 +2583,9 @@ describe('revogação', () => {
     const { accountId, ownerOfC } = await memberOfC();
     await expectScopeLost(async () => {
       const [member] = await rk.db.select({ email: s.users.email }).from(s.users).where(eq(s.users.id, rk.ownerId));
-      const list = await rk.users.list(accountId, ownerOfC, { search: member.email, limit: 25, offset: 0 });
+      const list = await asUser(ownerOfC, () => rk.users.list(accountId, ownerOfC, { search: member.email, limit: 25, offset: 0 }));
       const version = (list.items as Array<{ type: string; email: string; version: string }>).find((item) => item.type === 'MEMBER' && item.email === member.email)!.version;
-      await rk.users.updateCompanies(accountId, ownerOfC, rk.ownerId, [], version, randomUUID());
+      await asUser(ownerOfC, () => rk.users.updateCompanies(accountId, ownerOfC, rk.ownerId, [], version, randomUUID()));
     });
     const [link] = await rk.db.select({ status: s.whatsappLinkCompanies.status }).from(s.whatsappLinkCompanies).where(eq(s.whatsappLinkCompanies.id, RC.companyLinkId));
     expect(link.status).toBe('REVOKED');

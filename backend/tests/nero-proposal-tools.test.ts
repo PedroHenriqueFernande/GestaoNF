@@ -1,5 +1,6 @@
 // backend/tests/nero-proposal-tools.test.ts
 // Ferramentas do Nero para propostas e formulários: leituras, operações, prompt e catálogo (Spec Nero propostas, seções 5, 11, 12 e 15).
+import { withCallerContext } from './rls/context-kit.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
@@ -498,7 +499,7 @@ describe('registrar_aceite e registrar_recusa (RN-08)', () => {
       .toBe(`Só dá para registrar aceite ou recusa de proposta enviada. A proposta ${await codeOf(accepted)} está aceita.`);
     const sent = await f.proposal(pia.opportunityId);
     const result = proposed(await one(ctx, 'registrar_aceite', { proposta_id: sent }));
-    await f.app.get(ProposalsService).transition({ userId: f.seed.ownerId, companyId: f.seed.companyId }, sent, 'decline', { expectedVersion: await f.proposalVersion(sent) }, randomUUID());
+    await withCallerContext(f.app.get(ProposalsService)).transition({ userId: f.seed.ownerId, companyId: f.seed.companyId }, sent, 'decline', { expectedVersion: await f.proposalVersion(sent) }, randomUUID());
     expect(await nero.actions.confirm(result.actionId, ctx)).toMatchObject({ status: 'FAILED', cause: { kind: 'CONFLICT' } });
     expect((await f.db.select().from(s.crmProposals).where(eq(s.crmProposals.id, sent)))[0].status).toBe('DECLINED');
   });

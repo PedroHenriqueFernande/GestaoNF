@@ -1,5 +1,5 @@
 /** Classificação de todas as tabelas de public (Spec mestra seção 6). A lista de pendentes só diminui. */
-export type RlsMode = 'company';
+export type RlsMode = 'company' | 'vinculos';
 export type CatalogEntry = { table: string; spec: string; state: 'protegida' | 'pendente'; mode?: RlsMode };
 
 const PLANNED: Record<string, readonly string[]> = {
@@ -29,10 +29,12 @@ const PLANNED: Record<string, readonly string[]> = {
 /** Tabelas já protegidas e o modo de cada uma. Cada Spec acrescenta as suas aqui, junto com a migration de ativação. */
 const PROTECTED: Readonly<Record<string, RlsMode>> = {
   customers: 'company', services: 'company', service_municipal_tax_codes: 'company',
+  // Spec 01 (R8, R28): policies por tabela, conferidas em catalog-check.ts (VINCULOS_POLICIES).
+  companies: 'vinculos', company_users: 'vinculos', accounts: 'vinculos', account_members: 'vinculos', account_subscriptions: 'vinculos',
 };
 
 /** M4: a lista de pendentes só diminui. Cada Spec que protege tabelas baixa este número; subir exige justificativa na Spec. */
-export const PENDING_LIMIT = 89;
+export const PENDING_LIMIT = 84;
 
 export const RLS_CATALOG: readonly CatalogEntry[] = Object.entries(PLANNED).flatMap(([spec, tables]) =>
   tables.map((table) => (PROTECTED[table] ? { table, spec, state: 'protegida', mode: PROTECTED[table] } : { table, spec, state: 'pendente' })));

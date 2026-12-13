@@ -1,0 +1,6 @@
+[
+  [
+    "Index Scan company_users (company_users_pk)",
+    "Index Only Scan companies (companies_account_id_id_uq)"
+  ]
+]

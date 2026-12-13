@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import * as s from '@gestaonf/database/schema';
 import { resolveMemberships } from '../src/permissions/permission-resolver.js';
 import { UsersModule } from '../src/users/users.module.js';
-import { createHttpApp, createTestDatabase, seedCompany, seedMember } from './helpers/crm-test-env.js';
+import { appDatabaseOf, createHttpApp, createTestDatabase, seedCompany, seedMember } from './helpers/crm-test-env.js';
 import { issueTokensAtCurrentVersion } from './helpers/auth-test-kit.js';
 
 const formKeys = ['forms.access', 'forms.create', 'forms.edit', 'forms.delete'] as const;
@@ -110,50 +110,6 @@ describe('backfill de permissões', () => {
     const [invitation] = await env.db.select().from(s.userInvitations).where(eq(s.userInvitations.id, invitationBeforeFix.id));
     expect(invitation).toEqual(invitationBeforeFix);
   });
-
-  it('mantém acesso total para o titular e resolve o OWNER por rótulo pelas chaves configuradas', async () => {
-    const [actualOwner] = await resolveMemberships(env.db, seed.ownerId, [seed.companyId]);
-    const [labeledOwner] = await resolveMemberships(env.db, nonOwnerWithOwnerLabel, [seed.companyId]);
-    expect(actualOwner).toMatchObject({ roleLabel: 'OWNER', actor: { accountOwner: true } });
-    expect([...actualOwner.actor.permissions]).toEqual(expect.arrayContaining([...formKeys]));
-    expect(labeledOwner).toMatchObject({ roleLabel: 'OWNER', actor: { accountOwner: false } });
-    expect([...labeledOwner.actor.permissions]).toEqual([...ownerLabelPermissions]);
-  });
-
-  it('salva pela API as permissões de Formulários lidas de um gestor sem CRM', async () => {
-    vi.stubEnv('JWT_SECRET', 'crm-forms-isolated-test-secret-with-32-characters');
-    // issueTokens usa a versão de autenticação (0077); este banco para na 0055, então a coluna entra provisória só para emitir o token.
-    await env.db.execute(sql`ALTER TABLE users ADD COLUMN auth_version integer DEFAULT 1 NOT NULL`);
-    await env.db.execute(sql`ALTER TABLE auth_sessions ADD COLUMN auth_version integer DEFAULT 1 NOT NULL`);
-    const app = await createHttpApp(env.db, UsersModule, undefined, { asAdmin: true });
-    try {
-      const { accessToken } = await issueTokensAtCurrentVersion(app, seed.ownerId);
-      const headers = { authorization: `Bearer ${accessToken}` };
-      const url = `/accounts/${seed.accountId}/users`;
-      const list = await app.inject({ method: 'GET', url, headers });
-      expect(list.statusCode).toBe(200);
-      const manager = list.json<{ items: ListedMember[] }>().items.find((item) => item.id === managerWithoutCrm);
-      if (!manager) throw new Error('Gestor sem CRM não encontrado na listagem');
-      expect(manager.permissions).toEqual([...formKeys]);
-
-      const update = await app.inject({
-        method: 'PUT',
-        url: `${url}/${manager.id}/access`,
-        headers: { ...headers, 'idempotency-key': randomUUID() },
-        payload: {
-          version: manager.version,
-          roleLabel: manager.roleLabel,
-          companyIds: manager.companies.filter((company) => company.status === 'ACTIVE').map((company) => company.companyId),
-          permissions: manager.permissions,
-        },
-      });
-      expect(update.statusCode).toBe(200);
-      expect(await accountMember(managerWithoutCrm)).toMatchObject({ permissions: [...formKeys], version: 3 });
-    } finally {
-      vi.unstubAllEnvs();
-      await app.close();
-    }
-  });
 });
 
 describe('integridade de crm_forms', () => {
@@ -183,5 +139,55 @@ describe('integridade de crm_forms', () => {
   it('recusa slug fora do padrão pelo CHECK', async () => {
     await expect(env.db.insert(s.crmForms).values(formRow(seed.companyId, 'Ab')))
       .rejects.toMatchObject({ cause: { code: '23514', constraint_name: 'crm_forms_slug_chk' } });
+  });
+});
+
+// O resolvedor usa o DEFINER da 0083 e a API usa auth_version (0077): estes casos exigem o schema atual,
+// então ficam depois dos casos que dependem do estado da 0055 (backfill e integridade) e migram sozinhos.
+describe('com o schema atual', () => {
+  beforeAll(async () => {
+    await env.migrate();
+  });
+
+  it('mantém acesso total para o titular e resolve o OWNER por rótulo pelas chaves configuradas', async () => {
+    const app = appDatabaseOf(env.db).db;
+    const [actualOwner] = await resolveMemberships(app, seed.ownerId, [seed.companyId]);
+    const [labeledOwner] = await resolveMemberships(app, nonOwnerWithOwnerLabel, [seed.companyId]);
+    expect(actualOwner).toMatchObject({ roleLabel: 'OWNER', actor: { accountOwner: true } });
+    expect([...actualOwner.actor.permissions]).toEqual(expect.arrayContaining([...formKeys]));
+    expect(labeledOwner).toMatchObject({ roleLabel: 'OWNER', actor: { accountOwner: false } });
+    expect([...labeledOwner.actor.permissions]).toEqual([...ownerLabelPermissions]);
+  });
+
+  it('salva pela API as permissões de Formulários lidas de um gestor sem CRM', async () => {
+    vi.stubEnv('JWT_SECRET', 'crm-forms-isolated-test-secret-with-32-characters');
+    const app = await createHttpApp(env.db, UsersModule, undefined, { asAdmin: true });
+    try {
+      const { accessToken } = await issueTokensAtCurrentVersion(app, seed.ownerId);
+      const headers = { authorization: `Bearer ${accessToken}` };
+      const url = `/accounts/${seed.accountId}/users`;
+      const list = await app.inject({ method: 'GET', url, headers });
+      expect(list.statusCode).toBe(200);
+      const manager = list.json<{ items: ListedMember[] }>().items.find((item) => item.id === managerWithoutCrm);
+      if (!manager) throw new Error('Gestor sem CRM não encontrado na listagem');
+      expect(manager.permissions).toEqual([...formKeys]);
+
+      const update = await app.inject({
+        method: 'PUT',
+        url: `${url}/${manager.id}/access`,
+        headers: { ...headers, 'idempotency-key': randomUUID() },
+        payload: {
+          version: manager.version,
+          roleLabel: manager.roleLabel,
+          companyIds: manager.companies.filter((company) => company.status === 'ACTIVE').map((company) => company.companyId),
+          permissions: manager.permissions,
+        },
+      });
+      expect(update.statusCode).toBe(200);
+      expect(await accountMember(managerWithoutCrm)).toMatchObject({ permissions: [...formKeys], version: 3 });
+    } finally {
+      vi.unstubAllEnvs();
+      await app.close();
+    }
   });
 });

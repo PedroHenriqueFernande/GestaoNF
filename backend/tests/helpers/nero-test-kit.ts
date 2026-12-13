@@ -37,7 +37,7 @@ import { OpportunitiesService } from '../../src/crm/opportunities.service.js';
 import { ProposalDocumentService } from '../../src/crm/proposal-document.service.js';
 import { ProposalReadService } from '../../src/crm/proposal-read.service.js';
 import { ProposalsService } from '../../src/crm/proposals.service.js';
-import type { TestDb } from './crm-test-env.js';
+import { adminContextDatabaseOf, type TestDb } from './crm-test-env.js';
 
 /** Contexto do Nero com conexão, vínculo, evento, execução e conversa reais (FKs de assistant_actions). */
 export async function createNeroContext(db: TestDb, input: { userId: string; companyId: string; companyName: string }): Promise<ExecutionContext> {
@@ -46,7 +46,7 @@ export async function createNeroContext(db: TestDb, input: { userId: string; com
   const [event] = await db.insert(s.whatsappInboxEvents).values({ connectionId: connection.id, providerMessageId: randomUUID(), senderId: link.senderId, eventType: 'MESSAGE', messageType: 'text', messageText: 'teste', payload: {} }).returning();
   const [run] = await db.insert(s.assistantRuns).values({ inboxEventId: event.id, linkId: link.id, companyId: input.companyId, userId: input.userId, model: 'test' }).returning();
   const [conversation] = await db.insert(s.neroConversations).values({ linkId: link.id, userId: input.userId }).returning();
-  const ctx = await loadExecutionContext(db, {
+  const ctx = await loadExecutionContext(adminContextDatabaseOf(db).db, {
     channel: 'WHATSAPP', confirmation: 'TEXT', userId: input.userId, companyId: input.companyId, companyLinkId: randomUUID(),
     companyName: input.companyName, linkId: link.id, conversationId: conversation.id, runId: run.id,
   });

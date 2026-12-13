@@ -27,7 +27,7 @@ import { NOT_ALLOWED_GUIDANCE } from '../src/permissions/actor.js';
 import { createNeroContext, createTestNeroRegistry } from './helpers/nero-test-kit.js';
 import { ToolRegistry } from '../src/assistant/tools/registry.js';
 import type { ReadTool } from '../src/assistant/tools/types.js';
-import { companyContext, withContext } from './rls/context-kit.js';
+import { asCompany, companyContext, withContext } from './rls/context-kit.js';
 
 @Module({ imports: [SalesModule, FinanceModule, CrmModule, CustomersModule, ServicesModule, ReportsModule, CompaniesModule, FiscalModule, UsersModule] })
 class CompanyFiscalFeature {}
@@ -115,8 +115,12 @@ describe('FiscalService.taxProfilesOverview', () => {
 
 /** Cliente nacional que falha a qualquer acesso: prova que a consulta não chama a API externa. */
 const forbiddenClient = new Proxy({}, { get() { throw new Error('Chamada externa proibida no teste'); } }) as unknown as NationalNfseClient;
-const companyTool = () => createCompanyTool(app.get(CompaniesService), app.get(CertificateService),
-  new NfseReadinessService(app.get(DatabaseService), app.get(CertificateService), forbiddenClient));
+const companyTool = () => {
+  const tool = createCompanyTool(app.get(CompaniesService), app.get(CertificateService),
+    new NfseReadinessService(app.get(DatabaseService), app.get(CertificateService), forbiddenClient));
+  // Chamada direta à ferramenta: o orquestrador a roda no contexto da empresa da execução (Spec RLS 00, R16).
+  return { ...tool, run: (ctx: Parameters<typeof tool.run>[0], args: Parameters<typeof tool.run>[1]) => asCompany(ctx.companyId, ctx.userId, () => tool.run(ctx, args)) };
+};
 
 describe('consultar_empresa', () => {
   it('devolve cadastro, certificado e prontidão ao titular, sem detalhes técnicos do certificado', async () => {

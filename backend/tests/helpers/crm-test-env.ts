@@ -12,6 +12,7 @@ import { sql } from 'drizzle-orm';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import * as s from '@gestaonf/database/schema';
 import type { PermissionKey } from '@gestaonf/permissions';
+import { contextualClient } from '../../src/database/contextual-client.js';
 import { APP_SQL_CLIENT, DatabaseService } from '../../src/database/database.module.js';
 import { SYSTEM_SQL_CLIENT, SystemDatabaseService } from '../../src/database/system-database.service.js';
 import { TenantContextModule } from '../../src/database/tenant-context.interceptor.js';
@@ -147,6 +148,15 @@ export type HarnessOptions = { asAdmin?: boolean };
 /** DatabaseService real como gestaonf_app, para testes que constroem serviços sem Nest. */
 export function appDatabaseOf(db: TestDb): DatabaseService {
   return new DatabaseService(roleClientsOf(db).appClient);
+}
+
+/**
+ * Administrador (superusuário do teste, sem RLS) com o cliente contextual, para serviços construídos como `{ db }` que
+ * resolvem vínculos fora de transação (Spec RLS 01, R9): o SET LOCAL chega ao DEFINER `app_user_memberships`.
+ * Continua administrador até as Specs 03 e 05; não serve para provar RLS.
+ */
+export function adminContextDatabaseOf(db: TestDb): DatabaseService {
+  return { db: drizzle(contextualClient(db.$client), { schema: s }) } as unknown as DatabaseService;
 }
 
 function databaseModule(db: TestDb, options: HarnessOptions = {}): DynamicModule {

@@ -50,3 +50,24 @@ export function planAsApp(appClient: Sql, context: TenantContext, captured: Reco
 export async function comparePlans(admin: Sql, appClient: Sql, context: TenantContext, captured: RecordedQuery) {
   return { withoutRls: await planOf(admin, captured), withRls: await planAsApp(appClient, context, captured) };
 }
+
+/**
+ * Spec 01, T-F7: Seq Scan, ou varredura de índice sem Index Cond (varredura completa do índice). O `enable_seqscan = off`
+ * não elimina nenhuma das duas quando nenhum índice serve ao filtro.
+ */
+export function unboundedScans(node: PlanNode, out: string[] = []): string[] {
+  const type = node['Node Type'];
+  if (type === 'Seq Scan' || (/Index (Only )?Scan$/.test(type) && !node['Index Cond'])) {
+    out.push(`${type}${node['Relation Name'] ? ` ${node['Relation Name']}` : ''}${node['Index Name'] ? ` (${node['Index Name']})` : ''}`);
+  }
+  for (const child of node.Plans ?? []) unboundedScans(child, out);
+  return out;
+}
+
+/** Varreduras sem limite do mesmo SQL como dono (sem RLS) e como gestaonf_app com o contexto da requisição. */
+export async function compareUnbounded(admin: Sql, appClient: Sql, context: TenantContext, captured: RecordedQuery) {
+  return {
+    withoutRls: unboundedScans(await explainRoot(admin, captured)),
+    withRls: unboundedScans(await runWithContext(context, () => explainRoot(contextualClient(appClient), captured))),
+  };
+}

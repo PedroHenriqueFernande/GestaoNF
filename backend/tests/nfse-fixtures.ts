@@ -3,7 +3,7 @@ import forge from 'node-forge';
 import { and, eq, lt, sql } from 'drizzle-orm';
 import * as s from '@gestaonf/database/schema';
 import { ALL_PERMISSIONS } from '@gestaonf/permissions';
-import { appDatabaseOf, createTestDatabase, type TestDb } from './helpers/crm-test-env.js';
+import { adminContextDatabaseOf, appDatabaseOf, createTestDatabase, type TestDb } from './helpers/crm-test-env.js';
 import { NFSE_ENVIRONMENTS, type NfseEnvironment } from '../src/fiscal/nfse-environments.js';
 import { SalesService } from '../src/sales/sales.service.js';
 import type { DatabaseService } from '../src/database/database.module.js';
@@ -48,7 +48,7 @@ export function salesService(db: TestDb) {
 }
 
 /** Company, owner, customer, service and active homologation series. */
-export async function createWorld(db: TestDb, environment: 'HOMOLOGATION' | 'PRODUCTION' = 'HOMOLOGATION') {
+export async function createWorld(db: TestDb, environment: 'HOMOLOGATION' | 'PRODUCTION' = 'HOMOLOGATION', options: { ownerActor?: 'literal' } = {}) {
   const [owner, other] = (await db.insert(s.users).values(['Owner', 'Other'].map(name => ({ name, email: `${randomUUID()}@example.test`, emailVerifiedAt: new Date() }))).returning()).map(u => u.id);
   const issuerTaxId = newCnpj();
   const [account] = await db.insert(s.accounts).values({ ownerUserId: owner, name: 'Conta de teste', status: 'ACTIVE', requestKey: randomUUID(), requestHash: '0'.repeat(64) }).returning();
@@ -60,7 +60,10 @@ export async function createWorld(db: TestDb, environment: 'HOMOLOGATION' | 'PRO
   ]).returning()).map(c => c.id);
   await db.insert(s.companyUsers).values([{ companyId: company, userId: owner, role: 'OWNER' }, { companyId: otherCompany, userId: other, role: 'OWNER' }]);
   await db.insert(s.accountMembers).values({ accountId, userId: other, roleLabel: 'OWNER', permissions: [...ALL_PERMISSIONS] });
-  const actor = await resolveActor(db, owner, company);
+  // `literal`: banco parado numa migration anterior à 0083 (teste de migration), sem o resolvedor DEFINER; o titular tem todas as permissões.
+  const actor = options.ownerActor === 'literal'
+    ? { userId: owner, companyId: company, accountId, accountOwner: true, permissions: new Set(ALL_PERMISSIONS) }
+    : await resolveActor(appDatabaseOf(db).db, owner, company);
   if (!actor) throw new Error('Vínculo do titular inválido na fixture fiscal');
   const [customer] = await db.insert(s.customers).values({ companyId: company, kind: 'PF', name: 'Cliente Teste', taxId: CUSTOMER_TAX_ID, countryCode: 'BR' }).returning();
   const [service] = await db.insert(s.services).values({ companyId: company, name: 'Consultoria', nationalTaxCode: NATIONAL_TAX_CODE }).returning();
@@ -158,7 +161,7 @@ export type NationalCall = (request: SefinRequest) => Promise<{ status: number; 
 /** Real preview/issuance services over the test database; certificate and government endpoint are stubbed. */
 export function fiscalServices(db: TestDb, world: World, call: NationalCall = async () => { throw new Error('sem chamada fiscal neste teste'); }, hooks: { beforeSigning?: () => Promise<void> } = {}) {
   enableHomologation();
-  const database = { db } as unknown as DatabaseService;
+  const database = adminContextDatabaseOf(db);
   /** Caminho de worker (nfse-worker, acompanhamento do Nero): gestaonf_app sem contexto, como em produção (Spec RLS 00, R17 e R23). */
   const workerDatabase = appDatabaseOf(db);
   const certificates = { withSigningCredential: async (_companyId: string, use: (credential: { certificateId: string; key: string; cert: string; pfx: Buffer; passphrase: string }) => Promise<unknown>) => {
@@ -304,7 +307,7 @@ export async function cancelNote(services: ReturnType<typeof fiscalServices>, wo
 export function paymentsService(db: TestDb) {
   return new SalesPaymentsService({ db } as unknown as DatabaseService, salesService(db));
 }
-/** Só o nfse-worker chama `apply` em produção: gestaonf_app sem contexto (Spec RLS 00, R23). */
+/** Só o nfse-worker chama `apply` em produção: gestaonf_app, no contexto de job da empresa da linha (Spec RLS 01, R25). Chamada direta do teste dá o contexto com `asCompany(companyId, null, ...)`. */
 export function saleCancellationService(db: TestDb) {
   const worker = appDatabaseOf(db);
   const sales = new SalesService(worker, { syncSaleInTx: async () => undefined } as never, { resolveTax: async () => null } as never);

@@ -1,4 +1,6 @@
 // backend/tests/accountant-xml-automation.test.ts
+import { AccountantXmlCandidates } from '../src/fiscal/accountant-xml-candidates.js';
+import type { SystemDatabaseService } from '../src/database/system-database.service.js';
 import 'reflect-metadata';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
@@ -17,7 +19,7 @@ afterAll(async () => { await env?.drop(); });
 
 function automation(db: TestDb, emailEnv: Record<string, string | undefined> = {}, limit?: number) {
   const stack = emailStack(db, emailEnv);
-  const service = new AccountantXmlDeliveryService({ db } as unknown as DatabaseService, new NfseXmlExportService({ db } as unknown as DatabaseService), stack.emails, stack.provider);
+  const service = new AccountantXmlDeliveryService({ db } as unknown as DatabaseService, new NfseXmlExportService({ db } as unknown as DatabaseService), stack.emails, stack.provider, new AccountantXmlCandidates({ db } as unknown as SystemDatabaseService));
   if (limit) service.attachmentLimit = limit;
   return service;
 }
@@ -116,7 +118,7 @@ describe('envio automático do dia 1º', () => {
     const healthy = await productionWorld(env.db);
     await seedDocument(env.db, healthy.world, healthy.sale, { number: 1, authorizedAt: NOV });
     const stack = emailStack(env.db);
-    const service = new AccountantXmlDeliveryService({ db: env.db } as unknown as DatabaseService, new NfseXmlExportService({ db: env.db } as unknown as DatabaseService), stack.emails, stack.provider);
+    const service = new AccountantXmlDeliveryService({ db: env.db } as unknown as DatabaseService, new NfseXmlExportService({ db: env.db } as unknown as DatabaseService), stack.emails, stack.provider, new AccountantXmlCandidates({ db: env.db } as unknown as SystemDatabaseService));
     const original = stack.emails.enqueueInTx.bind(stack.emails);
     vi.spyOn(stack.emails, 'enqueueInTx').mockImplementation((tx, ctx, ...rest) => {
       if (ctx.companyId === broken.world.company) throw new Error('falha inesperada');
@@ -143,7 +145,7 @@ describe('envio automático do dia 1º', () => {
     for (const [index, h] of healthy.entries()) await seedDocument(env.db, h.world, h.sale, { number: index + 1, authorizedAt: NOV });
     const stack = emailStack(env.db);
     const exportService = new NfseXmlExportService({ db: env.db } as unknown as DatabaseService);
-    const service = new AccountantXmlDeliveryService({ db: env.db } as unknown as DatabaseService, exportService, stack.emails, stack.provider);
+    const service = new AccountantXmlDeliveryService({ db: env.db } as unknown as DatabaseService, exportService, stack.emails, stack.provider, new AccountantXmlCandidates({ db: env.db } as unknown as SystemDatabaseService));
     // A 1ª leitura da empresa recusada é a da transação principal; a 2ª é a da transação que grava o FAILED, que aqui falha.
     const original = exportService.loadCompany.bind(exportService);
     let reads = 0;

@@ -19,7 +19,8 @@ describe('R16: ferramentas de leitura do Nero', () => {
     const registry = new ToolRegistry().registerRead(probe);
     const [tool] = registry.all() as ReadTool[];
     const result = (await tool.run(ctx, {} as never)) as unknown as { output: { context: unknown } };
-    expect(result.output.context).toEqual(tenantContextOf(ctx));
+    // runWithContext normaliza o contexto com `accountIds: []` (Spec RLS 01, R1).
+    expect(result.output.context).toEqual({ ...tenantContextOf(ctx), accountIds: [] });
     expect(currentContext()).toBeUndefined();
   });
 });

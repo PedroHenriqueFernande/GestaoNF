@@ -7,6 +7,7 @@ import { CompanyLogoService, publicLogoJoin } from '../companies/company-logo.se
 import { RequestThrottleService } from '../common/request-throttle.service.js';
 import { isUniqueViolation } from '../common/validate.js';
 import { DatabaseService } from '../database/database.module.js';
+import { runWithContext, type TenantContext } from '../database/tenant-context.js';
 import { commandHash, lockKeys, type CrmTx } from './crm-normalization.js';
 import {
   buildFormResponse, normalizedAnswers, originalAnswerFields, parsePublic, publicSubmissionSchema,
@@ -16,6 +17,7 @@ import { SLUG_PATTERN, consentText, defaultThankYou, formFieldsSchema } from './
 import { LeadCaptureService } from './lead-capture.service.js';
 
 const formNotFound = () => new NotFoundException({ statusCode: 404, code: 'FORM_NOT_FOUND', message: 'Formulário não encontrado.' });
+const publicContext = (companyId: string): TenantContext => ({ kind: 'public', userId: null, companyIds: [companyId] });
 const formInactive = () => new ConflictException({ statusCode: 409, code: 'FORM_INACTIVE', message: 'Este formulário não está mais recebendo respostas.' });
 const formChanged = () => new ConflictException({ statusCode: 409, code: 'FORM_CHANGED', message: 'Este formulário foi atualizado. Revise suas respostas e envie novamente.' });
 const conflict = () => new ConflictException({ statusCode: 409, code: 'IDEMPOTENCY_CONFLICT', message: 'Envio repetido com dados diferentes.' });
@@ -52,9 +54,18 @@ export class FormSubmissionService {
     @Inject(CompanyLogoService) private readonly logos: CompanyLogoService,
   ) {}
 
+  /** R25 (Spec RLS 01): formulário não apagado pelo slug, no resolvedor DEFINER, antes de qualquer transação (contexto público vazio). */
+  private async publicForm(slug: string): Promise<{ form_id: string; company_id: string } | undefined> {
+    const [row] = await runWithContext({ kind: 'public', userId: null, companyIds: [] }, () =>
+      this.database.db.execute<{ form_id: string; company_id: string }>(sql`select form_id, company_id from public.app_resolve_public_form(${slug})`));
+    return row;
+  }
+
   async view(slug: string) {
     if (!SLUG_PATTERN.test(slug)) throw formNotFound();
-    const [row] = await this.database.db.select({
+    const form = await this.publicForm(slug);
+    if (!form) throw formNotFound();
+    const [row] = await runWithContext(publicContext(form.company_id), () => this.database.db.select({
       slug: crmForms.slug, version: crmForms.version, status: crmForms.status, fields: crmForms.fields,
       publicTitle: crmForms.publicTitle, description: crmForms.description, privacyPolicyUrl: crmForms.privacyPolicyUrl,
       thankYouMessage: crmForms.thankYouMessage, tradeName: companies.tradeName,
@@ -62,7 +73,7 @@ export class FormSubmissionService {
       hasLogo: sql<boolean>`${companyLogoFiles.id} is not null`,
     }).from(crmForms).innerJoin(companies, eq(companies.id, crmForms.companyId))
       .leftJoin(companyLogoFiles, publicLogoJoin)
-      .where(and(eq(crmForms.slug, slug), isNull(crmForms.deletedAt))).limit(1);
+      .where(and(eq(crmForms.slug, slug), isNull(crmForms.deletedAt))).limit(1));
     if (!row) throw formNotFound();
     const title = row.publicTitle ?? row.tradeName;
     const company = { tradeName: row.tradeName, logoUrl: row.hasLogo ? `/public/forms/${row.slug}/logo` : null };
@@ -79,11 +90,13 @@ export class FormSubmissionService {
 
   async logo(slug: string) {
     if (!SLUG_PATTERN.test(slug)) throw formNotFound();
-    const [file] = await this.database.db.select({
+    const form = await this.publicForm(slug);
+    if (!form) throw formNotFound();
+    const [file] = await runWithContext(publicContext(form.company_id), () => this.database.db.select({
       bucket: companyLogoFiles.bucket, key: companyLogoFiles.thumbObjectKey, sizeBytes: companyLogoFiles.thumbSizeBytes,
     }).from(crmForms).innerJoin(companies, eq(companies.id, crmForms.companyId))
       .innerJoin(companyLogoFiles, publicLogoJoin)
-      .where(and(eq(crmForms.slug, slug), isNull(crmForms.deletedAt))).limit(1);
+      .where(and(eq(crmForms.slug, slug), isNull(crmForms.deletedAt))).limit(1));
     if (!file || file.sizeBytes === null) throw formNotFound();
     const body = await this.logos.readPublicThumbnail(file.bucket, file.key, file.sizeBytes);
     if (!body) throw formNotFound();
@@ -105,7 +118,8 @@ export class FormSubmissionService {
       return { created: false };
     }
 
-    const work = () => this.database.db.transaction((tx) => this.submitInTx(tx, ref, input, key));
+    // R25 (Spec RLS 01): a transação da captação roda no contexto público da empresa do formulário (origem: linha lida).
+    const work = () => runWithContext(publicContext(ref.companyId), () => this.database.db.transaction((tx) => this.submitInTx(tx, ref, input, key)));
     try {
       const result = await work().catch((error: unknown) => {
         if (isUniqueViolation(error)) return work();

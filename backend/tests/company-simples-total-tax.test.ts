@@ -11,7 +11,7 @@ import {
   SIMPLES_TOTAL_TAX_MAX, SIMPLES_TOTAL_TAX_MESSAGE, formatSimplesTotalTax, normalizeSimplesTotalTax,
   resolveSimplesTotalTax, simplesTotalTaxPercentSchema,
 } from '../src/fiscal/simples-regime.js';
-import { seedMember } from './helpers/crm-test-env.js';
+import { adminContextDatabaseOf, seedMember } from './helpers/crm-test-env.js';
 import { createIsolatedDatabase, createWorld, type World } from './nfse-fixtures.js';
 
 describe('simplesTotalTaxPercentSchema (Spec Alíquota D15, critério 3)', () => {
@@ -59,7 +59,7 @@ describe('cadastro da empresa (Spec Alíquota T2)', () => {
   beforeAll(async () => {
     env = await createIsolatedDatabase('company_simples_tax');
     world = await createWorld(env.db);
-    service = new CompaniesService({ db: env.db } as unknown as DatabaseService, undefined as never);
+    service = new CompaniesService(adminContextDatabaseOf(env.db), undefined as never);
   });
   afterAll(async () => { await env?.drop(); });
   const save = (input: unknown) => service.update(world.company, world.owner, updateCompanySchema.parse(input));

@@ -5,6 +5,7 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { assistantActions, companies, neroConversations, neroNfseFollowups, nfseDocumentEvents, nfseDocuments, nfseDps, nfseEmissionRequests, sales,
   whatsappInboxEvents, whatsappLinkCompanies, whatsappLinks, whatsappOutboundMessages } from '@gestaonf/database/schema';
 import { DatabaseService } from '../../database/database.module.js';
+import { runWithContext } from '../../database/tenant-context.js';
 import { asNfseEnvironment } from '../../fiscal/nfse-environments.js';
 import { nfseDocumentPdf } from '../../fiscal/nfse-pdf.js';
 import { cancellationOutcome, emissionOutcome } from '../../fiscal/nfse-rejections.js';
@@ -159,7 +160,9 @@ export class NeroNfseFollowupService {
       .where(and(eq(whatsappLinks.id, row.linkId), eq(whatsappLinks.userId, row.userId), eq(whatsappLinks.status, 'ACTIVE'))).limit(1);
     const [companyLink] = await db.select({ id: whatsappLinkCompanies.id }).from(whatsappLinkCompanies)
       .where(and(eq(whatsappLinkCompanies.id, row.companyLinkId), eq(whatsappLinkCompanies.linkId, row.linkId), eq(whatsappLinkCompanies.companyId, row.companyId), eq(whatsappLinkCompanies.status, 'ACTIVE'))).limit(1);
-    const [company] = await db.select({ tradeName: companies.tradeName }).from(companies).where(eq(companies.id, row.companyId)).limit(1);
+    // R25 (Spec RLS 01): nome da empresa da linha do acompanhamento, no contexto do usuário dela (origem: linha lida).
+    const [company] = await runWithContext({ kind: 'user', userId: row.userId, companyIds: [row.companyId] }, () =>
+      db.select({ tradeName: companies.tradeName }).from(companies).where(eq(companies.id, row.companyId)).limit(1));
     const [action] = await db.select({ runId: assistantActions.assistantRunId }).from(assistantActions).where(eq(assistantActions.id, row.assistantActionId)).limit(1);
     if (!link || !companyLink || !company || !action?.runId) return null;
     const ctx = await loadExecutionContext(db, { channel: 'WHATSAPP', confirmation: 'TEXT', userId: row.userId, companyId: row.companyId, companyLinkId: row.companyLinkId,

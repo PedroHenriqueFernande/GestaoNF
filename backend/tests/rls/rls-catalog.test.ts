@@ -28,7 +28,7 @@ describe('F1: catálogo de RLS', () => {
     expect(await catalogProblems(env.client)).toEqual([]);
   });
   it('contagem de protegidas desta Spec', () => {
-    expect(RLS_CATALOG.filter((entry) => entry.state === 'protegida').map((entry) => entry.table).sort()).toEqual(['customers', 'service_municipal_tax_codes', 'services']);
+    expect(RLS_CATALOG.filter((entry) => entry.state === 'protegida').map((entry) => entry.table).sort()).toEqual(['account_members', 'account_subscriptions', 'accounts', 'companies', 'company_users', 'customers', 'service_municipal_tax_codes', 'services']);
   });
   it('pendentes iguais ao limite, que só diminui (M4)', () => {
     expect(RLS_CATALOG.filter((entry) => entry.state === 'pendente')).toHaveLength(PENDING_LIMIT);
@@ -47,5 +47,15 @@ describe('F1: catálogo de RLS', () => {
       await tx.unsafe(`create policy customers_app on customers as restrictive for all to gestaonf_app
         using (company_id = any ((select public.app_company_ids())::uuid[])) with check (company_id = any ((select public.app_company_ids())::uuid[]))`);
     })).toEqual(['policy _app fora do padrão: customers']);
+  });
+  it('acusa policy de vínculos restritiva, extra ou fora da R8 (Spec 01, R28)', async () => {
+    expect(await problemsAfter(async (tx) => {
+      await tx.unsafe('drop policy companies_app on companies');
+      await tx.unsafe(`create policy companies_app on companies as restrictive for all to gestaonf_app
+        using (id = any ((select public.app_company_ids_or_empty())::uuid[]) or account_id = any ((select public.app_account_ids())::uuid[]))
+        with check (id = any ((select public.app_company_ids_or_empty())::uuid[]) or account_id = any ((select public.app_account_ids())::uuid[]))`);
+    })).toEqual(['policy fora da R8: companies_app']);
+    expect(await problemsAfter((tx) => tx.unsafe('create policy accounts_extra on accounts for select to gestaonf_app using (true)'))).toEqual(['policies diferentes da R8 (Spec 01): accounts']);
+    expect(await problemsAfter((tx) => tx.unsafe('alter policy account_members_app_insert on account_members with check (true)'))).toEqual(['policy fora da R8: account_members_app_insert']);
   });
 });

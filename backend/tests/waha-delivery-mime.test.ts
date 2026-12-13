@@ -1,4 +1,5 @@
 // Despacho WAHA com o MIME do documento (Spec Nero XMLs D11, T5): ZIP como zip, PDF antigo sem tipo como PDF, tipo desconhecido terminal.
+import { adminContextDatabaseOf } from './helpers/crm-test-env.js';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -26,7 +27,7 @@ async function prepared(fileName: string, mimeType: OutboundMimeType, stored: 'K
   const A = kit.companies.A;
   const eligible = (await kit.links.eligibleCompanies(kit.link.id, kit.ownerId)).filter((c) => c.companyId === A.companyId);
   const conversation = await kit.conversations.resumeOrOpen({ id: kit.link.id, userId: kit.link.userId }, eligible);
-  const scope = TurnScope.create(kit.db, eligible, { channel: 'WHATSAPP', confirmation: 'TEXT', userId: kit.ownerId, linkId: kit.link.id, conversationId: conversation.id, runId: randomUUID() }, null);
+  const scope = TurnScope.create(adminContextDatabaseOf(kit.db).db, eligible, { channel: 'WHATSAPP', confirmation: 'TEXT', userId: kit.ownerId, linkId: kit.link.id, conversationId: conversation.id, runId: randomUUID() }, null);
   const ctx = await scope.context(scope.companies[0]);
   if (!ctx) throw new Error('Contexto da empresa A indisponível');
   const uploaded = await kit.delivery.upload(ctx, { bytes: Buffer.from('PK-bytes'), fileName, mimeType });

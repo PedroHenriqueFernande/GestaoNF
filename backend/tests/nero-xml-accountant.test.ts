@@ -6,7 +6,7 @@ import { loadExecutionContext } from '../src/assistant/execution-context.js';
 import { ACCOUNTING_EMAIL_MISSING_TEXT, XML_EMAIL_TOO_LARGE } from '../src/assistant/tools/xml-tools.js';
 import { NOT_ALLOWED_GUIDANCE } from '../src/permissions/actor.js';
 import { ACCOUNTANT, PRODUCTION_EMAIL_ENV, productionWorld, seedDocument } from './accountant-xml-fixtures.js';
-import { seedMember } from './helpers/crm-test-env.js';
+import { adminContextDatabaseOf, seedMember } from './helpers/crm-test-env.js';
 import { contextFor, proposed, refused, xmlNero } from './helpers/nero-xml-kit.js';
 import { createIsolatedDatabase } from './nfse-fixtures.js';
 
@@ -103,7 +103,7 @@ describe('enviar_xmls_contador', () => {
     await env.db.update(s.accountMembers).set({ permissions: ['company.access'] }).where(eq(s.accountMembers.userId, member));
     // Na mensagem seguinte o ator é reavaliado (loadExecutionContext), na mesma conversa.
     const { actor: _actor, timezone: _timezone, today: _today, ...base } = ctx;
-    const fresh = await loadExecutionContext(env.db, base);
+    const fresh = await loadExecutionContext(adminContextDatabaseOf(env.db).db, base);
     if (!fresh) throw new Error('Membro sem acesso à empresa');
     expect(await nero.actions.confirm(p.actionId, fresh)).toMatchObject({ status: 'FAILED', cause: { kind: 'FORBIDDEN', message: NOT_ALLOWED_GUIDANCE } });
     expect(await deliveriesOf(world.company)).toHaveLength(0);

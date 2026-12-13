@@ -1,3 +1,4 @@
+import { adminContextDatabaseOf } from './helpers/crm-test-env.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DatabaseService } from '../src/database/database.module.js';
 import { addTaxRevisionSchema, createTaxProfileSchema } from '../src/fiscal/fiscal.schemas.js';
@@ -34,7 +35,7 @@ describe('Controle de tributação: schemas (Spec Alíquota D10, D19, RN11)', ()
 
 describe('Controle de tributação: snapshot da venda (D20)', () => {
   it('resolveTax grava só profileId, profileName, effectiveFrom, ISS, INSS e retenção', async () => {
-    const fiscal = new FiscalService({ db: env.db } as unknown as DatabaseService);
+    const fiscal = new FiscalService(adminContextDatabaseOf(env.db));
     const created = await fiscal.createTaxProfile(world.company, world.owner, createTaxProfileSchema.parse(profile));
     for (const key of REMOVED) expect(created.revisions[0], key).not.toHaveProperty(key);
     const resolved = await fiscal.resolveTax(world.company, world.service.id, COMPETENCE, null);

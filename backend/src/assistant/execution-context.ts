@@ -3,7 +3,7 @@ import { companies } from '@gestaonf/database/schema';
 import { eq } from 'drizzle-orm';
 import type { Actor } from '../permissions/actor.js';
 import { resolveActor } from '../permissions/permission-resolver.js';
-import type { TenantContext } from '../database/tenant-context.js';
+import { runWithContext, type TenantContext } from '../database/tenant-context.js';
 import type { DbExecutor } from './db-types.js';
 
 /** Autoridade de uma execução do Nero. Sempre montada pelo sistema; a IA nunca preenche estes campos. */
@@ -37,7 +37,10 @@ export function localDate(timezone: string, now = new Date()) {
 export async function loadExecutionContext(db: DbExecutor, base: Omit<ExecutionContext, 'actor' | 'timezone' | 'today'>): Promise<ExecutionContext | null> {
   const actor = await resolveActor(db, base.userId, base.companyId);
   if (!actor) return null;
-  const [company] = await db.select({ timezone: companies.timezone }).from(companies).where(eq(companies.id, base.companyId)).limit(1);
+  // R25 (Spec RLS 01): o fuso é lido no contexto da empresa que o resolveActor acabou de autorizar.
+  // Dentro de transação, vale o contexto dela (o SET LOCAL já foi aplicado no BEGIN).
+  const [company] = await runWithContext({ kind: 'user', userId: base.userId, companyIds: [base.companyId] }, () =>
+    db.select({ timezone: companies.timezone }).from(companies).where(eq(companies.id, base.companyId)).limit(1));
   if (!company) return null;
   return { ...base, actor, timezone: company.timezone, today: localDate(company.timezone) };
 }

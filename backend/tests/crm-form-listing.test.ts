@@ -10,10 +10,10 @@ import { createFormSchema } from '../src/crm/form.schemas.js';
 import { createLeadSchema, listSchema } from '../src/crm/crm.schemas.js';
 import { createHttpApp, createTestDatabase, recordAppQueries, seedCompany, seedMember } from './helpers/crm-test-env.js';
 import { issueTokensAtCurrentVersion } from './helpers/auth-test-kit.js';
-import { companyContext, withContext, type InContext } from './rls/context-kit.js';
+import { companyContext, withCallerContext, withContext, type InContext } from './rls/context-kit.js';
 
 let env: Awaited<ReturnType<typeof createTestDatabase>>, app: NestFastifyApplication;
-let forms: FormsService, subs: FormSubmissionService, opps: InContext<OpportunitiesService>, capture: InContext<LeadCaptureService>;
+let forms: InContext<FormsService>, subs: FormSubmissionService, opps: InContext<OpportunitiesService>, capture: InContext<LeadCaptureService>;
 let seed: Awaited<ReturnType<typeof seedCompany>>;
 const ctx = () => ({ userId: seed.ownerId, companyId: seed.companyId });
 const fixed = [{ id: 'name', system: true, label: 'Nome' }, { id: 'phone', system: true, label: 'Telefone' }, { id: 'email', system: true, label: 'E-mail' }];
@@ -27,7 +27,7 @@ async function submit(f: { slug: string }, n: number) {
 beforeAll(async () => {
   vi.stubEnv('JWT_SECRET', 'crm-form-list-isolated-test-secret-with-32-characters');
   env = await createTestDatabase('crm_form_listing'); await env.migrate(); app = await createHttpApp(env.db, CrmModule);
-  forms = app.get(FormsService); subs = app.get(FormSubmissionService);
+  forms = withCallerContext(app.get(FormsService)); subs = app.get(FormSubmissionService);
   // Domínio como gestaonf_app na empresa do beforeEach (Spec RLS 00, R23).
   const scope = () => companyContext(seed.companyId, seed.ownerId);
   opps = withContext(app.get(OpportunitiesService), scope); capture = withContext(app.get(LeadCaptureService), scope);

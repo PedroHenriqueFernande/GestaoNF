@@ -97,7 +97,7 @@ const invitationVersion = (expected: string | undefined) => (expected === undefi
 
 export function revokeInvitationOperation(users: UsersService): WriteOperation<z.output<typeof invitationArgs>> {
   return {
-    kind: 'WRITE', name: 'cancelar_convite', permission: 'ACCOUNT_OWNER', versionScope: 'user-invitation', requiresVersion: true,
+    kind: 'WRITE', accountScope: true, name: 'cancelar_convite', permission: 'ACCOUNT_OWNER', versionScope: 'user-invitation', requiresVersion: true,
     description: 'Cancela um convite pendente desta empresa: o link deixa de valer e a vaga reservada é liberada. dados: {"id": id do convite vindo de consultar_usuarios}.',
     schema: invitationArgs,
     summarize: () => 'Cancelar convite',
@@ -117,7 +117,7 @@ export function revokeInvitationOperation(users: UsersService): WriteOperation<z
 
 export function resendInvitationOperation(users: UsersService): WriteOperation<z.output<typeof invitationArgs>> {
   return {
-    kind: 'WRITE', name: 'reenviar_convite', permission: 'ACCOUNT_OWNER', versionScope: 'user-invitation', requiresVersion: true,
+    kind: 'WRITE', accountScope: true, name: 'reenviar_convite', permission: 'ACCOUNT_OWNER', versionScope: 'user-invitation', requiresVersion: true,
     description: 'Reenvia um convite pendente desta empresa: novo link válido por 24 horas, o anterior deixa de valer, e o e-mail sai depois da confirmação. dados: {"id": id do convite vindo de consultar_usuarios}.',
     schema: invitationArgs,
     summarize: () => 'Reenviar convite',
@@ -137,7 +137,7 @@ export function resendInvitationOperation(users: UsersService): WriteOperation<z
 
 export function removeMemberOperation(users: UsersService): WriteOperation<z.output<typeof memberArgs>> {
   return {
-    kind: 'WRITE', name: 'desativar_usuario', permission: 'ACCOUNT_OWNER', versionScope: 'user-member', requiresVersion: true,
+    kind: 'WRITE', accountScope: true, name: 'desativar_usuario', permission: 'ACCOUNT_OWNER', versionScope: 'user-member', requiresVersion: true,
     description: 'Tira o acesso de um usuário. dados: {"id": id do usuário vindo de consultar_usuarios, "escopo": "ESTA_EMPRESA" (só desta empresa) ou "TODAS_AS_EMPRESAS" (todas as empresas da conta)}. Se o usuário não disser o alcance, pergunte antes. Nunca use para o titular da conta.',
     schema: memberArgs,
     summarize: () => 'Desativar usuário',

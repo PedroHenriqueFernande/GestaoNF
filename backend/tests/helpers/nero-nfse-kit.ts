@@ -14,6 +14,7 @@ import { createNfseFileTool } from '../../src/assistant/tools/nfse-tools.js';
 import { cancelNfseOperation, correctNfseOperation, emitNfseOperation } from '../../src/assistant/tools/nfse-operations.js';
 import { WhatsAppOutboundService } from '../../src/whatsapp/whatsapp-outbound.service.js';
 import { fiscalServices, salesService, sefinStub, type NationalCall, type SefinRequest, type TestDb, type World } from '../nfse-fixtures.js';
+import { adminContextDatabaseOf } from './crm-test-env.js';
 import { RecordingDelivery } from './nero-xml-kit.js';
 
 const digits = (size: number) => Array.from({ length: size }, () => Math.floor(Math.random() * 10)).join('');
@@ -56,7 +57,7 @@ export async function nfseNero(db: TestDb, world: World, options: { call?: Natio
   const channel = await wahaChannel(db, world);
   /** Contexto da empresa; por padrão com `replyTo` (confirmação WAHA). */
   const context = async (userId = world.owner, opts: { replyTo?: boolean } = {}): Promise<ExecutionContext> => {
-    const ctx = await loadExecutionContext(db, { channel: 'WHATSAPP', confirmation: 'TEXT', userId, companyId: world.company, companyLinkId: channel.companyLinkId,
+    const ctx = await loadExecutionContext(adminContextDatabaseOf(db).db, { channel: 'WHATSAPP', confirmation: 'TEXT', userId, companyId: world.company, companyLinkId: channel.companyLinkId,
       companyName: 'Empresa Teste', linkId: channel.linkId, conversationId: channel.conversationId, runId: channel.runId });
     if (!ctx) throw new Error('Usuário sem acesso à empresa do contexto');
     return opts.replyTo === false ? ctx : { ...ctx, replyTo: { inboxEventId: channel.inboxEventId } };

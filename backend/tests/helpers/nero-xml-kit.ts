@@ -1,4 +1,6 @@
 // Ambiente das ferramentas de XML do Nero (Spec Nero XMLs): serviços reais sobre o banco isolado e registro só com as ferramentas novas.
+import { AccountantXmlCandidates } from '../../src/fiscal/accountant-xml-candidates.js';
+import type { SystemDatabaseService } from '../../src/database/system-database.service.js';
 import { eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import * as s from '@gestaonf/database/schema';
@@ -32,7 +34,7 @@ export function xmlNero(db: TestDb, options: { emailEnv?: Record<string, string 
   const database = { db } as unknown as DatabaseService;
   const stack = emailStack(db, options.emailEnv);
   const exports = new NfseXmlExportService(database);
-  const accountantXml = new AccountantXmlDeliveryService(database, exports, stack.emails, stack.provider);
+  const accountantXml = new AccountantXmlDeliveryService(database, exports, stack.emails, stack.provider, new AccountantXmlCandidates(database as unknown as SystemDatabaseService));
   if (options.attachmentLimit) accountantXml.attachmentLimit = options.attachmentLimit;
   const companies = new CompaniesService(database, undefined as never);
   const conversations = new ConversationService(database);
