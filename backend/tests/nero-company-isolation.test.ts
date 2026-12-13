@@ -316,7 +316,7 @@ describe('1. ferramentas de leitura com a conversa na empresa A', () => {
 
   it('consultar_vendas só soma e lista as vendas de A', async () => {
     const { ctx } = await contextFor(companyA);
-    const result = await runRead(ctx, 'consultar_vendas', { ...period, situacao: 'TODAS', busca: null, escopo: 'EMPRESA' });
+    const result = await runRead(ctx, 'consultar_vendas', { ...period, situacao: 'NAO_CANCELADAS', busca: null, escopo: 'EMPRESA' });
     const text = JSON.stringify(result.output);
     expect(result.output.confirmadas).toEqual({ quantidade: 1, total: '1000.00' });
     expect((result.output.items as Array<{ pedido: string }>).map((item) => item.pedido)).toEqual([saleA.orderCode]);

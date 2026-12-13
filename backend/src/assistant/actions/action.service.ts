@@ -193,6 +193,37 @@ export class ActionService {
     return action ?? null;
   }
 
+  /**
+   * Spec Correções D9: a última proposta (só `propor_operacoes`, nunca as leituras) desta conversa, empresas e usuário, e se
+   * o último commit de saídas ao destinatário nesta conversa é o eco da decisão dela: a resposta da confirmação (EXECUTED,
+   * chave `nero-action:<id>:`) ou uma apresentação dela já vencida (EXPIRED, ou ainda AWAITING com o prazo esgotado).
+   * Fora disso, null.
+   */
+  async lastDecisionEcho(scope: DecisionScope): Promise<{ status: 'EXECUTED' | 'EXPIRED'; actionId: string; companyId: string } | null> {
+    if (!scope.companyIds.length) return null;
+    const db = this.database.db, m = whatsappOutboundMessages;
+    const [proposal] = await db.select({ id: assistantActions.id, status: assistantActions.status, companyId: assistantActions.companyId, expiresAt: assistantActions.confirmationExpiresAt })
+      .from(assistantActions)
+      .where(and(eq(assistantActions.conversationId, scope.conversationId), eq(assistantActions.toolName, 'propor_operacoes'),
+        inArray(assistantActions.companyId, scope.companyIds), eq(assistantActions.userId, scope.userId)))
+      .orderBy(desc(assistantActions.createdAt), desc(assistantActions.id)).limit(1);
+    if (!proposal) return null;
+    // Vencida mesmo sem ter passado por pendingAll (quem marca EXPIRED): não depende da ordem das chamadas.
+    const lapsed = proposal.status === 'EXPIRED'
+      || (proposal.status === 'AWAITING_CONFIRMATION' && proposal.expiresAt !== null && proposal.expiresAt <= new Date());
+    if (proposal.status !== 'EXECUTED' && !lapsed) return null;
+    const ofConversation = and(eq(m.connectionId, scope.connectionId), eq(m.recipientId, scope.recipientId), eq(m.conversationId, scope.conversationId));
+    // Último commit: linhas da mesma transação têm o mesmo created_at (now()) e a ordem de entrega fica nos predecessores do
+    // outbox, não na tabela. O máximo é comparado no banco (microssegundos), como o anchorTime de typedDecisionCheck. Sem desempate por id.
+    const lastCommit = sql`(select max(${m.createdAt}) from ${m} where ${ofConversation})`;
+    const rows = await db.select({ logicalKey: m.logicalKey, assistantActionId: m.assistantActionId }).from(m)
+      .where(and(ofConversation, sql`${m.createdAt} = ${lastCommit}`));
+    const echo = { actionId: proposal.id, companyId: proposal.companyId };
+    if (proposal.status === 'EXECUTED' && rows.some((row) => row.logicalKey.startsWith(`nero-action:${proposal.id}:`))) return { status: 'EXECUTED', ...echo };
+    if (lapsed && rows.some((row) => row.assistantActionId === proposal.id)) return { status: 'EXPIRED', ...echo };
+    return null;
+  }
+
   /** `unexpired` (comandos WAHA): a atualização só vale com a proposta pendente E dentro do prazo, na mesma instrução. */
   private async closePending(status: 'REJECTED' | 'SUPERSEDED', actionId: string, conversationId: string, userId: string, unexpired = false) {
     if (!isUuid(actionId)) return false;
@@ -233,9 +264,10 @@ export class ActionService {
   }
 
   /**
-   * Condições da resposta digitada (Spec 5.4): proposta pendente e no prazo; resumo da apresentação vigente entregue antes do
-   * horário da mensagem; e, sem citação, nenhuma outra fala do Nero depois dela. Com citação, ela precisa apontar o resumo
-   * da apresentação vigente.
+   * Condições da resposta digitada (Spec 5.4 e Correções D3 a D5): proposta pendente e no prazo. Com citação, ela precisa
+   * apontar uma apresentação (texto) da mesma ação, enviada antes da mensagem: o resumo da ação é imutável, então vale
+   * qualquer apresentação dela. Sem citação, o resumo da apresentação vigente precisa ter sido entregue antes da mensagem e
+   * nenhuma outra fala do Nero pode existir depois dele (NOT_LAST).
    */
   async typedDecisionCheck(actionId: string, scope: DecisionScope, inbound: { occurredAt: Date; quote: string | null | undefined }): Promise<TypedDecisionCheck> {
     const db = this.database.db, m = whatsappOutboundMessages;
@@ -245,22 +277,28 @@ export class ActionService {
       eq(assistantActions.status, 'AWAITING_CONFIRMATION'), gt(assistantActions.confirmationExpiresAt, new Date()))).limit(1);
     if (!action) return 'NOT_PENDING';
     const recipient = and(eq(m.connectionId, scope.connectionId), eq(m.recipientId, scope.recipientId));
+    const ofAction = and(recipient, eq(m.assistantActionId, actionId), eq(m.conversationId, scope.conversationId), eq(m.linkId, scope.linkId), eq(m.activationId, scope.activationId));
+    const delivered = (row: { status: string; sentAt: Date | null }) => row.sentAt !== null && ['SENT', 'DELIVERED', 'READ'].includes(row.status);
+    // O horário do provedor tem precisão de segundo: compara com o envio truncado ao segundo.
+    const seenAfter = (sentAt: Date) => inbound.occurredAt.getTime() >= Math.floor(sentAt.getTime() / 1000) * 1000;
+    if (inbound.quote !== undefined) {
+      const quoted = inbound.quote ? messageKeyId(inbound.quote) : null;
+      if (!quoted) return 'QUOTE_MISMATCH';
+      const shown = await db.select({ status: m.status, sentAt: m.sentAt, providerMessageId: m.providerMessageId }).from(m)
+        .where(and(ofAction, eq(m.messageType, 'TEXT')));
+      const match = shown.find((row) => row.providerMessageId !== null && messageKeyId(row.providerMessageId) === quoted);
+      if (!match) return 'QUOTE_MISMATCH';
+      return delivered(match) && seenAfter(match.sentAt!) ? 'OK' : 'NOT_SEEN';
+    }
     // Apresentação vigente: a saída mais recente ligada à proposta e as linhas do mesmo commit (mesmo now() da transação).
-    const [anchor] = await db.select({ id: m.id }).from(m).where(and(recipient, eq(m.assistantActionId, actionId),
-      eq(m.conversationId, scope.conversationId), eq(m.linkId, scope.linkId), eq(m.activationId, scope.activationId))).orderBy(desc(m.createdAt)).limit(1);
+    const [anchor] = await db.select({ id: m.id }).from(m).where(ofAction).orderBy(desc(m.createdAt)).limit(1);
     if (!anchor) return 'NOT_SEEN';
     // O horário é comparado no banco (microssegundos): trazê-lo para o JS o truncaria para milissegundos e quebraria a igualdade.
     const anchorTime = sql`(select ${m.createdAt} from ${m} where ${m.id} = ${anchor.id})`;
-    const presentation = await db.select({ messageType: m.messageType, status: m.status, sentAt: m.sentAt, providerMessageId: m.providerMessageId })
+    const presentation = await db.select({ messageType: m.messageType, status: m.status, sentAt: m.sentAt })
       .from(m).where(and(recipient, eq(m.conversationId, scope.conversationId), eq(m.assistantActionId, actionId), sql`${m.createdAt} = ${anchorTime}`));
     const text = presentation.find((row) => row.messageType === 'TEXT');
-    if (!text?.sentAt || !['SENT', 'DELIVERED', 'READ'].includes(text.status)) return 'NOT_SEEN';
-    if (inbound.occurredAt.getTime() < Math.floor(text.sentAt.getTime() / 1000) * 1000) return 'NOT_SEEN';
-    if (inbound.quote !== undefined) {
-      const quoted = inbound.quote ? messageKeyId(inbound.quote) : null;
-      const keys = presentation.flatMap((row) => row.providerMessageId ? [messageKeyId(row.providerMessageId)] : []);
-      return quoted && keys.includes(quoted) ? 'OK' : 'QUOTE_MISMATCH';
-    }
+    if (!text || !delivered(text) || !seenAfter(text.sentAt!)) return 'NOT_SEEN';
     const [later] = await db.select({ id: m.id }).from(m).where(and(recipient, sql`${m.createdAt} > ${anchorTime}`,
       not(like(m.logicalKey, `nero-action:${actionId}:%`)))).limit(1);
     return later ? 'NOT_LAST' : 'OK';

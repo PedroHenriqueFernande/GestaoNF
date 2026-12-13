@@ -100,3 +100,26 @@ export function storedQuote(payload: unknown): string | null | undefined {
   if (!quote || typeof quote !== 'object') return undefined;
   return typeof quote.messageId === 'string' ? quote.messageId : null;
 }
+
+/** Decisão da rajada inteira (Spec Correções D1 e D2a). */
+export type BurstDecision = { kind: 'VERB'; verb: WahaVerb } | { kind: 'CONFLICT' };
+
+/**
+ * Todas as mensagens no vocabulário fechado: mesmo verbo dá VERB; verbos diferentes dão CONFLICT. Alguma mensagem fora dele
+ * (ou lista vazia): null, e a rajada segue para o classificador ou para o modelo.
+ */
+export function burstDecision(texts: string[]): BurstDecision | null {
+  if (!texts.length) return null;
+  const verbs = texts.map((text) => typedDecision(text));
+  if (verbs.some((verb) => verb === null)) return null;
+  const [first] = verbs;
+  return verbs.every((verb) => verb === first) ? { kind: 'VERB', verb: first! } : { kind: 'CONFLICT' };
+}
+
+/** Citação combinada da rajada (D3b): nenhuma dá undefined; todas iguais e utilizáveis dão o ID; divergentes ou alguma null dão null. */
+export function burstQuote(quotes: Array<string | null | undefined>): string | null | undefined {
+  const present = quotes.filter((quote) => quote !== undefined);
+  if (!present.length) return undefined;
+  if (present.some((quote) => quote === null)) return null;
+  return new Set(present).size === 1 ? present[0] : null;
+}

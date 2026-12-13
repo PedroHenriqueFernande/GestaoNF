@@ -553,7 +553,7 @@ describe('prompt (Spec seção 12)', () => {
     expect(text).toContain('relatórios, leads, a agenda de reuniões, propostas e formulários, dados da empresa e do certificado');
     expect(text).toContain('desativar usuário, consultar propostas, enviar o PDF da proposta, criar proposta, registrar aceite ou recusa, gerar pedido da proposta, consultar formulários e suas entradas, responda exatamente');
     expect(text).toContain('- Propostas e formulários: para criar proposta, ache a negociação com buscar_leads');
-    expect(text).toContain('Não pergunte se é pessoa física ou jurídica');
+    expect(text).toContain('Nunca pergunte se o cliente é pessoa física ou jurídica');
     const readOnly = buildInstructions({ ...base, canWrite: false });
     expect(readOnly).toContain('- Para mandar o PDF de uma proposta, use enviar_proposta_pdf');
     expect(readOnly).toContain('mande só o link de formulário ativo');

@@ -12,23 +12,23 @@ import { AMBIENTE, NOTE_SITUATION } from '../nfse-texts.js';
 import { compact, compactList, label, optionalSearch, orderCodeFrom, parseToolArgs, PERIOD_VALUES, periodProperties, resolvePeriod } from './read-support.js';
 import type { ReadTool } from './types.js';
 
-const SALE_STATUS = { CONFIRMADAS: 'CONFIRMED', RASCUNHOS: 'DRAFT', CANCELADAS: 'CANCELED', TODAS: 'ALL' } as const;
-const SITUATION_TEXT = { CONFIRMADAS: 'confirmadas', RASCUNHOS: 'rascunhos', CANCELADAS: 'canceladas', TODAS: 'todas, exceto canceladas' } as const;
+const SALE_STATUS = { CONFIRMADAS: 'CONFIRMED', RASCUNHOS: 'DRAFT', CANCELADAS: 'CANCELED', NAO_CANCELADAS: 'ALL' } as const;
+const SITUATION_TEXT = { CONFIRMADAS: 'confirmadas', RASCUNHOS: 'rascunhos', CANCELADAS: 'canceladas', NAO_CANCELADAS: 'não canceladas' } as const;
 const RESULT_LIMIT = 10;
 const listSchema = z.object({
   periodo: z.enum(PERIOD_VALUES), inicio: z.string().nullable(), fim: z.string().nullable(),
-  situacao: z.enum(['CONFIRMADAS', 'RASCUNHOS', 'CANCELADAS', 'TODAS']), busca: optionalSearch(100), escopo: z.enum(['EMPRESA', 'MINHAS']),
+  situacao: z.enum(['CONFIRMADAS', 'RASCUNHOS', 'CANCELADAS', 'NAO_CANCELADAS']), busca: optionalSearch(100), escopo: z.enum(['EMPRESA', 'MINHAS']),
 }).strict();
 
 export function createSalesListTool(db: Db, salesService: SalesService): ReadTool {
   return {
     kind: 'READ', name: 'consultar_vendas', permission: 'sales.access',
-    description: 'Consulta vendas da empresa atual: o bloco "confirmadas" traz sempre a quantidade e o total das vendas CONFIRMADAS do período (independente da situação pedida), e "encontrados" traz a quantidade da situação pedida, com os pedidos mais recentes. Rascunhos podem não ter data de venda: para listá-los use SEM_PERIODO, salvo se o usuário der datas. "busca" filtra por cliente, número do pedido ou ordem de serviço. Use escopo MINHAS quando o usuário falar das vendas que ele mesmo lançou.',
+    description: 'Consulta vendas da empresa atual: o bloco "confirmadas" traz sempre a quantidade e o total das vendas CONFIRMADAS do período (independente da situação pedida), e "encontrados" traz a quantidade da situação pedida, com os pedidos mais recentes. Rascunhos podem não ter data de venda: para listá-los use SEM_PERIODO, salvo se o usuário der datas. "busca" filtra por cliente, número do pedido ou ordem de serviço. NAO_CANCELADAS traz confirmadas e rascunhos; para ver canceladas use CANCELADAS. Use escopo MINHAS quando o usuário falar das vendas que ele mesmo lançou.',
     parameters: {
       type: 'object',
       properties: {
         ...periodProperties,
-        situacao: { type: 'string', enum: ['CONFIRMADAS', 'RASCUNHOS', 'CANCELADAS', 'TODAS'] },
+        situacao: { type: 'string', enum: ['CONFIRMADAS', 'RASCUNHOS', 'CANCELADAS', 'NAO_CANCELADAS'] },
         busca: { type: ['string', 'null'], description: 'Cliente, número do pedido ou ordem de serviço.' },
         escopo: { type: 'string', enum: ['EMPRESA', 'MINHAS'] },
       },

@@ -12,8 +12,8 @@ import type { DecisionScope } from './actions/action.service.js';
 import { actionButtons, parseActionButton } from './actions/action-summary.js';
 import { describeCause } from './actions/error-translator.js';
 import { DecisionClassifier, MAX_CLASSIFIED_REPLY } from './actions/decision-classifier.js';
-import { storedQuote, storedWahaCommand, typedDecision, type StoredWahaCommand, type WahaVerb } from './actions/waha-action-command.js';
-import { AgentOrchestrator, type ScopedDocument } from './agent-orchestrator.service.js';
+import { burstDecision, burstQuote, storedQuote, storedWahaCommand, type StoredWahaCommand, type WahaVerb } from './actions/waha-action-command.js';
+import { AgentOrchestrator, EMPTY_REPLY, type ScopedDocument } from './agent-orchestrator.service.js';
 import { AUDIO_REPLIES, AudioTranscriptionService } from './audio/audio-transcription.service.js';
 import { companyLabels, TurnScope, type CompanyOption } from './company-scope.js';
 import { ConversationService, type Conversation, type NewMessage } from './conversation.service.js';
@@ -28,6 +28,11 @@ import { NERO_PROMPT_VERSION } from './prompt.js';
 type Event = ResolvedInboxEvent;
 type Link = { id: string; userId: string; mode: string };
 type MediaRefusal = { eventId: string; refusal: MediaRejection | null; reply?: string };
+/** Fala de texto (ou áudio transcrito) da rajada, com o texto já aparado. */
+type TextEvent = Event & { messageText: string };
+type PendingAction = Awaited<ReturnType<ActionService['pendingAll']>>[number];
+/** Horário e citação que valem para a rajada inteira (Spec Correções D3). */
+type DecisionInbound = { occurredAt: Date; quote: string | null | undefined };
 
 const OPT_OUT = /^(?:parar(?: todas as mensagens)?|desconectar(?: meu)? whatsapp)$/i;
 const CONFIRM_TEXT = /^(?:sim|pode|confirmo|confirma|confirmar|pode (?:gravar|confirmar|lan[cç]ar|salvar))[.!]*$/i;
@@ -67,6 +72,8 @@ const TEXT = {
   // D8: com mais de uma proposta aguardando, a decisão digitada só vale (no WAHA) citando a proposta.
   manyPendingWaha: 'Há mais de uma proposta aguardando. Para decidir, responda citando a mensagem da proposta (segure a mensagem e toque em Responder).',
   manyPendingMeta: 'Há mais de uma proposta aguardando. Para decidir, toque em Confirmar ou Cancelar em cada uma.',
+  // Spec Correções D2a: rajada só do vocabulário, com verbos diferentes ("sim" + "não").
+  conflictingReply: 'Não entendi se posso gravar. Confira a proposta que está valendo:',
 };
 
 /** Rótulo (D2) da empresa entre as elegíveis; nulo se ela não é uma delas. */
@@ -409,7 +416,7 @@ export class NiloService {
     return rows.filter(isResolvedInboxEvent);
   }
 
-  private async currentTextEvents(batch: Event[], tx?: Tx) {
+  private async currentTextEvents(batch: Event[], tx?: Tx): Promise<TextEvent[]> {
     return (await this.currentTurnEvents(eventIds(batch), tx)).flatMap((row) => {
       const messageText = row.messageText?.trim();
       return messageText ? [{ ...row, messageText }] : [];
@@ -458,12 +465,12 @@ export class NiloService {
       }
     }
     if (legacyText && pending && answersProposal && texts.length === 1 && CANCEL_TEXT.test(texts[0])) return this.cancelAction(last, link, conversation, eligible, pending.id);
-    // WAHA: resposta escrita ou em áudio (já transcrito), sozinha na rajada e com proposta pendente (as demais condições, em 5.4).
-    // Primeiro a lista fixa; fora dela, o classificador, só quando a proposta é a que está valendo para esta resposta.
-    if (isWahaEvent(last) && current.length === 1 && (last.messageType === 'text' || last.messageType === 'audio') && !isMediaEvent(last) && pendings.length) {
-      const verb = typedDecision(texts[0]) ?? await this.classifyReply(last, link, conversation, eligible, pendings, texts[0]);
-      // A decisão vale pela empresa da proposta, não pelo foco da conversa.
-      if (verb) return this.handleTypedDecision(last, link, conversation, eligible, pendings, verb, batchIds);
+    // WAHA: a rajada inteira é a resposta à proposta (Spec Correções D1 a D3); sem pendente, o eco da decisão responde sem modelo (D9).
+    if (isWahaEvent(last)) {
+      const handled = pendings.length
+        ? await this.routeWahaReply(current, link, conversation, eligible, pendings, batchIds)
+        : await this.echoDecision(current, link, conversation, eligible);
+      if (handled) return;
     }
     const saved = await this.appendTurn(conversation.id, current);
     if (saved) return this.respond(saved, link, conversation, eligible, batchIds);
@@ -636,8 +643,11 @@ export class NiloService {
         throw error;
       }
     } else {
+      // D6: o modelo pediu para mostrar de novo as pendentes; com alguma valendo, elas saem depois da frase dele.
+      if (result.representPending && isWahaEvent(event)
+        && await this.representAfterReply(event, link, conversation, scope, result.outcome.text, result.documents, batchIds)) return;
       const [only] = result.usedCompanies;
-      await this.say(event, link, conversation, result.outcome.text, key, {
+      await this.say(event, link, conversation, result.outcome.text || EMPTY_REPLY, key, {
         documents: result.documents, finishEvents: batchIds, closeTopic: result.closeAfterTurn,
         // Várias empresas: a do turno só se foi exatamente uma. Uma empresa elegível: sempre a dela (D15).
         company: scope.multi
@@ -647,12 +657,52 @@ export class NiloService {
     }
   }
 
-  /** Resposta escrita fora das condições (ou proposta citada que não vale): reapresenta a MESMA proposta, sem modelo e sem gravar. */
-  private async representProposal(event: Event, link: Link, conversation: Conversation, eligible: CompanyOption[], action: { id: string; companyId: string; summaryText: string | null }, prefix: string) {
+  /**
+   * Spec Correções D6 e R1.5: reapresenta as propostas pendentes de empresas do turno, num commit só, com a frase do modelo
+   * antes do primeiro resumo (que vem do banco). A nova saída vira a apresentação vigente. Nunca substitui as pendentes:
+   * elas existiam antes do turno. `false`: nenhuma pendente; segue como resposta comum.
+   */
+  private async representAfterReply(event: Event, link: Link, conversation: Conversation, scope: TurnScope, text: string, documents: ScopedDocument[], batchIds: string[]): Promise<boolean> {
+    const pendings = (await this.actions.pendingAll(conversation.id)).filter((action) => action.summaryText && scope.byCompanyId(action.companyId));
+    if (!pendings.length) return false;
     const key = replyKey(event.id);
-    // A saída leva a empresa da proposta (D11).
+    const proposals: ProposalPresentation[] = pendings.map((action, index) => {
+      const company = scope.byCompanyId(action.companyId)!;
+      return {
+        actionId: action.id, company: { companyId: company.companyId, companyLinkId: company.companyLinkId },
+        summary: index === 0 ? [text.trim() || TEXT.representProposal, action.summaryText!].join('\n\n') : action.summaryText!,
+        replyKey: index === 0 ? key : `${key}:p${index + 1}`,
+      };
+    });
+    try {
+      await this.say(event, link, conversation, proposals[0].summary, key, { proposals, documents, finishEvents: batchIds });
+    } catch (error) {
+      if (error instanceof ProposalUnavailableError) {
+        // Alguma venceu ou foi substituída no intervalo: só a frase do modelo (ou o aviso de expiração) sai, sem âncora.
+        this.logger.log({ event: 'nero_proposal_represent_unavailable', conversationId: conversation.id });
+        await this.say(event, link, conversation, text.trim() || TEXT.expired, key, { documents, finishEvents: batchIds });
+        return true;
+      }
+      if (await this.hasProposalReply(event, conversation.id, proposals[0].actionId, { reply: key })) {
+        this.replied.add(event.id);
+        return true;
+      }
+      throw error;
+    }
+    this.logger.log({ event: 'nero_proposal_represented', conversationId: conversation.id, actionIds: pendings.map((action) => action.id), reason: 'MODEL' });
+    return true;
+  }
+
+  /**
+   * Resposta fora das condições, conflito na rajada (ou proposta citada que não vale): reapresenta a MESMA proposta, sem modelo
+   * e sem gravar. `reason` NOT_LAST cobre qualquer recusa da checagem; o motivo exato vai em waha_typed_decision_refused.
+   */
+  private async representProposal(event: Event, link: Link, conversation: Conversation, eligible: CompanyOption[], action: { id: string; companyId: string; summaryText: string | null }, prefix: string, reason: 'NOT_LAST' | 'CONFLICT') {
+    const key = replyKey(event.id);
+    // A saída leva a empresa da proposta (D11 multiempresa).
     const company = refOf(eligible, action.companyId);
     const body = [prefix, action.summaryText ?? ''].filter(Boolean).join('\n\n');
+    this.logger.log({ event: 'nero_proposal_represented', conversationId: conversation.id, actionIds: [action.id], reason });
     try {
       return await this.say(event, link, conversation, body, key, { proposal: { actionId: action.id }, company });
     } catch (error) {
@@ -685,14 +735,73 @@ export class NiloService {
   }
 
   /**
-   * Segunda camada da resposta escrita: só quando a lista fixa não reconheceu, a resposta é curta e há uma proposta valendo
-   * para ela (as condições de 5.4 já atendidas; com várias pendentes, a citada). Sem isso, ou com OUTRO, segue para o modelo.
+   * Spec Correções D9: sem proposta pendente, uma rajada só de CONFIRMAR do vocabulário logo depois da gravação (ou de uma
+   * apresentação já vencida) recebe a resposta fixa, sem modelo. A resposta de gravado usa a família de chaves da decisão,
+   * então os "sim" seguintes continuam com o eco.
    */
-  private async classifyReply(event: Event, link: Link, conversation: Conversation, eligible: CompanyOption[], pendings: Array<{ id: string }>, text: string): Promise<WahaVerb | null> {
-    if (!this.decisions || text.length > MAX_CLASSIFIED_REPLY || conversation.activationId !== event.activationId) return null;
-    const inbound = { occurredAt: event.providerOccurredAt ?? event.receivedAt, quote: storedQuote(event.payload) };
+  private async echoDecision(current: TextEvent[], link: Link, conversation: Conversation, eligible: CompanyOption[]): Promise<boolean> {
+    const decision = burstDecision(current.map((item) => item.messageText));
+    if (decision?.kind !== 'VERB' || decision.verb !== 'CONFIRMAR') return false;
+    const last = current[current.length - 1];
+    if (!last.activationId || conversation.activationId !== last.activationId) return false;
+    const echo = await this.actions.lastDecisionEcho(this.decisionScope(last, link, conversation, eligible));
+    if (!echo) return false;
+    this.logger.log({ event: 'nero_decision_echo', conversationId: conversation.id, status: echo.status });
+    // A saída leva a empresa da proposta (D11 multiempresa).
+    const company = refOf(eligible, echo.companyId);
+    if (echo.status === 'EXECUTED') await this.say(last, link, conversation, TEXT.already, `nero-action:${echo.actionId}:${last.id}`, { company });
+    else await this.say(last, link, conversation, TEXT.expired, replyKey(last.id), { company });
+    return true;
+  }
+
+  /**
+   * Spec Correções R1.1: com proposta pendente, a rajada decide pelo vocabulário (mesmo verbo), reapresenta no conflito,
+   * ou vai uma vez ao classificador com o texto juntado (até MAX_CLASSIFIED_REPLY). `false`: segue para o modelo.
+   */
+  private async routeWahaReply(current: TextEvent[], link: Link, conversation: Conversation, eligible: CompanyOption[], pendings: PendingAction[], batchIds: string[]): Promise<boolean> {
+    const last = current[current.length - 1];
+    const texts = current.map((item) => item.messageText);
+    const inbound = this.burstInbound(current);
+    const decision = burstDecision(texts);
+    if (decision?.kind === 'VERB') {
+      this.logBurst(conversation.id, current.length, 'VERB', decision.verb);
+      await this.handleTypedDecision(last, current, inbound, link, conversation, eligible, pendings, decision.verb, batchIds);
+      return true;
+    }
+    if (decision?.kind === 'CONFLICT') {
+      this.logBurst(conversation.id, current.length, 'CONFLICT');
+      if (pendings.length > 1) await this.refuseManyPending(last, link, conversation, pendings.length);
+      else await this.representProposal(last, link, conversation, eligible, pendings[0], TEXT.conflictingReply, 'CONFLICT');
+      return true;
+    }
+    const joined = texts.join('\n');
+    const verb = joined.length <= MAX_CLASSIFIED_REPLY ? await this.classifyReply(last, inbound, link, conversation, eligible, pendings, joined) : null;
+    this.logBurst(conversation.id, current.length, verb ? 'CLASSIFIER' : 'MODEL', verb ?? undefined);
+    if (!verb) return false;
+    await this.handleTypedDecision(last, current, inbound, link, conversation, eligible, pendings, verb, batchIds);
+    return true;
+  }
+
+  /** D3: vale o horário da mensagem mais antiga da rajada e a citação combinada. */
+  private burstInbound(burst: Event[]): DecisionInbound {
+    const occurredAt = new Date(Math.min(...burst.map((item) => (item.providerOccurredAt ?? item.receivedAt).getTime())));
+    return { occurredAt, quote: burstQuote(burst.map((item) => storedQuote(item.payload))) };
+  }
+
+  /** Sem conteúdo das mensagens: só o tamanho da rajada e o caminho tomado. */
+  private logBurst(conversationId: string, size: number, kind: 'VERB' | 'CONFLICT' | 'CLASSIFIER' | 'MODEL', verb?: WahaVerb) {
+    this.logger.log({ event: 'nero_burst_decision', conversationId, size, kind, ...(verb ? { verb } : {}) });
+  }
+
+  /**
+   * Segunda camada da resposta escrita: só quando o vocabulário não decidiu, o texto (a rajada juntada por quebra de linha)
+   * é curto e há uma proposta valendo para ele (D3; com várias pendentes, a citada). Sem isso, ou com OUTRO: null, e a
+   * rajada segue para o modelo.
+   */
+  private async classifyReply(last: Event, inbound: DecisionInbound, link: Link, conversation: Conversation, eligible: CompanyOption[], pendings: Array<{ id: string }>, text: string): Promise<WahaVerb | null> {
+    if (!this.decisions || text.length > MAX_CLASSIFIED_REPLY || conversation.activationId !== last.activationId) return null;
     if (pendings.length > 1 && typeof inbound.quote !== 'string') return null;
-    const scope = this.decisionScope(event, link, conversation, eligible);
+    const scope = this.decisionScope(last, link, conversation, eligible);
     let open = false;
     for (const candidate of pendings) {
       if (await this.actions.typedDecisionCheck(candidate.id, scope, inbound) === 'OK') { open = true; break; }
@@ -715,25 +824,24 @@ export class NiloService {
     return this.say(event, link, conversation, isWahaEvent(event) ? TEXT.manyPendingWaha : TEXT.manyPendingMeta, replyKey(event.id));
   }
 
-  /** Nota ao modelo quando o usuário corrige uma proposta: cita a empresa dela. */
+  /** Nota ao modelo quando o usuário pede mudança numa proposta: cita a empresa dela (Spec Correções R1.4). */
   private correctionNote(eligible: CompanyOption[], companyId: string) {
-    return `O usuário pediu para corrigir a proposta da ${labelOf(eligible, companyId) ?? 'empresa'}. Pergunte o que ele quer mudar e depois prepare uma nova proposta completa.`;
+    return `O usuário pediu mudança na proposta da ${labelOf(eligible, companyId) ?? 'empresa'}. Se ele disse o que mudar, prepare uma nova proposta completa com a mudança. Se não disse, pergunte o que ele quer mudar.`;
   }
 
   /**
-   * Resposta digitada do vocabulário fechado: decide só sob as condições de 5.4; fora delas, reapresenta a proposta. Com mais de
-   * uma pendente (D8) só vale citando a mensagem de uma delas, e decide só essa.
+   * Decisão digitada (vocabulário ou classificador) de uma rajada: decide só sob as condições de 5.4 e da D3; fora delas,
+   * reapresenta a proposta. Com mais de uma pendente (D8 multiempresa) só vale citando a mensagem de uma delas.
    */
-  private async handleTypedDecision(event: Event, link: Link, conversation: Conversation, eligible: CompanyOption[], pendings: Array<{ id: string; companyId: string; summaryText: string | null; confirmationTokenHash: string | null }>, verb: WahaVerb, batchIds: string[]) {
-    if (conversation.activationId !== event.activationId) return this.say(event, link, conversation, TEXT.stale, replyKey(event.id));
-    const scope = this.decisionScope(event, link, conversation, eligible);
-    const inbound = { occurredAt: event.providerOccurredAt ?? event.receivedAt, quote: storedQuote(event.payload) };
-    let pending = pendings.length === 1 ? pendings[0] : null;
+  private async handleTypedDecision(last: Event, burst: Event[], inbound: DecisionInbound, link: Link, conversation: Conversation, eligible: CompanyOption[], pendings: PendingAction[], verb: WahaVerb, batchIds: string[]) {
+    if (conversation.activationId !== last.activationId) return this.say(last, link, conversation, TEXT.stale, replyKey(last.id));
+    const scope = this.decisionScope(last, link, conversation, eligible);
+    let pending: PendingAction | null = pendings.length === 1 ? pendings[0] : null;
     if (pending) {
       const check = await this.actions.typedDecisionCheck(pending.id, scope, inbound);
       if (check !== 'OK') {
         this.logger.log({ event: 'waha_typed_decision_refused', actionId: pending.id, reason: check });
-        return this.representProposal(event, link, conversation, eligible, pending, TEXT.representProposal);
+        return this.representProposal(last, link, conversation, eligible, pending, TEXT.representProposal, 'NOT_LAST');
       }
     } else {
       // Sem citação de uma das propostas não há como saber qual delas o usuário quis decidir.
@@ -742,18 +850,20 @@ export class NiloService {
           if (await this.actions.typedDecisionCheck(candidate.id, scope, inbound) === 'OK') { pending = candidate; break; }
         }
       }
-      if (!pending) return this.refuseManyPending(event, link, conversation, pendings.length);
+      if (!pending) return this.refuseManyPending(last, link, conversation, pendings.length);
     }
-    if (verb === 'CONFIRMAR') return this.confirmAction(event, link, conversation, eligible, pending.id, batchIds);
-    const key = `nero-action:${pending.id}:${event.id}`;
+    if (verb === 'CONFIRMAR') return this.confirmAction(last, link, conversation, eligible, pending.id, batchIds);
+    const key = `nero-action:${pending.id}:${last.id}`;
     if (verb === 'CANCELAR') {
-      if (!await this.actions.reject(pending.id, conversation.id, link.userId, { unexpired: true })) return this.say(event, link, conversation, TEXT.expired, key);
+      if (!await this.actions.reject(pending.id, conversation.id, link.userId, { unexpired: true })) return this.say(last, link, conversation, TEXT.expired, key);
       await this.conversations.append(conversation.id, [{ role: 'TOOL', content: 'Usuário cancelou a proposta. Nada foi gravado.', source: 'SYSTEM' }]);
-      return this.say(event, link, conversation, TEXT.canceled, key);
+      return this.say(last, link, conversation, TEXT.canceled, key);
     }
-    if (!await this.actions.supersede(pending.id, conversation.id, link.userId, { unexpired: true })) return this.say(event, link, conversation, TEXT.expired, key);
-    await this.conversations.append(conversation.id, [{ role: 'USER', content: 'Quero corrigir a proposta.', source: 'TEXT', inboxEventId: event.id }]);
-    return this.respond(event, link, conversation, eligible, batchIds, this.correctionNote(eligible, pending.companyId));
+    if (!await this.actions.supersede(pending.id, conversation.id, link.userId, { unexpired: true })) return this.say(last, link, conversation, TEXT.expired, key);
+    // D8: os textos reais da rajada (revalidados contra redação e retenção) entram no histórico, nunca uma frase fixa.
+    const saved = await this.appendTurn(conversation.id, burst);
+    if (!saved) return;
+    return this.respond(saved, link, conversation, eligible, batchIds, this.correctionNote(eligible, pending.companyId));
   }
 
   private async confirmAction(event: Event, link: Link, conversation: Conversation, eligible: CompanyOption[], actionId: string, batchIds: string[]) {

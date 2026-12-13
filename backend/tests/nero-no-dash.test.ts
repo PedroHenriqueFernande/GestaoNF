@@ -66,7 +66,7 @@ describe('prompt (Spec seção 6)', () => {
 
   it('as três regras foram reescritas sem travessão', () => {
     const text = buildInstructions({ companies: [{ label: 'Empresa A', today: '2026-12-08' }], focus: 'Empresa A', canWrite: true, pendingSummaries: [], confirmation: 'TEXT' });
-    expect(text).toContain('respondendo ao resumo logo depois dele ("sim", "pode", "não", "corrige"...). O sistema trata essas respostas, nunca você.');
+    expect(text).toContain('respondendo ao resumo ("sim", "pode", "não", "corrige"...). O sistema trata essas respostas, nunca você.');
     expect(text).toContain('CPF/CNPJ, telefone e e-mail são opcionais: peça só se o usuário quiser informar.');
     expect(text).toContain('use a data de hoje (o resumo mostra a data para ele conferir).');
   });

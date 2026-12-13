@@ -1,4 +1,4 @@
-import { and, eq, inArray, like, ne } from 'drizzle-orm';
+import { and, eq, inArray, isNull, like, ne } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,6 +7,7 @@ import { Logger } from '@nestjs/common';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import * as s from '@gestaonf/database/schema';
 import type { TurnInput } from '../src/assistant/agent-orchestrator.service.js';
+import type { DecisionScope } from '../src/assistant/actions/action.service.js';
 import { TurnScope, type CompanyOption } from '../src/assistant/company-scope.js';
 import type { ModelRequest, ModelResponse } from '../src/assistant/model/nero-model.js';
 import { MEDIA_REPLIES, OTHER_COMPANY_FILE, RECEIVE_FAILED_FILE } from '../src/assistant/media/received-media.service.js';
@@ -15,7 +16,7 @@ import { FileRejected } from '../src/files/files.service.js';
 import { WahaTransientError } from '../src/whatsapp/waha.client.js';
 import { NOT_ALLOWED_GUIDANCE } from '../src/permissions/actor.js';
 import { resolveActor } from '../src/permissions/permission-resolver.js';
-import { call, CHAT, createMultiCompanyKit, say, type MultiCompanyKit, type Seeded } from './helpers/nero-multicompany-kit.js';
+import { call, CHAT, createMultiCompanyKit, say, type InboxEventInput, type MultiCompanyKit, type Seeded } from './helpers/nero-multicompany-kit.js';
 import { asCompany } from './rls/context-kit.js';
 
 /**
@@ -1143,7 +1144,7 @@ describe('decisões com várias propostas pendentes (D8)', () => {
     expect(await statusOf(actionA.id)).toBe('SUPERSEDED');
     expect(await statusOf(actionB.id)).toBe('AWAITING_CONFIRMATION');
     const notes = (kit.model.requests[start].input as Array<{ role?: string; content?: string }>).filter((item) => item.role === 'developer').map((item) => item.content ?? '');
-    expect(notes.some((note) => note.includes(`corrigir a proposta da ${A.tradeName}`))).toBe(true);
+    expect(notes.some((note) => note.includes(`pediu mudança na proposta da ${A.tradeName}`))).toBe(true);
   });
 
   it('empresa que deixou de ser elegível depois da proposta: o "sim" não confirma e a ação não fica pendente', async () => {
@@ -1226,12 +1227,15 @@ describe('decisões com várias propostas pendentes (D8)', () => {
       expect(await customersNamed(A, name)).toHaveLength(1);
     });
 
-    it('"sim, mas..." classificado como CORRIGIR substitui a proposta e não grava', async () => {
-      const { action, name } = await oneProposal();
-      kit.model.script = [say('O que você quer mudar?')];
+    it('"sim, mas..." classificado como CORRIGIR substitui a proposta, não grava e leva o texto real ao modelo', async () => {
+      const { conversation, action, name } = await oneProposal();
+      kit.model.script = [say('Certo, ajusto o acento.')];
       await withClassifier('CORRIGIR', async () => { await process(await kit.inbox('sim, mas o nome tem acento')); });
       expect(await statusOf(action.id)).toBe('SUPERSEDED');
       expect(await customersNamed(A, name)).toHaveLength(0);
+      const history = await kit.conversations.history(conversation.id);
+      expect(history.some((item) => item.role === 'USER' && item.content === 'sim, mas o nome tem acento')).toBe(true);
+      expect(history.some((item) => item.content === 'Quero corrigir a proposta.')).toBe(false);
     });
 
     it('classificador sem verbo (OUTRO) não decide: a mensagem segue para o modelo e a proposta fica pendente', async () => {
@@ -1279,6 +1283,459 @@ describe('decisões com várias propostas pendentes (D8)', () => {
       const [event] = await kit.db.select().from(s.whatsappInboxEvents).where(eq(s.whatsappInboxEvents.id, id));
       expect(event).toMatchObject({ processingError: 'POLL_DISCONTINUED' });
       expect(event.processedAt).not.toBeNull();
+    });
+
+    describe('Correções da auditoria: rajada, eco e reapresentação', () => {
+      const scopeOf = (conversationId: string): DecisionScope => ({
+        connectionId: kit.link.connectionId, activationId: kit.activationId, linkId: kit.link.id, recipientId: kit.link.senderId,
+        conversationId, companyIds: [A.companyId, B.companyId, C.companyId], userId: kit.link.userId,
+      });
+      const presentationsOf = (rows: Awaited<ReturnType<typeof rowsOf>>, actionId: string) => rows
+        .filter((row) => row.assistantActionId === actionId && row.messageType === 'TEXT')
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+
+      it('D5: depois de uma reapresentação, citar a apresentação original grava', async () => {
+        const { conversation, action, name } = await oneProposal();
+        kit.model.script = [say('Hoje foram R$ 0,00.')];
+        await process(await kit.inbox('quanto vendi hoje?')); // fala do Nero depois do resumo
+        await markSent(conversation.id);
+        await process(await kit.inbox('sim')); // NOT_LAST: o sistema reapresenta
+        expect(await lastBody(conversation.id)).toContain('Antes de gravar, confira a proposta que está valendo:');
+        const rows = await markSent(conversation.id);
+        const [original, again] = presentationsOf(rows, action.id);
+        expect(again).toBeDefined();
+        await process(await kit.inbox('sim', { payload: { source: 'WAHA', quote: { messageId: original.providerMessageId } } }));
+        expect(await statusOf(action.id)).toBe('EXECUTED');
+        expect(await customersNamed(A, name)).toHaveLength(1);
+      });
+
+      it('lastDecisionEcho: EXECUTED só com a resposta da decisão como última saída, ignorando leituras', async () => {
+        const { conversation, action } = await oneProposal();
+        await process(await kit.inbox('sim'));
+        expect(await statusOf(action.id)).toBe('EXECUTED');
+        // Leitura registrada depois (linha READ em assistant_actions) não pode virar a "última proposta".
+        await kit.db.insert(s.assistantActions).values({ assistantRunId: action.assistantRunId, companyId: A.companyId, userId: kit.link.userId, conversationId: conversation.id,
+          toolName: 'buscar_clientes', riskLevel: 'READ', status: 'EXECUTED', arguments: {}, executedAt: new Date() });
+        expect(await kit.actions.lastDecisionEcho(scopeOf(conversation.id))).toEqual({ status: 'EXECUTED', actionId: action.id, companyId: A.companyId });
+        kit.model.script = [say('Hoje foram R$ 0,00.')];
+        await process(await kit.inbox('quanto vendi hoje?'));
+        expect(await kit.actions.lastDecisionEcho(scopeOf(conversation.id))).toBeNull();
+      });
+
+      it('lastDecisionEcho: EXPIRED só com uma apresentação da vencida como última saída; pendente e outra empresa não têm eco', async () => {
+        const { conversation, action } = await oneProposal();
+        expect(await kit.actions.lastDecisionEcho(scopeOf(conversation.id))).toBeNull();
+        await kit.db.update(s.assistantActions).set({ status: 'EXPIRED' }).where(eq(s.assistantActions.id, action.id));
+        expect(await kit.actions.lastDecisionEcho(scopeOf(conversation.id))).toEqual({ status: 'EXPIRED', actionId: action.id, companyId: A.companyId });
+        expect(await kit.actions.lastDecisionEcho({ ...scopeOf(conversation.id), companyIds: [B.companyId] })).toBeNull();
+      });
+
+      /** Grava saídas num único commit (mesmo created_at), com ids escolhidos para o desempate por id ser o desfavorável. */
+      async function sameCommit(conversationId: string, rows: Array<{ id: string; actionId: string | null; companyId: string; logicalKey: string }>) {
+        await kit.db.transaction(async (tx) => {
+          for (const row of rows) {
+            await tx.insert(s.whatsappOutboundMessages).values({
+              id: row.id, connectionId: kit.link.connectionId, activationId: kit.activationId, recipientId: kit.link.senderId, chatId: CHAT, linkId: kit.link.id,
+              conversationId, assistantActionId: row.actionId, companyId: row.companyId, messageType: 'TEXT', body: 'x', logicalKey: row.logicalKey,
+              status: 'SENT', sentAt: new Date(Date.now() - 5000),
+            });
+          }
+        });
+      }
+
+      it('lastDecisionEcho: duas apresentações vencidas no mesmo commit dão EXPIRED da última proposta, sem depender do id', async () => {
+        const { conversation, actionA, actionB } = await twoProposals();
+        // Desfavorável ao desempate por id desc: a linha de A tem o maior id, e a última proposta é B.
+        await sameCommit(conversation.id, [
+          { id: '00000000-0000-4000-8000-000000000001', actionId: actionB.id, companyId: B.companyId, logicalKey: `t:${randomUUID()}` },
+          { id: 'ffffffff-ffff-4fff-bfff-ffffffffffff', actionId: actionA.id, companyId: A.companyId, logicalKey: `t:${randomUUID()}` },
+        ]);
+        await kit.db.update(s.assistantActions).set({ status: 'EXPIRED' }).where(inArray(s.assistantActions.id, [actionA.id, actionB.id]));
+        expect(await kit.actions.lastDecisionEcho(scopeOf(conversation.id))).toEqual({ status: 'EXPIRED', actionId: actionB.id, companyId: B.companyId });
+      });
+
+      it('lastDecisionEcho: apresentação + documento no mesmo commit dão EXPIRED, inclusive com a vencida ainda AWAITING', async () => {
+        const { conversation, action } = await oneProposal();
+        await sameCommit(conversation.id, [
+          { id: '00000000-0000-4000-8000-000000000002', actionId: action.id, companyId: A.companyId, logicalKey: `nero:${randomUUID()}` },
+          { id: 'ffffffff-ffff-4fff-bfff-fffffffffffe', actionId: null, companyId: A.companyId, logicalKey: `nero-doc:${randomUUID()}:1` },
+        ]);
+        // Prazo esgotado sem passar por pendingAll: o status ainda é AWAITING_CONFIRMATION.
+        await kit.db.update(s.assistantActions).set({ confirmationExpiresAt: new Date(Date.now() - 1000) }).where(eq(s.assistantActions.id, action.id));
+        expect(await kit.actions.lastDecisionEcho(scopeOf(conversation.id))).toEqual({ status: 'EXPIRED', actionId: action.id, companyId: A.companyId });
+      });
+
+      /** Rajada: grava todas as entradas antes de processar a primeira (o turno junta as não processadas do remetente). */
+      async function burst(texts: string[], extra: Array<Partial<InboxEventInput>> = []) {
+        const ids: string[] = [];
+        for (const [index, text] of texts.entries()) ids.push(await kit.inbox(text, extra[index] ?? {}));
+        await process(ids[0]);
+        return ids;
+      }
+
+      it('rajada de 4 "Sim" depois do resumo grava uma vez, sem modelo nem classificador', async () => {
+        const { conversation, action, name } = await oneProposal();
+        const before = kit.model.requests.length;
+        await withClassifier('CANCELAR', async (calls) => {
+          await burst(['Sim', 'Sim', 'Sim', 'Sim']);
+          expect(calls).toEqual([]);
+        });
+        expect(kit.model.requests.length).toBe(before);
+        expect(await statusOf(action.id)).toBe('EXECUTED');
+        expect(await customersNamed(A, name)).toHaveLength(1);
+        expect((await rowsOf(conversation.id)).filter((row) => row.body?.startsWith('✅ Pronto!'))).toHaveLength(1);
+      });
+
+      it('"sim" + "não" não grava e reapresenta com o texto de conflito, sem modelo nem classificador', async () => {
+        const { conversation, action } = await oneProposal();
+        const before = kit.model.requests.length;
+        await withClassifier('CONFIRMAR', async (calls) => {
+          await burst(['sim', 'não']);
+          expect(calls).toEqual([]);
+        });
+        expect(kit.model.requests.length).toBe(before);
+        expect(await statusOf(action.id)).toBe('AWAITING_CONFIRMATION');
+        expect(await lastBody(conversation.id)).toBe(`Não entendi se posso gravar. Confira a proposta que está valendo:\n\n${action.summaryText}`);
+      });
+
+      it('"1 milhão de sim" + "Sim": classificador uma vez com o texto juntado; CONFIRMAR grava', async () => {
+        const { action, name } = await oneProposal();
+        await withClassifier('CONFIRMAR', async (calls) => {
+          await burst(['1 milhão de sim', 'Sim']);
+          expect(calls).toEqual(['1 milhão de sim\nSim']);
+        });
+        expect(await statusOf(action.id)).toBe('EXECUTED');
+        expect(await customersNamed(A, name)).toHaveLength(1);
+      });
+
+      it('rajada cuja mensagem mais antiga é anterior ao envio do resumo não grava e reapresenta (D3a)', async () => {
+        const { conversation, action } = await oneProposal();
+        await burst(['Sim', 'Sim'], [{ providerOccurredAt: new Date(Date.now() - 20_000) }]);
+        expect(await statusOf(action.id)).toBe('AWAITING_CONFIRMATION');
+        expect(await lastBody(conversation.id)).toBe(`Antes de gravar, confira a proposta que está valendo:\n\n${action.summaryText}`);
+      });
+
+      it('duas pendentes e rajada "sim" + "sim" sem citação: só avisa (D8 multiempresa)', async () => {
+        const { conversation, actionA, actionB } = await twoProposals();
+        await burst(['sim', 'sim']);
+        expect(await lastBody(conversation.id)).toBe('Há mais de uma proposta aguardando. Para decidir, responda citando a mensagem da proposta (segure a mensagem e toque em Responder).');
+        expect([await statusOf(actionA.id), await statusOf(actionB.id)]).toEqual(['AWAITING_CONFIRMATION', 'AWAITING_CONFIRMATION']);
+      });
+
+      it('rajada acima de 120 caracteres vai ao modelo, sem classificador', async () => {
+        const { action } = await oneProposal();
+        const before = kit.model.requests.length;
+        kit.model.script = [say('Entendi.')];
+        await withClassifier('CONFIRMAR', async (calls) => {
+          await burst(['sim', `e anota que ${'o cliente pediu um detalhe a mais. '.repeat(4)}`]);
+          expect(calls).toEqual([]);
+        });
+        expect(kit.model.requests.length).toBe(before + 1);
+        expect(await statusOf(action.id)).toBe('AWAITING_CONFIRMATION');
+      });
+
+      const historyOf = (conversationId: string) => kit.conversations.history(conversationId);
+      const developerNotes = (request: ModelRequest) => (request.input as Array<{ role?: string; content?: string }>)
+        .filter((item) => item.role === 'developer').map((item) => item.content ?? '');
+
+      it('"sim" + acréscimo classificado como CORRIGIR: substitui, guarda os dois textos e a nota manda aplicar a mudança', async () => {
+        const { conversation, action } = await oneProposal();
+        const start = kit.model.requests.length;
+        kit.model.script = [say('Certo, vou incluir o serviço.')];
+        await withClassifier('CORRIGIR', async (calls) => {
+          await burst(['sim', 'e cadastra também o serviço Pintura']);
+          expect(calls).toEqual(['sim\ne cadastra também o serviço Pintura']);
+        });
+        expect(await statusOf(action.id)).toBe('SUPERSEDED');
+        const users = (await historyOf(conversation.id)).filter((item) => item.role === 'USER').map((item) => item.content);
+        expect(users.slice(-2)).toEqual(['sim', 'e cadastra também o serviço Pintura']);
+        expect(users).not.toContain('Quero corrigir a proposta.');
+        expect(developerNotes(kit.model.requests[start]).some((note) => note.includes(`O usuário pediu mudança na proposta da ${A.tradeName}. Se ele disse o que mudar`))).toBe(true);
+      });
+
+      it('D9: "Sim" depois de gravado recebe a resposta fixa sem modelo, também nas repetições e em rajada', async () => {
+        const { conversation, action } = await oneProposal();
+        await process(await kit.inbox('sim'));
+        expect(await statusOf(action.id)).toBe('EXECUTED');
+        const before = kit.model.requests.length;
+        await process(await kit.inbox('Sim'));
+        expect(await lastBody(conversation.id)).toBe('Isso já foi gravado. ✅');
+        await burst(['Sim', 'sim!']);
+        expect(await lastBody(conversation.id)).toBe('Isso já foi gravado. ✅');
+        expect(kit.model.requests.length).toBe(before);
+        expect((await rowsOf(conversation.id)).at(-1)!.logicalKey?.startsWith(`nero-action:${action.id}:`)).toBe(true);
+      });
+
+      it('D9: "sim" depois de vencida recebe o aviso fixo sem modelo; o "sim" seguinte vai ao modelo', async () => {
+        const { conversation, action } = await oneProposal();
+        await kit.db.update(s.assistantActions).set({ confirmationExpiresAt: new Date(Date.now() - 1000) }).where(eq(s.assistantActions.id, action.id));
+        const before = kit.model.requests.length;
+        await process(await kit.inbox('sim'));
+        expect(await statusOf(action.id)).toBe('EXPIRED');
+        expect(await lastBody(conversation.id)).toBe('Essa proposta expirou. Quer que eu prepare de novo?');
+        expect(kit.model.requests.length).toBe(before);
+        kit.model.script = [say('Preparo de novo, um instante.')];
+        await process(await kit.inbox('sim'));
+        expect(kit.model.requests.length).toBe(before + 1);
+      });
+
+      it('D6 com texto vazio: o prefixo fixo vai antes do resumo, ligado à proposta', async () => {
+        const { conversation, action } = await oneProposal();
+        kit.model.script = [call('reapresentar_proposta', {}), say('')];
+        await process(await kit.inbox('quero gravar isso'));
+        const last = (await rowsOf(conversation.id)).at(-1)!;
+        expect(last.body).toBe(`Antes de gravar, confira a proposta que está valendo:\n\n${action.summaryText}`);
+        expect(last.assistantActionId).toBe(action.id);
+      });
+
+      it('D6 com texto vazio e proposta indisponível: sai o aviso de expiração', async () => {
+        const { conversation, action } = await oneProposal();
+        const hold = vi.spyOn(kit.actions, 'holdPending').mockResolvedValueOnce(false);
+        try {
+          kit.model.script = [call('reapresentar_proposta', {}), say('')];
+          await process(await kit.inbox('quero gravar isso'));
+        } finally { hold.mockRestore(); }
+        const last = (await rowsOf(conversation.id)).at(-1)!;
+        expect(last.body).toBe('Essa proposta expirou. Quer que eu prepare de novo?');
+        expect(last.assistantActionId).toBeNull();
+        expect(await statusOf(action.id)).toBe('AWAITING_CONFIRMATION');
+      });
+
+      it('D6: o modelo pede reapresentar; frase + resumo saem ligados à proposta e o "sim" seguinte grava', async () => {
+        const { conversation, action, name } = await oneProposal();
+        kit.model.script = [call('reapresentar_proposta', {}), say('Certo, isso já está na proposta.')];
+        await process(await kit.inbox('o cliente é aquele mesmo de ontem'));
+        const last = (await rowsOf(conversation.id)).at(-1)!;
+        expect(last.assistantActionId).toBe(action.id);
+        expect(last.messageType).toBe('TEXT');
+        expect(last.body).toBe(`Certo, isso já está na proposta.\n\n${action.summaryText}`);
+        await markSent(conversation.id);
+        await process(await kit.inbox('sim'));
+        expect(await statusOf(action.id)).toBe('EXECUTED');
+        expect(await customersNamed(A, name)).toHaveLength(1);
+      });
+
+      it('D6: proposta indisponível na hora de reapresentar: sai só o texto do modelo e nada muda', async () => {
+        const { conversation, action } = await oneProposal();
+        const hold = vi.spyOn(kit.actions, 'holdPending').mockResolvedValueOnce(false);
+        try {
+          kit.model.script = [call('reapresentar_proposta', {}), say('Certo.')];
+          await process(await kit.inbox('o cliente é aquele mesmo'));
+        } finally { hold.mockRestore(); }
+        const last = (await rowsOf(conversation.id)).at(-1)!;
+        expect(last.body).toBe('Certo.');
+        expect(last.assistantActionId).toBeNull();
+        expect(await statusOf(action.id)).toBe('AWAITING_CONFIRMATION');
+      });
+
+      it('D6 com duas pendentes: as duas são reapresentadas em ordem, a frase antes da primeira', async () => {
+        const { conversation, actionA, actionB } = await twoProposals();
+        // A ordem de apresentação é a de criação (pendingAll); o helper devolve as duas sem ordenar.
+        const [first, second] = await kit.db.select().from(s.assistantActions)
+          .where(inArray(s.assistantActions.id, [actionA.id, actionB.id])).orderBy(s.assistantActions.createdAt, s.assistantActions.id);
+        const before = (await rowsOf(conversation.id)).length;
+        kit.model.script = [call('reapresentar_proposta', {}), say('Seguem as propostas.')];
+        await process(await kit.inbox('quero gravar as duas'));
+        // As linhas do mesmo commit têm o mesmo created_at: a ordem de entrega é a das chaves (:p2 depende da primeira).
+        const added = (await rowsOf(conversation.id)).slice(before).sort((x, y) => x.logicalKey.length - y.logicalKey.length);
+        expect(added.map((row) => row.assistantActionId)).toEqual([first.id, second.id]);
+        expect(added[0].body).toBe(`Seguem as propostas.\n\n${first.summaryText}`);
+        expect(added[1].body).toBe(second.summaryText);
+      });
+
+      it('D6 + encerrar_assunto no mesmo turno: reapresenta e não fecha a conversa', async () => {
+        const { conversation, action } = await oneProposal();
+        kit.model.script = [call('encerrar_assunto', {}), call('reapresentar_proposta', {}), say('Certo.')];
+        await process(await kit.inbox('quero gravar'));
+        expect((await rowsOf(conversation.id)).at(-1)!.assistantActionId).toBe(action.id);
+        const [row] = await kit.db.select({ status: s.neroConversations.status }).from(s.neroConversations).where(eq(s.neroConversations.id, conversation.id));
+        expect(row.status).toBe('ACTIVE');
+      });
+
+      it('regressão do incidente de 10/12 (F7): resposta atrasada, reapresentação, rajada grava uma vez e os "Sim" seguintes têm eco', async () => {
+        const { conversation, action, name } = await oneProposal();
+        const start = kit.model.requests.length;
+        kit.model.script = [call('reapresentar_proposta', {}), say('Certo, já está considerado.')];
+        // "Física" foi digitada antes de o resumo chegar: não decide nada e vai ao modelo, que reapresenta.
+        await process(await kit.inbox('Física', { providerOccurredAt: new Date(Date.now() - 20_000) }));
+        expect(kit.model.requests.length).toBe(start + 2);
+        expect((await rowsOf(conversation.id)).at(-1)!.body).toBe(`Certo, já está considerado.\n\n${action.summaryText}`);
+        await markSent(conversation.id);
+        await burst(['Sim', 'Sim', 'Sim', 'Sim']);
+        expect(await statusOf(action.id)).toBe('EXECUTED');
+        expect(await customersNamed(A, name)).toHaveLength(1);
+        const afterSave = kit.model.requests.length;
+        await process(await kit.inbox('Sim'));
+        await process(await kit.inbox('Sim'));
+        expect(await lastBody(conversation.id)).toBe('Isso já foi gravado. ✅');
+        expect(kit.model.requests.length).toBe(afterSave);
+        expect((await rowsOf(conversation.id)).filter((row) => row.body?.startsWith('✅ Pronto!'))).toHaveLength(1);
+      });
+
+      it('D4: pergunta do Nero depois do resumo continua bloqueando o "sim" (reapresenta, não grava)', async () => {
+        const { conversation, action } = await oneProposal();
+        kit.model.script = [say('Hoje foram R$ 0,00. Quer o PDF?')];
+        await process(await kit.inbox('quanto vendi hoje?'));
+        await markSent(conversation.id);
+        await process(await kit.inbox('sim'));
+        expect(await statusOf(action.id)).toBe('AWAITING_CONFIRMATION');
+        expect(await lastBody(conversation.id)).toBe(`Antes de gravar, confira a proposta que está valendo:\n\n${action.summaryText}`);
+      });
+
+      it('concorrência: duas entradas "sim" processadas em paralelo gravam uma vez só e saem as duas da inbox', async () => {
+        const { conversation, action, name } = await oneProposal();
+        const ids = [await kit.inbox('sim'), await kit.inbox('sim')];
+        await Promise.all(ids.map((id) => process(id)));
+        expect(await statusOf(action.id)).toBe('EXECUTED');
+        expect(await customersNamed(A, name)).toHaveLength(1);
+        expect((await rowsOf(conversation.id)).filter((row) => row.body?.startsWith('✅ Pronto!'))).toHaveLength(1);
+        const open = await kit.db.select({ id: s.whatsappInboxEvents.id }).from(s.whatsappInboxEvents)
+          .where(and(inArray(s.whatsappInboxEvents.id, ids), isNull(s.whatsappInboxEvents.processedAt)));
+        expect(open).toHaveLength(0);
+      });
+
+      const toolNames = (request: ModelRequest) => ((request.tools ?? []) as Array<{ name?: string }>).map((tool) => tool.name);
+
+      it('reapresentar_proposta só é oferecida com proposta pendente e confirmação por texto', async () => {
+        await oneProposal();
+        kit.model.script = [say('Falta só você responder ao resumo.')];
+        await process(await kit.inbox('o que falta?'));
+        expect(toolNames(kit.model.requests.at(-1)!)).toContain('reapresentar_proposta');
+        await resetConversations();
+        kit.model.script = [say('Oi!')];
+        await process(await kit.inbox('oi'));
+        expect(toolNames(kit.model.requests.at(-1)!)).not.toContain('reapresentar_proposta');
+      });
+
+      it('Meta (botões) com propostas pendentes não oferece reapresentar_proposta', async () => {
+        await twoProposals('META');
+        kit.model.script = [say('Hoje foram R$ 0,00.')];
+        await process(await kit.inbox('quanto vendi hoje?', { chatId: null }));
+        expect(toolNames(kit.model.requests.at(-1)!)).not.toContain('reapresentar_proposta');
+      });
+
+      it('chamar reapresentar_proposta marca representPending, devolve o texto e não grava nada', async () => {
+        const { conversation, action } = await oneProposal();
+        const actionsBefore = (await kit.db.select({ id: s.assistantActions.id }).from(s.assistantActions).where(eq(s.assistantActions.conversationId, conversation.id))).length;
+        const run = vi.spyOn(kit.orchestrator, 'run');
+        try {
+          kit.model.script = [call('reapresentar_proposta', {}), say('Certo.')];
+          await process(await kit.inbox('o cliente é aquele mesmo'));
+          const result = await run.mock.results.at(-1)!.value;
+          expect(result.representPending).toBe(true);
+          expect(result.toolCallCount).toBe(1);
+          expect(result.memories).toEqual([]);
+          expect(result.outcome).toEqual({ kind: 'REPLY', text: 'Certo.' });
+        } finally { run.mockRestore(); }
+        expect(await statusOf(action.id)).toBe('AWAITING_CONFIRMATION');
+        const actionsAfter = (await kit.db.select({ id: s.assistantActions.id }).from(s.assistantActions).where(eq(s.assistantActions.conversationId, conversation.id))).length;
+        expect(actionsAfter).toBe(actionsBefore);
+      });
+
+      it('um turno de proposta nunca marca representPending', async () => {
+        await resetConversations();
+        const run = vi.spyOn(kit.orchestrator, 'run');
+        try {
+          kit.model.script = [proposeFor(A.tradeName, `Rep ${randomUUID().slice(0, 8)}`), say('ok')];
+          await process(await kit.inbox('cadastra na Alfa'));
+          const result = await run.mock.results.at(-1)!.value;
+          expect(result.outcome.kind).toBe('PROPOSALS');
+          expect(result.representPending).toBe(false);
+        } finally { run.mockRestore(); }
+      });
+
+      const EMPTY_REPLY_TEXT = 'Não consegui montar a resposta. Pode repetir?';
+
+      it('orquestrador: reapresentar com texto final vazio devolve REPLY vazio (sem a frase de erro)', async () => {
+        await oneProposal();
+        const run = vi.spyOn(kit.orchestrator, 'run');
+        try {
+          kit.model.script = [call('reapresentar_proposta', {}), say('')];
+          await process(await kit.inbox('quero gravar isso'));
+          const result = await run.mock.results.at(-1)!.value;
+          expect(result.representPending).toBe(true);
+          expect(result.outcome).toEqual({ kind: 'REPLY', text: '' });
+        } finally { run.mockRestore(); }
+      });
+
+      it('orquestrador: sem reapresentar, texto final vazio continua sendo a frase de erro', async () => {
+        await resetConversations();
+        const run = vi.spyOn(kit.orchestrator, 'run');
+        try {
+          kit.model.script = [say('')];
+          await process(await kit.inbox('oi'));
+          const result = await run.mock.results.at(-1)!.value;
+          expect(result.representPending).toBe(false);
+          expect(result.outcome).toEqual({ kind: 'REPLY', text: EMPTY_REPLY_TEXT });
+        } finally { run.mockRestore(); }
+        const conversation = (await kit.conversation())!;
+        expect(await lastBody(conversation.id)).toBe(EMPTY_REPLY_TEXT);
+      });
+
+      it('NiloService: reapresentar com texto vazio, mas a pendente sumiu durante o turno: sai a frase de erro, nunca mensagem vazia', async () => {
+        const { conversation, action } = await oneProposal();
+        // A proposta é substituída enquanto o modelo responde (entre a oferta da ferramenta e a resposta do NiloService).
+        const original = kit.model.respond.bind(kit.model);
+        const respond = vi.spyOn(kit.model, 'respond').mockImplementation(async (request) => {
+          const response = await original(request);
+          if (!response.output.length && response.outputText === '') {
+            await kit.db.update(s.assistantActions).set({ status: 'SUPERSEDED' }).where(eq(s.assistantActions.id, action.id));
+          }
+          return response;
+        });
+        try {
+          kit.model.script = [call('reapresentar_proposta', {}), say('')];
+          await process(await kit.inbox('quero gravar isso'));
+        } finally { respond.mockRestore(); }
+        const last = (await rowsOf(conversation.id)).at(-1)!;
+        expect(last.body).toBe(EMPTY_REPLY_TEXT);
+        expect(last.assistantActionId).toBeNull();
+      });
+
+      describe('D5: condições de segurança da citação (typedDecisionCheck direto)', () => {
+        const check = (actionId: string, scope: DecisionScope, quote: string | null | undefined, occurredAt = new Date()) =>
+          kit.actions.typedDecisionCheck(actionId, scope, { occurredAt, quote });
+        const shown = async (conversationId: string, actionId: string, extra: Partial<typeof s.whatsappOutboundMessages.$inferInsert> = {}) => {
+          const providerMessageId = `TEXT${randomUUID().replace(/-/g, '').slice(0, 16)}`;
+          await kit.db.insert(s.whatsappOutboundMessages).values({
+            connectionId: kit.link.connectionId, activationId: kit.activationId, recipientId: kit.link.senderId, chatId: CHAT, linkId: kit.link.id,
+            conversationId, assistantActionId: actionId, companyId: A.companyId, messageType: 'TEXT', body: 'resumo', logicalKey: `t:${randomUUID()}`,
+            providerMessageId, status: 'SENT', sentAt: new Date(Date.now() - 5000), ...extra,
+          });
+          return providerMessageId;
+        };
+
+        it('apresentação citada não enviada ou com falha: NOT_SEEN', async () => {
+          const { conversation, action } = await oneProposal();
+          const queued = await shown(conversation.id, action.id, { status: 'QUEUED', sentAt: null });
+          const failed = await shown(conversation.id, action.id, { status: 'FAILED' });
+          expect(await check(action.id, scopeOf(conversation.id), queued)).toBe('NOT_SEEN');
+          expect(await check(action.id, scopeOf(conversation.id), failed)).toBe('NOT_SEEN');
+        });
+
+        it('mensagem anterior ao envio da apresentação citada: NOT_SEEN; no mesmo segundo: OK; 1 ms antes do segundo: NOT_SEEN', async () => {
+          const { conversation, action } = await oneProposal();
+          const sentAt = new Date(Math.floor(Date.now() / 1000) * 1000 + 400);
+          const late = await shown(conversation.id, action.id, { sentAt });
+          const second = Math.floor(sentAt.getTime() / 1000) * 1000;
+          expect(await check(action.id, scopeOf(conversation.id), late, new Date(second))).toBe('OK');
+          expect(await check(action.id, scopeOf(conversation.id), late, new Date(second - 1))).toBe('NOT_SEEN');
+          expect(await check(action.id, scopeOf(conversation.id), late, new Date(second - 120_000))).toBe('NOT_SEEN');
+        });
+
+        it('mesma ação com saída de outra conversa, vínculo, ativação ou destinatário: QUOTE_MISMATCH', async () => {
+          const { conversation, action } = await oneProposal();
+          const scope = scopeOf(conversation.id);
+          const [other] = await kit.db.insert(s.neroConversations).values({ linkId: kit.link.id, userId: kit.link.userId, status: 'CLOSED', closedAt: new Date(), closedReason: 'IDLE', activationId: kit.activationId }).returning();
+          const elsewhere = await shown(other.id, action.id);
+          expect(await check(action.id, scope, elsewhere)).toBe('QUOTE_MISMATCH');
+          const own = await shown(conversation.id, action.id);
+          expect(await check(action.id, scope, own)).toBe('OK');
+          expect(await check(action.id, { ...scope, linkId: randomUUID() }, own)).toBe('QUOTE_MISMATCH');
+          expect(await check(action.id, { ...scope, activationId: randomUUID() }, own)).toBe('QUOTE_MISMATCH');
+          expect(await check(action.id, { ...scope, recipientId: '5511900000000' }, own)).toBe('QUOTE_MISMATCH');
+        });
+      });
     });
   });
 });
@@ -1862,14 +2319,16 @@ describe('concorrência entre empresas na mesma conversa', () => {
     expect(await customersNamed(B, names.a)).toHaveLength(0);
   });
 
-  it('três confirmações citando A chegando juntas viram uma rajada: nada é gravado e as duas seguem pendentes', async () => {
+  it('três confirmações citando A chegando juntas valem como uma decisão só (D1 e D3b): grava A uma vez e B continua pendente', async () => {
     const { actionA, actionB, names, rows } = await twoProposals();
     const quoteA = { payload: { source: 'WAHA', quote: { messageId: textOf(rows, actionA.id).providerMessageId } } };
     const ids = [await kit.inbox('claro', quoteA), await kit.inbox('mete bronca', quoteA), await kit.inbox('sim', quoteA)];
-    kit.model.script = [say('Quer que eu grave a proposta da Alfa? Responda sim.')];
+    const before = kit.model.requests.length;
     await Promise.allSettled(ids.map(process));
-    expect(await customersNamed(A, names.a)).toHaveLength(0);
-    expect(await statusOf(actionA.id)).toBe('AWAITING_CONFIRMATION');
+    expect(kit.model.requests.length).toBe(before);
+    expect(await customersNamed(A, names.a)).toHaveLength(1);
+    expect(await customersNamed(B, names.b)).toHaveLength(0);
+    expect(await statusOf(actionA.id)).toBe('EXECUTED');
     expect(await statusOf(actionB.id)).toBe('AWAITING_CONFIRMATION');
   });
 

@@ -68,7 +68,8 @@ describe('textos da confirmação escrita', () => {
   it('o prompt WAHA orienta a resposta escrita e não manda tocar em enquete', () => {
     const text = buildInstructions({ companies: [{ label: 'Alfa', today: '2026-12-08' }], focus: 'Alfa', canWrite: true, pendingSummaries: [], confirmation: 'TEXT' });
     expect(text).toContain('o usuário responde escrevendo');
-    expect(text).toContain('peça que responda "sim" para gravar');
+    expect(text).toContain('chame reapresentar_proposta');
+    expect(text).not.toContain('peça que responda');
     expect(text).not.toMatch(/toque|toc(ando|ar) numa opção|uma enquete com/i);
   });
 });

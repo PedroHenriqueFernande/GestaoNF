@@ -14,6 +14,13 @@ import { ToolRegistry } from './tools/registry.js';
 import type { OutgoingDocument, ReadTool, ToolResult, WriteOperation } from './tools/types.js';
 
 export const PROPOSE_TOOL_NAME = 'propor_operacoes';
+/** Spec Correções D6: o modelo pede ao sistema que mostre de novo o resumo pendente. Não muda o estado de nada. */
+export const REPRESENT_TOOL_NAME = 'reapresentar_proposta';
+const REPRESENT_TOOL = {
+  type: 'function', name: REPRESENT_TOOL_NAME, strict: true,
+  description: 'Mostra de novo ao usuário, logo depois da sua resposta, o resumo da proposta que está aguardando confirmação, para ele responder. Use quando o usuário quer gravar a proposta aguardando ou quando a mensagem trata de algo que já está nela. Não grava nada.',
+  parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+};
 const MAX_STEPS = 6;
 
 /** D21: a ferramenta que envia documentos só roda se couber no limite do turno, pelo custo declarado (padrão 1). */
@@ -36,6 +43,8 @@ export type TurnResult = {
   usedCompanies: LabeledCompany[];
   /** Foco do próximo turno: a última empresa de uma chamada a uma empresa só (Spec D6). */
   focus: LabeledCompany | null;
+  /** O modelo chamou reapresentar_proposta: o NiloService mostra de novo os resumos pendentes depois do texto (D6). Com ele verdadeiro, o REPLY pode vir com texto vazio. */
+  representPending: boolean;
 };
 export type TurnInput = {
   history: HistoryItem[];
@@ -44,6 +53,8 @@ export type TurnInput = {
 };
 
 const COMPANY = 'empresa';
+/** Resposta quando o modelo termina sem texto e sem pedir reapresentação. Também é o fallback do NiloService para texto vazio. */
+export const EMPTY_REPLY = 'Não consegui montar a resposta. Pode repetir?';
 const INVALID_COMPANY = 'Empresa inválida. Use um dos nomes da lista.';
 const CLAIM_LIMIT = `Já consultei ${MAX_COMPANIES_PER_TURN} empresas nesta mensagem. Peça ao usuário para escolher até ${MAX_COMPANIES_PER_TURN}.`;
 const UNAVAILABLE = 'Empresa indisponível agora.';
@@ -153,7 +164,7 @@ export class AgentOrchestrator {
       const ctx = await scope.context(company);
       if (ctx) contexts.set(company.companyId, ctx);
     }
-    const state: Omit<TurnResult, 'outcome' | 'usedCompanies' | 'focus'> = { memories: [], documents: [], closeAfterTurn: false, toolCallCount: 0, inputTokens: 0, outputTokens: 0 };
+    const state: Omit<TurnResult, 'outcome' | 'usedCompanies' | 'focus'> = { memories: [], documents: [], closeAfterTurn: false, representPending: false, toolCallCount: 0, inputTokens: 0, outputTokens: 0 };
     const finish = (outcome: TurnOutcome): TurnResult => ({ outcome, ...state, usedCompanies: scope.usedCompanies(), focus: scope.nextFocus() });
     if (!contexts.size) return finish({ kind: 'REPLY', text: NO_CONTEXT });
 
@@ -170,7 +181,13 @@ export class AgentOrchestrator {
       ? functionTool(tool)
       : functionTool(tool, withCompany(tool.parameters, tool.sendsDocument ? labels : [...labels, ALL_COMPANIES]));
     const propose = writes.size ? proposeTool([...writes.values()]) : null;
-    const tools = [...[...reads.values()].map(modelTool), ...(propose ? [scope.multi ? { ...propose, parameters: withCompany(propose.parameters, labels) } : propose] : [])];
+    // D6: só com proposta pendente e confirmação por texto (WAHA). Botões (Meta) já têm Confirmar no próprio resumo.
+    const offersRepresent = input.pendingSummaries.length > 0 && anyContext.confirmation === 'TEXT';
+    const tools = [
+      ...[...reads.values()].map(modelTool),
+      ...(propose ? [scope.multi ? { ...propose, parameters: withCompany(propose.parameters, labels) } : propose] : []),
+      ...(offersRepresent ? [REPRESENT_TOOL] : []),
+    ];
     const instructions = buildInstructions({
       companies: scope.companies.map((company) => ({ label: company.label, today: (contexts.get(company.companyId) ?? anyContext).today })),
       focus: scope.focus?.label ?? null, canWrite: writes.size > 0, pendingSummaries: input.pendingSummaries,
@@ -219,7 +236,7 @@ export class AgentOrchestrator {
     };
 
     // Fechar a conversa agora deixaria os botões das propostas sem efeito.
-    const proposalsResult = (): TurnResult => ({ outcome: { kind: 'PROPOSALS', items: proposals }, ...state, closeAfterTurn: false, usedCompanies: scope.usedCompanies(), focus: scope.nextFocus() });
+    const proposalsResult = (): TurnResult => ({ outcome: { kind: 'PROPOSALS', items: proposals }, ...state, closeAfterTurn: false, representPending: false, usedCompanies: scope.usedCompanies(), focus: scope.nextFocus() });
 
     // O orçamento cresce com cada proposta criada: uma proposta por empresa, no máximo 5 (claim e trava de duplicidade).
     for (let step = 0; step < MAX_STEPS + proposals.length; step++) {
@@ -235,7 +252,9 @@ export class AgentOrchestrator {
           if (text) this.logger.log({ event: 'nero_proposal_followup_text', runId: anyContext.runId, length: text.length });
           return proposalsResult();
         }
-        return finish({ kind: 'REPLY', text: response.outputText.trim() || 'Não consegui montar a resposta. Pode repetir?' });
+        // D6: com reapresentação pedida, o texto vazio é legítimo; o NiloService põe o prefixo fixo antes do resumo (R1.5.3).
+        const text = response.outputText.trim();
+        return finish({ kind: 'REPLY', text: text || (state.representPending ? '' : EMPTY_REPLY) });
       }
 
       for (const call of calls) {
@@ -264,6 +283,13 @@ export class AgentOrchestrator {
           }
           state.memories.push(memory(company, `Proposta recusada pelo sistema: ${describeCause(result.cause)}`));
           reply({ ok: false, motivo: result.cause });
+          continue;
+        }
+
+        if (name === REPRESENT_TOOL_NAME && offersRepresent) {
+          state.representPending = true;
+          this.logger.log({ event: 'nero_represent_requested', runId: anyContext.runId });
+          reply({ ok: true });
           continue;
         }
 
