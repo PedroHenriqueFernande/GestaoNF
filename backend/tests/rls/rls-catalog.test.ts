@@ -28,7 +28,7 @@ describe('F1: catálogo de RLS', () => {
     expect(await catalogProblems(env.client)).toEqual([]);
   });
   it('contagem de protegidas desta Spec', () => {
-    expect(RLS_CATALOG.filter((entry) => entry.state === 'protegida').map((entry) => entry.table).sort()).toEqual(['account_members', 'account_subscriptions', 'accounts', 'companies', 'company_users', 'customers', 'service_municipal_tax_codes', 'services']);
+    expect(RLS_CATALOG.filter((entry) => entry.state === 'protegida').map((entry) => entry.table).sort()).toEqual(['account_members', 'account_subscriptions', 'accounts', 'companies', 'company_users', 'customers', 'service_municipal_tax_codes', 'services', 'user_invitation_companies', 'user_invitations', 'user_management_commands', 'user_management_events']);
   });
   it('pendentes iguais ao limite, que só diminui (M4)', () => {
     expect(RLS_CATALOG.filter((entry) => entry.state === 'pendente')).toHaveLength(PENDING_LIMIT);

@@ -1,0 +1,32 @@
+[
+  [
+    "Bitmap Heap Scan companies",
+    "Bitmap Index Scan (companies_account_id_id_uq)",
+    "Index Scan accounts (accounts_pkey)",
+    "Bitmap Heap Scan companies",
+    "Bitmap Index Scan (companies_pkey)",
+    "Bitmap Index Scan (companies_account_id_id_uq)",
+    "Index Scan account_subscriptions (account_subscriptions_pkey)",
+    "Index Scan accounts (accounts_owner_idx)",
+    "Bitmap Heap Scan companies",
+    "Bitmap Index Scan (companies_pkey)",
+    "Bitmap Index Scan (companies_account_id_id_uq)",
+    "Bitmap Heap Scan companies",
+    "Bitmap Index Scan (companies_pkey)",
+    "Bitmap Index Scan (companies_account_id_id_uq)",
+    "Index Scan company_users (company_users_pk)",
+    "Index Only Scan companies (companies_account_id_id_uq)",
+    "Bitmap Heap Scan user_invitation_companies",
+    "Bitmap Index Scan (user_invitation_companies_company_idx)",
+    "Index Scan user_invitations (user_invitations_pkey)",
+    "Index Scan company_users (company_users_pk)",
+    "Index Only Scan companies (companies_account_id_id_uq)",
+    "Index Scan users (users_pkey)"
+  ],
+  [
+    "Index Scan user_invitations (user_invitations_token_hash_unique)"
+  ],
+  [
+    "Index Scan user_invitations (user_invitations_token_hash_unique)"
+  ]
+]

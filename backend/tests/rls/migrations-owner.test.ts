@@ -58,6 +58,16 @@ describe('F8: banco gerenciado simulado', () => {
           ];
         });
         expect(resolved).toEqual([{ invitation_id: invite.id, account_id: acc.id }, { form_id: form.id, company_id: co.id }]);
+        // T-C3 (Spec 02, R2): com FORCE e dono sem superusuário, app_resolve_invitation enxerga o convite pela policy _owner_definer.
+        // Convite próprio, com outro token e e-mail: o token_hash é único e o do bloco acima já usa o valor de 'f'.
+        const c3Token = 'e'.repeat(64);
+        const [c3Invite] = await inspector.unsafe(`insert into user_invitations (account_id, invited_name, email_normalized, created_by_user_id, token_hash, expires_at)
+          values ($1, 'Convidado F8 C3', 'convidado-f8-c3@example.test', $2, $3, now() + interval '1 day') returning id`, [acc.id, u.id, c3Token]);
+        const c3 = await appRole.begin(async (tx) => {
+          await tx.unsafe(contextSql({ kind: 'public', userId: null, companyIds: [] }));
+          return tx.unsafe('select invitation_id, account_id from public.app_resolve_invitation($1)', [c3Token]);
+        });
+        expect(c3).toEqual([{ invitation_id: c3Invite.id, account_id: acc.id }]);
       } finally { await appRole.end(); }
     } finally {
       await owner.end(); await inspector.end();

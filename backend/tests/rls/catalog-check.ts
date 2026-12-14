@@ -42,15 +42,33 @@ export const VINCULOS_POLICIES: Readonly<Record<string, readonly ExpectedPolicy[
   account_members: [{ name: 'account_members_app', cmd: 'SELECT', role: 'gestaonf_app', qual: MEMBERS_READ, check: null }, ...writes('account_members', MEMBERS_WRITE), system('account_members')],
 };
 
-function vinculosProblems(table: string, owner: string, own: { name: string; roles: string[]; cmd: string; permissive: string; qual: string | null; check: string | null }[]): string[] {
-  const expected = VINCULOS_POLICIES[table] ?? [];
+/** Spec 02, R3: forma guardada em pg_policies. O INSERT de eventos tem o mesmo texto de SUBS_WRITE (contratação do contexto ou do titular). */
+const RA = '( SELECT app_account_ids_required() AS app_account_ids_required)::uuid[]';
+const BY_ACCOUNT = `(account_id = ANY (${RA}))`;
+const appPolicy = (t: string, suffix: string, cmd: string, qual: string | null, check: string | null): ExpectedPolicy =>
+  ({ name: `${t}_app${suffix}`, cmd, role: 'gestaonf_app', qual, check });
+
+export const CONTRATACAO_POLICIES: Readonly<Record<string, readonly ExpectedPolicy[]>> = {
+  user_invitations: [appPolicy('user_invitations', '', 'SELECT', BY_ACCOUNT, null), appPolicy('user_invitations', '_insert', 'INSERT', null, BY_ACCOUNT),
+    appPolicy('user_invitations', '_update', 'UPDATE', BY_ACCOUNT, BY_ACCOUNT), system('user_invitations'), ownerRead('user_invitations')],
+  user_invitation_companies: [appPolicy('user_invitation_companies', '', 'SELECT', BY_ACCOUNT, null), appPolicy('user_invitation_companies', '_insert', 'INSERT', null, BY_ACCOUNT),
+    appPolicy('user_invitation_companies', '_delete', 'DELETE', BY_ACCOUNT, null), system('user_invitation_companies')],
+  user_management_commands: [appPolicy('user_management_commands', '', 'SELECT', BY_ACCOUNT, null), appPolicy('user_management_commands', '_insert', 'INSERT', null, BY_ACCOUNT),
+    system('user_management_commands')],
+  user_management_events: [appPolicy('user_management_events', '', 'SELECT', BY_ACCOUNT, null), appPolicy('user_management_events', '_insert', 'INSERT', null, SUBS_WRITE),
+    system('user_management_events')],
+};
+
+function expectedPolicyProblems(expected: Readonly<Record<string, readonly ExpectedPolicy[]>>, rule: string, spec: string, table: string, owner: string,
+  own: { name: string; roles: string[]; cmd: string; permissive: string; qual: string | null; check: string | null }[]): string[] {
+  const policies = expected[table] ?? [];
   const problems: string[] = [];
-  if (own.length !== expected.length) problems.push(`policies diferentes da R8 (Spec 01): ${table}`);
-  for (const policy of expected) {
+  if (own.length !== policies.length) problems.push(`policies diferentes da ${rule} (${spec}): ${table}`);
+  for (const policy of policies) {
     const found = own.find((row) => row.name === policy.name);
     const role = policy.role === 'owner' ? owner : policy.role;
     if (!found || found.cmd !== policy.cmd || found.permissive !== 'PERMISSIVE' || found.roles.join() !== role || canonical(found.qual) !== policy.qual || canonical(found.check) !== policy.check) {
-      problems.push(`policy fora da R8: ${policy.name}`);
+      problems.push(`policy fora da ${rule}: ${policy.name}`);
     }
   }
   return problems;
@@ -86,7 +104,8 @@ export async function catalogProblems(admin: Sql | TransactionSql): Promise<stri
         if (app && (app.roles.join() !== 'gestaonf_app' || app.cmd !== 'ALL' || app.permissive !== 'PERMISSIVE' || canonical(app.qual) !== COMPANY_POLICY_EXPR || canonical(app.check) !== COMPANY_POLICY_EXPR)) problems.push(`policy _app fora do padrão: ${entry.table}`);
         if (system && (system.roles.join() !== 'gestaonf_system' || system.cmd !== 'ALL' || system.permissive !== 'PERMISSIVE' || system.qual !== 'true' || system.check !== 'true')) problems.push(`policy _system fora do padrão: ${entry.table}`);
       }
-      if (entry.mode === 'vinculos') problems.push(...vinculosProblems(entry.table, table.owner, own));
+      if (entry.mode === 'vinculos') problems.push(...expectedPolicyProblems(VINCULOS_POLICIES, 'R8', 'Spec 01', entry.table, table.owner, own));
+      if (entry.mode === 'contratacao') problems.push(...expectedPolicyProblems(CONTRATACAO_POLICIES, 'R3', 'Spec 02', entry.table, table.owner, own));
     }
     for (const role of ROLES) if (!grants.find((grant) => grant.table === entry.table && grant.role === role)?.ok) problems.push(`sem DML para ${role}: ${entry.table}`);
   }

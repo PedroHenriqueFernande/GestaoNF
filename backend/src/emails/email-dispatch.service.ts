@@ -64,6 +64,26 @@ export class EmailDispatchService {
     return member;
   }
 
+  /**
+   * R8 (Spec RLS 02): convite e empresas alvo lidos fora da transação do claim, no contexto da contratação da empresa da linha
+   * (origem R4g). Nulo quando não dá para ler no contexto certo; o claim cancela sem enviar (falha fechada).
+   * Invariante: users.service.ts enfileira o convite com company_id de uma empresa do próprio convite, da mesma contratação.
+   */
+  private async invitationState(row: { invitationId: string | null; companyId: string | null; createdByUserId: string | null }) {
+    const { invitationId, companyId, createdByUserId: authorId } = row;
+    if (!invitationId || !companyId) return null;
+    const [company] = await runWithContext({ kind: 'job', userId: authorId, companyIds: [companyId] }, () =>
+      this.database.db.select({ accountId: companies.accountId }).from(companies).where(eq(companies.id, companyId)));
+    if (!company) return null;
+    return runWithContext({ kind: 'job', userId: authorId, companyIds: [], accountIds: [company.accountId] }, () =>
+      this.database.db.transaction(async tx => {
+        const [invite] = await tx.select().from(userInvitations).where(eq(userInvitations.id, invitationId));
+        if (!invite) return null;
+        const targets = await tx.select({ id: userInvitationCompanies.companyId }).from(userInvitationCompanies).where(eq(userInvitationCompanies.invitationId, invitationId));
+        return { invite, targets };
+      }));
+  }
+
   async dispatchOne() {
     if (!this.provider.config.enabled) return;
     const claimed = await this.database.db.transaction(async tx => {
@@ -78,8 +98,9 @@ export class EmailDispatchService {
         await tx.update(emailMessages).set({ sendStatus: 'CANCELED', encryptedPayload: null, encryptionKeyId: null, leaseToken: null, leaseUntil: null, updatedAt: now }).where(eq(emailMessages.id, row.id)); return null;
       };
       if (row.invitationId) {
-        const [invite] = await tx.select().from(userInvitations).where(eq(userInvitations.id, row.invitationId));
-        const targets = await tx.select({ id: userInvitationCompanies.companyId }).from(userInvitationCompanies).where(eq(userInvitationCompanies.invitationId, row.invitationId));
+        const state = await this.invitationState(row);
+        if (!state) return cancel();
+        const { invite, targets } = state;
         const usable = targets.length ? await this.usableCompanies(targets.map(t => t.id), row.createdByUserId) : [];
         if (!invite || invite.status !== 'PENDING' || invite.version !== row.invitationVersion || invite.expiresAt <= now || !targets.length || usable.length !== targets.length) return cancel();
       }

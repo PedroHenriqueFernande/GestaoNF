@@ -22,6 +22,7 @@ const SYSTEM_ALLOWLIST = new Set([
   'scripts/db-bootstrap-roles.ts',            // lê nome e senha do papel
   'scripts/users-preflight.ts', 'scripts/whatsapp-cutover.ts', // scripts de operador (R18)
   'src/fiscal/accountant-xml-candidates.ts',  // varredura do XML ao contador (Spec RLS 01, R25 e R29)
+  'src/users/invitation-expiry-candidates.ts', // varredura de convites vencidos (Spec 02, R7)
 ]);
 
 describe('F2: uso do pool system', () => {
@@ -90,7 +91,8 @@ describe('Planos e Cobrança: acesso às tabelas de billing (Spec Planos 11.6)',
 describe('Spec 01: T-L8, origem de accountIds (R4)', () => {
   it('accountIds não vazio só nos arquivos da allowlist', () => {
     const ACCOUNT_IDS_ALLOWLIST = new Set([
-      'src/users/users.service.ts',           // R4a (asOwner), R4c (convite), R4e (expireDue)
+      'src/users/users.service.ts',           // R4a (asOwner), R4c (convite), R4e (contratação devolvida pela varredura no system)
+      'src/emails/email-dispatch.service.ts', // R4g (contratação da empresa da linha de convite)
       'src/companies/companies.service.ts',   // R4d (passo 2 da criação)
       'src/assistant/actions/action.service.ts', // R4b (Actor titular)
       'src/accounts/accounts.service.ts',     // R4f (applySubscription)

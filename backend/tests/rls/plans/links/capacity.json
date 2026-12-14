@@ -20,6 +20,7 @@
     "Index Scan company_users (company_users_pk)",
     "Index Only Scan companies (companies_account_id_id_uq)",
     "Index Scan users (users_pkey)",
-    "Index Only Scan user_invitation_companies (user_invitation_companies_company_idx)"
+    "Bitmap Heap Scan user_invitation_companies",
+    "Bitmap Index Scan (user_invitation_companies_company_idx)"
   ]
 ]

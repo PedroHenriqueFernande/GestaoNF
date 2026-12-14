@@ -8,6 +8,20 @@ import type { AccountDb, AccountTx } from '../accounts/account-policy.js';
 export const MAX_COMPANIES_PER_USER = 10;
 export const USER_COMPANY_LIMIT_CODE = 'USER_COMPANY_LIMIT_REACHED';
 
+/** Spec RLS 02, R11: um convite não pode prometer mais empresas do que um usuário pode ter. */
+export const INVITATION_COMPANY_LIMIT_CODE = 'INVITATION_COMPANY_LIMIT';
+
+export function invitationCompanyLimitMessage(): string {
+  return `Um convite pode incluir no máximo ${MAX_COMPANIES_PER_USER} empresas, o limite atual por usuário.`;
+}
+
+/** R11 e R12: sem banco; conta empresas distintas. Chamada no serviço (não no Zod) para dar 409 com a mensagem. */
+export function assertInvitationCompanyLimit(companyIds: readonly string[]): void {
+  if (new Set(companyIds).size > MAX_COMPANIES_PER_USER) {
+    throw new ConflictException({ statusCode: 409, code: INVITATION_COMPANY_LIMIT_CODE, limit: MAX_COMPANIES_PER_USER, message: invitationCompanyLimitMessage() });
+  }
+}
+
 /** Quem recebe a mensagem (R24): quem cria a própria empresa, quem aceita o convite ou o titular incluindo empresas num membro. */
 export type CompanyLimitAudience = 'create' | 'accept' | 'member';
 

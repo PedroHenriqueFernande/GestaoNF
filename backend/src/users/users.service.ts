@@ -13,7 +13,8 @@ import { AccountsService } from '../accounts/accounts.service.js';
 import { assertCompaniesOperational, type AccountTx } from '../accounts/account-policy.js';
 import { AuthService } from '../auth/auth.service.js';
 import { EmailsService } from '../emails/emails.service.js';
-import { assertCompanyLimit } from '../permissions/company-limit.js';
+import { InvitationExpiryCandidates } from './invitation-expiry-candidates.js';
+import { assertCompanyLimit, assertInvitationCompanyLimit } from '../permissions/company-limit.js';
 import type { createInvitationSchema, InvitationAccessInput, MemberAccessInput, userListSchema } from './users.schemas.js';
 
 type Invitation = typeof userInvitations.$inferSelect;
@@ -83,7 +84,7 @@ const ROSTER_FILTER: Record<RosterFilter['situation'], readonly RosterSituation[
 
 @Injectable()
 export class UsersService {
-  constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(AccountsService) private readonly accountService: AccountsService, @Inject(EmailsService) private readonly emails: EmailsService, @Inject(AuthService) private readonly auth: AuthService) {}
+  constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(AccountsService) private readonly accountService: AccountsService, @Inject(EmailsService) private readonly emails: EmailsService, @Inject(AuthService) private readonly auth: AuthService, @Inject(InvitationExpiryCandidates) private readonly expiryCandidates: InvitationExpiryCandidates) {}
 
   private readonly logger = new Logger(UsersService.name);
 
@@ -178,6 +179,7 @@ export class UsersService {
   }
   create(accountId: string, actor: string, input: z.output<typeof createInvitationSchema>, key: string) {
     return this.command(accountId, actor, key, 'INVITE', input, async (tx, { account }) => {
+      assertInvitationCompanyLimit(input.companyIds); // R11 e R12: depois da titularidade e da idempotência
       const access: Access = { roleLabel: input.roleLabel, permissions: requireValidPermissions(input.permissions) };
       const destinations = await this.selected(tx, accountId, input.companyIds);
       await assertCompaniesOperational(tx, input.companyIds);
@@ -243,6 +245,7 @@ export class UsersService {
     return this.command(accountId, actor, key, 'INVITATION_ACCESS', { id, ...input }, async (tx, { account }) => {
       const invite = await this.invitation(tx, accountId, id, input.version);
       if (invite.status !== 'PENDING') throw new GoneException('Convite não está pendente');
+      assertInvitationCompanyLimit(input.companyIds); // R11 e R13: 404 e 410 vêm antes
       const access: Access = { roleLabel: input.roleLabel, permissions: requireValidPermissions(input.permissions) };
       const current = (await tx.select({ id: userInvitationCompanies.companyId }).from(userInvitationCompanies).where(eq(userInvitationCompanies.invitationId, id))).map(c => c.id).sort();
       const companiesChanged = current.join() !== input.companyIds.join();
@@ -602,9 +605,8 @@ export class UsersService {
     }));
   }
   async expireDue() {
-    const candidates = await this.database.db.selectDistinct({ accountId: userInvitations.accountId }).from(userInvitations).where(and(eq(userInvitations.status, 'PENDING'), lte(userInvitations.expiresAt, new Date()))).limit(50);
-    // R18: uma transação por contratação, no contexto de job dela (origem R4e; a varredura vai para o system na Spec 02).
-    for (const c of candidates) await runWithContext({ kind: 'job', userId: null, companyIds: [], accountIds: [c.accountId] }, () =>
-      this.database.db.transaction(async tx => { await tx.select().from(accounts).where(eq(accounts.id, c.accountId)).for('update'); await this.expireInTx(tx, c.accountId); }));
+    // R7 (Spec RLS 02): varredura no system; cada contratação numa transação própria no contexto de job dela (origem R4e).
+    for (const accountId of await this.expiryCandidates.dueAccounts()) await runWithContext({ kind: 'job', userId: null, companyIds: [], accountIds: [accountId] }, () =>
+      this.database.db.transaction(async tx => { await tx.select().from(accounts).where(eq(accounts.id, accountId)).for('update'); await this.expireInTx(tx, accountId); }));
   }
 }
