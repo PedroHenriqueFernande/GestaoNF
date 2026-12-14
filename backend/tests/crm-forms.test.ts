@@ -1,4 +1,4 @@
-import { withCallerContext, type InContext } from './rls/context-kit.js';
+import { asCompany, withCallerContext, type InContext } from './rls/context-kit.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { INestApplicationContext } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -108,7 +108,9 @@ describe('edição, exclusão e listagem', () => {
     await forms.remove(ctx(), form.id, form.version);
     expect((await forms.list(ctx(), formListSchema.parse({}))).items.map(({ id }) => id)).not.toContain(form.id);
     await expect(forms.get(ctx(), form.id)).rejects.toMatchObject({ status: 404 });
-    expect((await forms.options([seed.companyId])).items).toContainEqual(expect.objectContaining({ id: form.id, deleted: true }));
+    // R15: `options` recebe só as empresas do filtro; em produção o guard abre o contexto do usuário, aqui o teste o abre.
+    const options = await asCompany(seed.companyId, seed.ownerId, () => forms.options([seed.companyId]));
+    expect(options.items).toContainEqual(expect.objectContaining({ id: form.id, deleted: true }));
   });
   it('restringe detalhe, edição e exclusão à empresa', async () => {
     const form = await create('Isolado');

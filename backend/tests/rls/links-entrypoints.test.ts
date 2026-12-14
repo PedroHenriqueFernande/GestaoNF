@@ -17,7 +17,7 @@ import { LeadCaptureService } from '../../src/crm/lead-capture.service.js';
 import { createMeetingSchema } from '../../src/crm/meeting.schemas.js';
 import { MeetingReminderService } from '../../src/crm/meeting-reminder.service.js';
 import { MeetingsService } from '../../src/crm/meetings.service.js';
-import { CompanyLogoService } from '../../src/companies/company-logo.service.js';
+import { CompanyLogoCleanupService } from '../../src/companies/company-logo-cleanup.js';
 import type { R2StorageService } from '../../src/files/r2-storage.service.js';
 import type { NfseEventProcessorService } from '../../src/fiscal/nfse-event-processor.service.js';
 import type { NfseProcessorService } from '../../src/fiscal/nfse-processor.service.js';
@@ -105,10 +105,10 @@ describe('R25: limpeza de logo', () => {
     });
     const seen: unknown[] = [];
     const storage = { enabled: true, remove: vi.fn(async () => { seen.push(currentContext()); }) };
-    expect(await new CompanyLogoService(database, storage as unknown as R2StorageService).cleanup()).toEqual({ cleaned: 1, failed: 0 });
-    // O mock registra o contexto em que cada remoção do R2 acontece: dentro da transação da empresa do arquivo.
+    expect(await new CompanyLogoCleanupService(new SystemDatabaseService(roleClientsOf(env.db).systemClient), storage as unknown as R2StorageService).run()).toEqual({ cleaned: 1, failed: 0 });
+    // Spec 04, R4: a limpeza do logo saiu da R25 por item e roda no system, com o R2 fora de transação.
     expect(seen.length).toBeGreaterThan(0);
-    for (const context of seen) expect(context).toMatchObject({ kind: 'job', userId: null, companyIds: [m.a1] });
+    for (const context of seen) expect(context).toBeUndefined();
     const [row] = await env.db.select().from(s.companyLogoFiles).where(eq(s.companyLogoFiles.id, id));
     expect(row.status).toBe('DELETED');
     expect(row.objectDeletedAt).not.toBeNull();

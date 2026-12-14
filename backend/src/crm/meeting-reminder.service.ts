@@ -1,17 +1,19 @@
 import { companyOperational } from '../accounts/account-policy.js';
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { companies, companyUsers, crmMeetingReminderOccurrences as occurrences, crmMeetingReminders as rules, crmMeetings, userNotifications, users } from '@gestaonf/database/schema';
-import { and, asc, count, desc, eq, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, isNull, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.module.js';
 import { runWithContext } from '../database/tenant-context.js';
 import { CrmPolicyService } from './crm-policy.service.js';
+import { MeetingReminderCandidates } from './meeting-reminder-candidates.js';
 import type { CrmContext } from './crm.schemas.js';
 import type { CrmDb, CrmTx } from './crm-normalization.js';
 
 type Meeting = typeof crmMeetings.$inferSelect;
 @Injectable()
 export class MeetingReminderService {
-  constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(CrmPolicyService) private readonly policy: CrmPolicyService) {}
+  constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(CrmPolicyService) private readonly policy: CrmPolicyService,
+    @Inject(MeetingReminderCandidates) private readonly candidates: MeetingReminderCandidates) {}
 
   async ruleMinutes(db: CrmDb, meeting: Meeting) {
     const rows = await db.select({ minutes: rules.minutesBefore }).from(rules).where(and(eq(rules.companyId, meeting.companyId), eq(rules.meetingId, meeting.id), eq(rules.active, true))).orderBy(asc(rules.minutesBefore));
@@ -34,8 +36,7 @@ export class MeetingReminderService {
   }
 
   async dispatchDue(now = new Date(), limit = 100) {
-    const candidates = await this.database.db.select({ id: occurrences.id, meetingId: occurrences.meetingId, companyId: occurrences.companyId })
-      .from(occurrences).where(and(eq(occurrences.status, 'PENDING'), lte(occurrences.remindAt, now))).orderBy(asc(occurrences.remindAt), asc(occurrences.id)).limit(limit);
+    const candidates = await this.candidates.dueOccurrences(now, limit);
     const stats = { delivered: 0, canceled: 0, expired: 0 };
     for (const candidate of candidates) {
       // R25 (Spec RLS 01): uma transação por ocorrência, no contexto de job da empresa da linha.

@@ -62,6 +62,13 @@ export class FormSubmissionService {
     return row;
   }
 
+  /** Spec RLS 04, R1b: o envio resolve o slug como antes da 04 (sem filtrar excluídos), pelo DEFINER e sem empresa no contexto. */
+  private async submissionForm(slug: string): Promise<FormReference | undefined> {
+    const [row] = await runWithContext({ kind: 'public', userId: null, companyIds: [] }, () =>
+      this.database.db.execute<{ form_id: string; company_id: string }>(sql`select form_id, company_id from public.app_resolve_submission_form(${slug})`));
+    return row && { id: row.form_id, companyId: row.company_id };
+  }
+
   async view(slug: string) {
     if (!SLUG_PATTERN.test(slug)) throw formNotFound();
     const form = await this.publicForm(slug);
@@ -111,8 +118,8 @@ export class FormSubmissionService {
     const key = parsePublic(submissionKey, rawKey).toLowerCase();
     await this.throttle.check(`form-submit:ip:${ip}`, 30, 900, 'form-submit:ip');
     if (!SLUG_PATTERN.test(slug)) throw formNotFound();
-    const [ref] = await this.database.db.select({ id: crmForms.id, companyId: crmForms.companyId })
-      .from(crmForms).where(eq(crmForms.slug, slug)).limit(1);
+    // Spec RLS 04, R1b: slug pelo DEFINER, inclusive formulário excluído (o replay de envio aceito continua 200; envio novo dá 404 no submitInTx).
+    const ref = await this.submissionForm(slug);
     if (!ref) throw formNotFound();
     await this.throttle.check(`form-submit:ip:${ip}:form:${ref.id}`, 10, 900, 'form-submit:ip-form');
     await this.throttle.check(`form-submit:form:${ref.id}`, 500, 3600, 'form-submit:form');

@@ -1,6 +1,6 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { companies, crmForms, crmLeadEntries } from '@gestaonf/database/schema';
-import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, like, max, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, max, or, sql } from 'drizzle-orm';
 import { violatedConstraint } from '../common/validate.js';
 import { CompanyLogoService } from '../companies/company-logo.service.js';
 import { DatabaseService } from '../database/database.module.js';
@@ -37,7 +37,8 @@ export class FormsService {
   private async freeSlug(db: CrmDb, base: string) {
     // O sufixo pode truncar a base. Busca por um prefixo comum a todos os candidatos.
     const prefix = withSuffix(base, Number.MAX_SAFE_INTEGER).replace(/-\d+$/, '');
-    const rows = await db.select({ slug: crmForms.slug }).from(crmForms).where(like(crmForms.slug, `${prefix}%`));
+    // Spec RLS 04, R1: slugs de todas as empresas pela função DEFINER (unicidade global; o RLS de crm_forms esconderia os outros).
+    const rows = await db.execute<{ slug: string }>(sql`select app_form_slugs_taken as slug from public.app_form_slugs_taken(${prefix})`);
     const taken = new Set(rows.map(({ slug }) => slug));
     const free = (slug: string) => !taken.has(slug) && !RESERVED_FORM_SLUGS.has(slug);
     if (free(base)) return base;

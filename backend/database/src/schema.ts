@@ -448,6 +448,9 @@ export const companyLogoFiles = pgTable('company_logo_files', {
   deletedAt: timestamp('deleted_at', { withTimezone: true }),
   stagingCleanedAt: timestamp('staging_cleaned_at', { withTimezone: true }),
   objectDeletedAt: timestamp('object_deleted_at', { withTimezone: true }),
+  /** Spec RLS 04, R6: lease de operação no arquivo (envio e limpeza), como put_lease_* de stored_files. */
+  leaseToken: uuid('lease_token'),
+  leaseUntil: timestamp('lease_until', { withTimezone: true }),
   ...timestamps,
 }, t => [
   unique('company_logo_files_company_id_id_uq').on(t.companyId, t.id),

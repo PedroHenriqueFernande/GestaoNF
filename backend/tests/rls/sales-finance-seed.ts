@@ -5,7 +5,7 @@ import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { Module } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import type { Sql, TransactionSql } from 'postgres';
+import type { Sql } from 'postgres';
 import { expect, vi } from 'vitest';
 import * as s from '@gestaonf/database/schema';
 import { AuthModule } from '../../src/auth/auth.module.js';
@@ -17,6 +17,7 @@ import { SalesModule } from '../../src/sales/sales.module.js';
 import { createHttpApp, type TestDb } from '../helpers/crm-test-env.js';
 import { AUTH_TEST_SECRET, issueTokensAtCurrentVersion } from '../helpers/auth-test-kit.js';
 import { seedPilot, seedSiblingCompany } from './pilot-seed.js';
+import { cloneRows } from './volume-kit.js';
 
 @Module({ imports: [AuthModule, SalesModule, FinanceModule, ReportsModule, FilesModule, CompaniesModule] })
 export class SalesFinanceFeature {}
@@ -129,12 +130,4 @@ export async function seedSalesFinanceVolume(client: Sql, plan: { companyId: str
     }
   });
   for (const table of SALES_FINANCE_TABLES) await client.unsafe(`vacuum analyze public."${table}"`);
-}
-
-/** Insere em `table` uma linha por linha de `from`, com as colunas de `overrides` trocadas por expressões SQL (r = linha-modelo, v = vol). */
-async function cloneRows(tx: TransactionSql, table: string, from: string, overrides: Record<string, string>) {
-  const columns = (await tx<{ name: string }[]>`select attname as name from pg_attribute where attrelid = ${`public.${table}`}::regclass
-    and attnum > 0 and not attisdropped and attgenerated = '' and attidentity = '' order by attnum`).map((row) => row.name);
-  const values = columns.map((column) => overrides[column] ?? `r."${column}"`);
-  await tx.unsafe(`insert into public."${table}" (${columns.map((c) => `"${c}"`).join(', ')}) select ${values.join(', ')} from ${from}`);
 }

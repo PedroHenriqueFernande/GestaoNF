@@ -59,11 +59,15 @@ export const CONTRATACAO_POLICIES: Readonly<Record<string, readonly ExpectedPoli
     system('user_management_events')],
 };
 
-/** Spec 03, R6: movimentos e comandos só com leitura e inclusão para o app (imutáveis no banco). */
+/** Spec 03 R6 e Spec 04 R8: movimentos, comandos e logs só com leitura e inclusão para o app (imutáveis no banco). */
 const movimento = (t: string): ExpectedPolicy[] => [appPolicy(t, '', 'SELECT', COMPANY_POLICY_EXPR, null),
   appPolicy(t, '_insert', 'INSERT', null, COMPANY_POLICY_EXPR), system(t)];
 export const MOVIMENTO_POLICIES: Readonly<Record<string, readonly ExpectedPolicy[]>> = Object.fromEntries(
-  ['receivable_movements', 'finance_manual_movements', 'finance_manual_commands'].map((t) => [t, movimento(t)]));
+  ['receivable_movements', 'finance_manual_movements', 'finance_manual_commands', 'crm_activities', 'crm_meeting_events', 'crm_proposal_events', 'crm_proposal_commands']
+    .map((t) => [t, movimento(t)]));
+
+/** Spec 04, R2: tabelas por empresa que um DEFINER do dono lê (com FORCE, exige <t>_owner_definer). */
+const COMPANY_OWNER_DEFINER = new Set(['crm_forms']);
 
 function expectedPolicyProblems(expected: Readonly<Record<string, readonly ExpectedPolicy[]>>, rule: string, spec: string, table: string, owner: string,
   own: { name: string; roles: string[]; cmd: string; permissive: string; qual: string | null; check: string | null }[]): string[] {
@@ -106,7 +110,11 @@ export async function catalogProblems(admin: Sql | TransactionSql): Promise<stri
       if (entry.mode === 'company') {
         const app = own.find((policy) => policy.name === `${entry.table}_app`);
         const system = own.find((policy) => policy.name === `${entry.table}_system`);
-        if (own.length !== 2 || !app || !system) problems.push(`policies diferentes de _app e _system: ${entry.table}`);
+        const definer = COMPANY_OWNER_DEFINER.has(entry.table);
+        const ownerPolicy = own.find((policy) => policy.name === `${entry.table}_owner_definer`);
+        if (own.length !== (definer ? 3 : 2) || !app || !system || (definer && !ownerPolicy)) problems.push(`policies diferentes de _app e _system: ${entry.table}`);
+        if (ownerPolicy && (ownerPolicy.cmd !== 'SELECT' || ownerPolicy.roles.join() !== table.owner || ownerPolicy.permissive !== 'PERMISSIVE'
+          || ownerPolicy.qual !== 'true' || ownerPolicy.check !== null)) problems.push(`policy _owner_definer fora do padrão: ${entry.table}`);
         if (app && (app.roles.join() !== 'gestaonf_app' || app.cmd !== 'ALL' || app.permissive !== 'PERMISSIVE' || canonical(app.qual) !== COMPANY_POLICY_EXPR || canonical(app.check) !== COMPANY_POLICY_EXPR)) problems.push(`policy _app fora do padrão: ${entry.table}`);
         if (system && (system.roles.join() !== 'gestaonf_system' || system.cmd !== 'ALL' || system.permissive !== 'PERMISSIVE' || system.qual !== 'true' || system.check !== 'true')) problems.push(`policy _system fora do padrão: ${entry.table}`);
       }

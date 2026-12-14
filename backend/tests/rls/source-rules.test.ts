@@ -24,6 +24,8 @@ const SYSTEM_ALLOWLIST = new Set([
   'src/fiscal/accountant-xml-candidates.ts',  // varredura do XML ao contador (Spec RLS 01, R25 e R29)
   'src/users/invitation-expiry-candidates.ts', // varredura de convites vencidos (Spec 02, R7)
   'src/files/file-cleanup.ts',                // varredura de arquivos (Spec RLS 03, R2)
+  'src/crm/meeting-reminder-candidates.ts',   // varredura de lembretes (Spec RLS 04, R3)
+  'src/companies/company-logo-cleanup.ts',    // varredura do logo (Spec RLS 04, R4)
 ]);
 
 describe('F2: uso do pool system', () => {
@@ -118,5 +120,13 @@ describe('Spec 01: T-L8, origem de accountIds (R4)', () => {
     expect(importers.filter((file) => !BILLING_CONTEXT_ALLOWLIST.has(file))).toEqual([]);
     // a allowlist não pode ficar com sobras: cada arquivo listado importa de fato
     expect([...BILLING_CONTEXT_ALLOWLIST].filter((file) => !importers.includes(file))).toEqual([]);
+  });
+});
+
+describe('R11 (Spec RLS 04): origem do contexto público', () => {
+  it("kind: 'public' só no formulário público e no aceite de convite", () => {
+    const PUBLIC_ALLOWLIST = new Set(['src/crm/form-submission.service.ts', 'src/users/users.service.ts']);
+    const offenders = ALL.filter((file) => /kind:\s*'public'/.test(read(file)) && !PUBLIC_ALLOWLIST.has(file));
+    expect(offenders).toEqual([]);
   });
 });

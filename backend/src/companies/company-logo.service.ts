@@ -1,15 +1,20 @@
 import { BadRequestException, ConflictException, GoneException, HttpException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { companies, companyLogoFiles } from '@gestaonf/database/schema';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { DatabaseService } from '../database/database.module.js';
-import { runWithContext } from '../database/tenant-context.js';
 import { COMPANY_LOGO_IMAGE, normalizeImage, type BeginImageUpload } from '../files/image-normalize.js';
+import { CLEANUP_GRACE_MS, R2_PUT_TIMEOUT_MS } from '../files/files.config.js';
 import { InvalidStoredContent, ObjectNotUploaded, R2StorageService } from '../files/r2-storage.service.js';
 import { presentMembership, requireMembershipPermission, resolveMemberships, runAsMember } from '../permissions/permission-resolver.js';
 
 export type LogoContext = { companyId: string; userId: string };
 type LogoFile = typeof companyLogoFiles.$inferSelect;
+
+/** Spec RLS 04, R5 e R6: um ator por arquivo (envio ou limpeza). Cobre leitura, normalização e duas gravações no R2. */
+export const LOGO_LEASE_MS = 3 * R2_PUT_TIMEOUT_MS + CLEANUP_GRACE_MS;
+export const logoLeaseFree = or(isNull(companyLogoFiles.leaseUntil), lte(companyLogoFiles.leaseUntil, sql`clock_timestamp()`))!;
 
 const UPLOAD_TTL_MS = 600_000;
 const READY_TTL_MS = 86_400_000;
@@ -70,43 +75,66 @@ export class CompanyLogoService {
 
   async complete(ctx: LogoContext, id: string) {
     this.storage.requireClient();
-    let rejection: string | null = null;
-    const result = await this.database.db.transaction(async tx => {
-      await requireMembershipPermission(tx, ctx.userId, ctx.companyId, 'company.edit', 'POST /companies/current/logo/uploads/:id/complete', 'write');
-      const [row] = await tx.select().from(companyLogoFiles).where(this.own(ctx, id)).for('update').limit(1);
+    await requireMembershipPermission(this.database.db, ctx.userId, ctx.companyId, 'company.edit', 'POST /companies/current/logo/uploads/:id/complete', 'write');
+    const claim = await this.acquireLease(ctx, id);
+    if ('done' in claim) return claim.done;
+    const { row, token, deadline } = claim;
+    const owned = and(eq(companyLogoFiles.id, row.id), eq(companyLogoFiles.leaseToken, token))!;
+    const release = () => this.database.db.update(companyLogoFiles).set({ leaseToken: null, leaseUntil: null }).where(owned);
+
+    let main: Awaited<ReturnType<typeof normalizeImage>>[0], thumb: Awaited<ReturnType<typeof normalizeImage>>[1];
+    try {
+      const head = await this.storage.head(row.bucket, row.stagingKey);
+      if (head.sizeBytes !== row.expectedBytes || head.mimeType !== row.inputMimeType || !head.etag) throw new InvalidStoredContent('Tipo ou tamanho diferente do declarado');
+      const read = await this.storage.read(row.bucket, row.stagingKey, head.etag, row.expectedBytes);
+      if (read.body.length !== row.expectedBytes || read.mimeType !== row.inputMimeType) throw new InvalidStoredContent('Upload incompleto ou alterado');
+      [main, thumb] = await normalizeImage(read.body, row.inputMimeType, COMPANY_LOGO_IMAGE);
+      // O temporário nunca é servido: as variantes aceitas vão para chaves próprias.
+      for (const [key, body, name] of [[row.objectKey, main.body, 'logo.webp'], [row.thumbObjectKey, thumb.body, 'logo-128.webp']] as const) {
+        const timeout = Math.min(R2_PUT_TIMEOUT_MS, deadline - Date.now());
+        if (timeout <= 0) throw new Error('lease_expired');
+        const signal = AbortSignal.timeout(timeout);
+        await this.storage.put(row.bucket, key, body, 'image/webp', name, signal);
+        signal.throwIfAborted();
+      }
+    } catch (error) {
+      if (error instanceof ObjectNotUploaded) { await release(); throw new ConflictException('A imagem ainda não chegou. Conclua o envio e tente novamente.'); }
+      if (error instanceof InvalidStoredContent) {
+        await this.database.db.update(companyLogoFiles).set({ status: 'REJECTED', leaseToken: null, leaseUntil: null, updatedAt: new Date() })
+          .where(and(owned, eq(companyLogoFiles.status, 'PENDING')));
+        this.logger.log({ event: 'company_logo_rejected', ...ctx, fileId: id, reason: error.message });
+        throw new BadRequestException(error.message);
+      }
+      await release();
+      this.unavailable('company_logo_complete', { ...ctx, fileId: id }, error);
+    }
+    const now = new Date();
+    const [saved] = await this.database.db.update(companyLogoFiles).set({ status: 'READY', mimeType: 'image/webp', sizeBytes: main.body.length,
+      width: main.width, height: main.height, sha256: createHash('sha256').update(main.body).digest('hex'), thumbSizeBytes: thumb.body.length,
+      thumbWidth: thumb.width, thumbHeight: thumb.height, readyAt: now, unattachedExpiresAt: new Date(now.getTime() + READY_TTL_MS), updatedAt: now,
+      leaseToken: null, leaseUntil: null,
+    }).where(and(owned, eq(companyLogoFiles.status, 'PENDING'),
+      gt(companyLogoFiles.leaseUntil, sql`clock_timestamp() + ${CLEANUP_GRACE_MS} * interval '1 millisecond'`))).returning();
+    if (!saved) this.unavailable('company_logo_complete', { ...ctx, fileId: id }, new Error('lease_lost'));
+    return { file: publicFile(saved), expiresAt: saved.unattachedExpiresAt!.toISOString() };
+  }
+
+  /** Mesmas respostas do complete anterior; a concorrente espera o lease como antes esperava a trava da linha (até R2_PUT_TIMEOUT_MS). */
+  private async acquireLease(ctx: LogoContext, id: string) {
+    const token = randomUUID(), waitUntil = Date.now() + R2_PUT_TIMEOUT_MS;
+    for (;;) {
+      const [row] = await this.database.db.select().from(companyLogoFiles).where(this.own(ctx, id)).limit(1);
       if (!row) throw new NotFoundException('Foto não encontrada');
       if (row.status === 'READY' && row.unattachedExpiresAt && row.unattachedExpiresAt <= new Date()) throw new GoneException(EXPIRED_READY);
-      if (row.status === 'READY' || row.status === 'ACTIVE') return { file: publicFile(row), expiresAt: row.unattachedExpiresAt?.toISOString() ?? null };
+      if (row.status === 'READY' || row.status === 'ACTIVE') return { done: { file: publicFile(row), expiresAt: row.unattachedExpiresAt?.toISOString() ?? null } };
       if (row.status !== 'PENDING' || row.uploadExpiresAt <= new Date()) throw new GoneException(EXPIRED_UPLOAD);
-      try {
-        const head = await this.storage.head(row.bucket, row.stagingKey);
-        if (head.sizeBytes !== row.expectedBytes || head.mimeType !== row.inputMimeType || !head.etag) throw new InvalidStoredContent('Tipo ou tamanho diferente do declarado');
-        const read = await this.storage.read(row.bucket, row.stagingKey, head.etag, row.expectedBytes);
-        if (read.body.length !== row.expectedBytes || read.mimeType !== row.inputMimeType) throw new InvalidStoredContent('Upload incompleto ou alterado');
-        const [main, thumb] = await normalizeImage(read.body, row.inputMimeType, COMPANY_LOGO_IMAGE);
-        // O temporário nunca é servido: as variantes aceitas vão para chaves próprias.
-        await this.storage.put(row.bucket, row.objectKey, main.body, 'image/webp', 'logo.webp');
-        await this.storage.put(row.bucket, row.thumbObjectKey, thumb.body, 'image/webp', 'logo-128.webp');
-        const now = new Date();
-        const [saved] = await tx.update(companyLogoFiles).set({ status: 'READY', mimeType: 'image/webp', sizeBytes: main.body.length, width: main.width, height: main.height,
-          sha256: createHash('sha256').update(main.body).digest('hex'), thumbSizeBytes: thumb.body.length, thumbWidth: thumb.width, thumbHeight: thumb.height,
-          readyAt: now, unattachedExpiresAt: new Date(now.getTime() + READY_TTL_MS), updatedAt: now }).where(eq(companyLogoFiles.id, row.id)).returning();
-        return { file: publicFile(saved), expiresAt: saved.unattachedExpiresAt!.toISOString() };
-      } catch (error) {
-        if (error instanceof ObjectNotUploaded) throw new ConflictException('A imagem ainda não chegou. Conclua o envio e tente novamente.');
-        if (error instanceof InvalidStoredContent) {
-          rejection = error.message;
-          await tx.update(companyLogoFiles).set({ status: 'REJECTED', updatedAt: new Date() }).where(eq(companyLogoFiles.id, row.id));
-          return null;
-        }
-        this.unavailable('company_logo_complete', { ...ctx, fileId: id }, error);
-      }
-    });
-    if (rejection) {
-      this.logger.log({ event: 'company_logo_rejected', ...ctx, fileId: id, reason: rejection });
-      throw new BadRequestException(rejection);
+      const [claimed] = await this.database.db.update(companyLogoFiles).set({
+        leaseToken: token, leaseUntil: sql`clock_timestamp() + ${LOGO_LEASE_MS} * interval '1 millisecond'`, updatedAt: new Date(),
+      }).where(and(this.own(ctx, id), eq(companyLogoFiles.status, 'PENDING'), gt(companyLogoFiles.uploadExpiresAt, sql`clock_timestamp()`), logoLeaseFree)).returning();
+      if (claimed?.leaseUntil) return { row: claimed, token, deadline: claimed.leaseUntil.getTime() - CLEANUP_GRACE_MS };
+      if (Date.now() >= waitUntil) this.unavailable('company_logo_complete', { ...ctx, fileId: id }, new Error('lease_busy'));
+      await delay(200);
     }
-    return result!;
   }
 
   private own(ctx: LogoContext, id: string) {
@@ -191,50 +219,6 @@ export class CompanyLogoService {
       this.logger.warn({ event: 'company_logo_public_read_failed' });
       return null;
     }
-  }
-
-  async cleanup(limit = 30) {
-    if (!this.storage.enabled) return { cleaned: 0, failed: 0 };
-    const due = sql`(
-      (${companyLogoFiles.stagingCleanedAt} is null and ${companyLogoFiles.uploadExpiresAt} < now() - interval '60 seconds') or
-      (${companyLogoFiles.objectDeletedAt} is null and (
-        ${companyLogoFiles.status} in ('REJECTED','EXPIRED','DELETING') or
-        (${companyLogoFiles.status} = 'PENDING' and ${companyLogoFiles.uploadExpiresAt} < now()) or
-        (${companyLogoFiles.status} = 'READY' and ${companyLogoFiles.unattachedExpiresAt} < now())
-      ))
-    )`;
-    const candidates = await this.database.db.select({ id: companyLogoFiles.id, companyId: companyLogoFiles.companyId }).from(companyLogoFiles).where(due).orderBy(companyLogoFiles.updatedAt).limit(limit);
-    let cleaned = 0, failed = 0;
-    for (const candidate of candidates) {
-      try {
-        // R25 (Spec RLS 01): cada arquivo é tratado no contexto de job da empresa dona dele (origem: linha lida).
-        const changed = await runWithContext({ kind: 'job', userId: null, companyIds: [candidate.companyId] }, () => this.database.db.transaction(async tx => {
-          const [row] = await tx.select().from(companyLogoFiles).where(and(eq(companyLogoFiles.id, candidate.id), due)).for('update', { skipLocked: true }).limit(1);
-          if (!row) return false;
-          // Não trava a empresa: evita inverter a ordem de travas do PUT (empresa → arquivo).
-          const [referenced] = await tx.select({ id: companies.id }).from(companies).where(and(eq(companies.id, row.companyId), eq(companies.logoId, row.id))).limit(1);
-          const time = new Date(), patch: Partial<typeof companyLogoFiles.$inferInsert> = { updatedAt: time };
-          // O PUT temporário pode ser reutilizado até vencer; só apaga depois do prazo + 1 minuto.
-          if (!row.stagingCleanedAt && row.uploadExpiresAt.getTime() + 60_000 < time.getTime()) { await this.storage.remove(row.bucket, row.stagingKey); patch.stagingCleanedAt = time; }
-          const expired = (row.status === 'PENDING' && row.uploadExpiresAt <= time) || (row.status === 'READY' && !!row.unattachedExpiresAt && row.unattachedExpiresAt <= time);
-          if (!referenced && !row.objectDeletedAt && (expired || ['REJECTED', 'EXPIRED', 'DELETING'].includes(row.status))) {
-            await this.storage.remove(row.bucket, row.thumbObjectKey);
-            await this.storage.remove(row.bucket, row.objectKey);
-            patch.objectDeletedAt = time;
-            if (row.status === 'DELETING') patch.status = 'DELETED';
-            else if (expired) patch.status = 'EXPIRED';
-          }
-          if (Object.keys(patch).length === 1) return false;
-          await tx.update(companyLogoFiles).set(patch).where(eq(companyLogoFiles.id, row.id));
-          return true;
-        }));
-        if (changed) cleaned++;
-      } catch (error) {
-        failed++;
-        this.logger.warn({ event: 'company_logo_cleanup_failed', fileId: candidate.id, errorType: error instanceof Error ? error.name : 'Unknown' });
-      }
-    }
-    return { cleaned, failed };
   }
 
   private unavailable(event: string, ids: Partial<LogoContext & { fileId: string }>, error: unknown): never {

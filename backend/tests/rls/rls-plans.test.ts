@@ -64,10 +64,7 @@ const PILOT: Record<string, PlanCase> = {
   'services-overview': { run: get('/services/overview?companyIds={A},{A2}', 'overview'), companies: () => [a, a2], tables: PILOT_TABLES },
   'customers-csv': { run: get('/reports/customers.csv', 'company'), companies: () => [a], tables: PILOT_TABLES },
 };
-/** Referência anterior ao RLS (R26): a Spec 04 compara com este snapshot ao ligar as tabelas dela. A 03 trocou a dela pelo F7 próprio (`sales-finance-plans.test.ts`), que compara com e sem RLS no mesmo banco, com volume. */
-const REFERENCE: Record<string, PlanCase> = {
-  'crm-overview-opportunities': { run: get('/crm/overview/opportunities?companyIds={A},{A2}', 'overview'), companies: () => [a, a2], tables: /\bcrm_opportunities\b/ },
-};
+// A referência da 00 (crm-overview-opportunities) foi consumida pelas Specs 03 e 04: o F7 de cada uma compara com e sem RLS.
 
 /**
  * Volume do F7 (R26): ~11 mil linhas em customers e services, 44 empresas, e ANALYZE. Com 3 linhas os índices empatam em
@@ -162,15 +159,6 @@ describe('F7: o RLS do piloto mantém o acesso por company_id (R26)', () => {
     }
     if (planCase.index) expect(plans.flatMap((plan) => (planCase.estimateFlip ? plan.withoutRls : plan.withRls)).join('\n')).toContain(planCase.index);
     matchSnapshot(`${PLANS}${name}.json`, stable(plans.map((plan) => plan.withRls)));
-  });
-});
-
-describe('F7: referência anterior ao RLS das próximas Specs', () => {
-  it.each(Object.keys(REFERENCE))('%s', async (name) => {
-    const planCase = REFERENCE[name];
-    const plans = [];
-    for (const query of await capturedFor(planCase)) plans.push(await planAsApp(roleClientsOf(env.db).appClient, contextOf(planCase.companies()), query));
-    matchSnapshot(`${PLANS}reference/${name}.json`, stable(plans));
   });
 });
 
