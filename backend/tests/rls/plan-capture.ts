@@ -71,3 +71,27 @@ export async function compareUnbounded(admin: Sql, appClient: Sql, context: Tena
     withRls: unboundedScans(await runWithContext(context, () => explainRoot(contextualClient(appClient), captured))),
   };
 }
+
+/**
+ * Spec 03, R11: páginas lidas (shared hit + read) pelo SQL executado com as configurações de produção, numa transação desfeita.
+ * Mede o trabalho, que não depende do desempate do planner entre Bitmap e Index Scan nem entre índices equivalentes.
+ */
+async function analyzedBuffers(sql: Sql, captured: RecordedQuery): Promise<number> {
+  type Buffers = { 'Shared Hit Blocks'?: number; 'Shared Read Blocks'?: number };
+  const rollback = new Error('rollback');
+  let plan: Buffers | undefined;
+  await sql.begin(async (tx) => {
+    const [row] = await tx.unsafe(`explain (analyze, buffers, format json) ${captured.query}`, captured.parameters as never[]);
+    plan = (row['QUERY PLAN'] as { Plan: Buffers }[])[0].Plan;
+    throw rollback;
+  }).catch((error: unknown) => { if (error !== rollback) throw error; });
+  return (plan?.['Shared Hit Blocks'] ?? 0) + (plan?.['Shared Read Blocks'] ?? 0);
+}
+
+/** O mesmo SQL executado como dono (sem RLS) e como gestaonf_app com o contexto da requisição. */
+export async function compareBuffers(admin: Sql, appClient: Sql, context: TenantContext, captured: RecordedQuery) {
+  return {
+    withoutRls: await analyzedBuffers(admin, captured),
+    withRls: await runWithContext(context, () => analyzedBuffers(contextualClient(appClient), captured)),
+  };
+}

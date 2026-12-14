@@ -28,15 +28,17 @@ type StoredFile = typeof storedFiles.$inferSelect;
 type ReceivedPutClaim = { file: StoredFile; lease: { token: string; deadline: number } | null };
 
 const PUT_RESULT_POLL_MS = 200;
-const PUT_LEASE_MS = R2_PUT_TIMEOUT_MS + CLEANUP_GRACE_MS;
-const databaseNow = sql`clock_timestamp()`;
+export const PUT_LEASE_MS = R2_PUT_TIMEOUT_MS + CLEANUP_GRACE_MS;
+/** Spec RLS 03, R3: a conclusão do upload lê (head e read) e grava (put) antes de finalizar, então o lease cobre dois I/O de R2. */
+const COMPLETE_LEASE_MS = 2 * R2_PUT_TIMEOUT_MS + CLEANUP_GRACE_MS;
+export const databaseNow = sql`clock_timestamp()`;
 /**
  * Chave do pedido de um arquivo descartado sem venda: liberada para o mesmo pedido poder guardar o arquivo de novo. Sem isso o
  * pedido seguinte encontraria a linha em DELETING (`previousUpload`) e o evento do arquivo ficaria envenenado. Só vale para arquivo
  * recebido pelo Nero (`staging_key` com o prefixo `nero/`): o envio da web mantém a chave e o replay da mesma Idempotency-Key segue Gone.
  */
 const releasedRequestKey = sql`CASE WHEN ${storedFiles.stagingKey} LIKE 'nero/%' THEN left(${storedFiles.requestKey}, 80) || ':released:' || ${storedFiles.id} ELSE ${storedFiles.requestKey} END`;
-const putLeaseAvailable = or(isNull(storedFiles.putLeaseUntil), lte(storedFiles.putLeaseUntil, databaseNow));
+export const putLeaseAvailable = or(isNull(storedFiles.putLeaseUntil), lte(storedFiles.putLeaseUntil, databaseNow));
 
 export function publicFile(row: StoredFile) {
   return { id: row.id, companyId: row.companyId, saleId: row.saleId, fileName: row.fileName, mimeType: row.mimeType, sizeBytes: row.sizeBytes ?? row.expectedBytes,
@@ -134,7 +136,7 @@ export class FilesService {
   }
 
   /** Disputa a reserva durável antes do PUT. Repetições observam o resultado sem segurar transação ou lock. */
-  private async acquireReceivedPut(record: StoredFile): Promise<ReceivedPutClaim> {
+  private async acquirePutLease(record: StoredFile, leaseMs = PUT_LEASE_MS): Promise<ReceivedPutClaim> {
     const token = randomUUID();
     const waitUntil = Date.now() + R2_PUT_TIMEOUT_MS;
     let current: StoredFile | undefined = record;
@@ -146,7 +148,7 @@ export class FilesService {
       if (!current.putLeaseUntil || current.putLeaseUntil.getTime() <= now) {
         if (current.expiresAt.getTime() <= now) break;
         const [claimed] = await this.database.db.update(storedFiles).set({
-          putLeaseToken: token, putLeaseUntil: sql`${databaseNow} + ${PUT_LEASE_MS} * interval '1 millisecond'`, updatedAt: databaseNow,
+          putLeaseToken: token, putLeaseUntil: sql`${databaseNow} + ${leaseMs} * interval '1 millisecond'`, updatedAt: databaseNow,
         }).where(and(
           eq(storedFiles.id, record.id), eq(storedFiles.status, 'PENDING'),
           gt(storedFiles.expiresAt, databaseNow), putLeaseAvailable,
@@ -200,7 +202,7 @@ export class FilesService {
       }).returning();
       return row;
     });
-    const { file, lease } = await this.acquireReceivedPut(record);
+    const { file, lease } = await this.acquirePutLease(record);
     if (!lease) return publicFile(file);
     const timeout = Math.min(R2_PUT_TIMEOUT_MS, lease.deadline - Date.now());
     if (timeout <= 0) throw new FileRejected('FAILED');
@@ -227,36 +229,54 @@ export class FilesService {
   }
 
   async complete(ctx: FileContext, id: string) {
-    await this.file(ctx, id, 'write'); this.storage.requireClient();
-    let rejection: string | null = null;
-    const result = await this.database.db.transaction(async tx => {
-      const row = await this.file(ctx, id, 'write', tx, true);
-      if (row.status === 'READY' && (!row.unattachedExpiresAt || row.unattachedExpiresAt.getTime() > Date.now())) return publicFile(row);
-      if (row.status !== 'PENDING' || row.expiresAt.getTime() <= Date.now()) throw new GoneException('Upload expirado ou encerrado. Envie o arquivo novamente.');
-      try {
-        const object = await this.storage.head(row.bucket, row.stagingKey);
-        if (object.sizeBytes !== row.expectedBytes || object.mimeType !== row.mimeType || !object.etag) throw new InvalidStoredContent('Tipo ou tamanho do arquivo diferente do informado');
-        const uploaded = await this.storage.read(row.bucket, row.stagingKey, object.etag, row.expectedBytes);
-        if (uploaded.body.length !== row.expectedBytes || uploaded.mimeType !== row.mimeType) throw new InvalidStoredContent('Conteúdo do upload inválido');
-        const verified = await validateFileContent(uploaded.body, row.mimeType as FileMime);
-        // Never expose the mutable staging key: accepted content is written to a different object.
-        await this.storage.put(row.bucket, row.objectKey, verified.body, row.mimeType, row.fileName);
-        const now = new Date();
-        const [saved] = await tx.update(storedFiles).set({ status: 'READY', sizeBytes: verified.body.length, sha256: createHash('sha256').update(verified.body).digest('hex'),
-          width: verified.width, height: verified.height, pageCount: verified.pageCount, readyAt: now, updatedAt: now }).where(eq(storedFiles.id, row.id)).returning();
-        return publicFile(saved);
-      } catch (error) {
-        if (error instanceof ObjectNotUploaded) throw new ConflictException('O arquivo ainda não chegou. Conclua o upload e tente novamente.');
-        if (error instanceof InvalidStoredContent) {
-          rejection = error.message;
-          await tx.update(storedFiles).set({ status: 'REJECTED', updatedAt: new Date() }).where(eq(storedFiles.id, id));
-          return null;
-        }
-        this.unavailable('complete_upload', error);
+    const current = await this.file(ctx, id, 'write'); this.storage.requireClient();
+    const gone = () => new GoneException('Upload expirado ou encerrado. Envie o arquivo novamente.');
+    if (current.status === 'READY' && (!current.unattachedExpiresAt || current.unattachedExpiresAt.getTime() > Date.now())) return publicFile(current);
+    if (current.status !== 'PENDING' || current.expiresAt.getTime() <= Date.now()) throw gone();
+
+    let claim: ReceivedPutClaim;
+    try { claim = await this.acquirePutLease(current, COMPLETE_LEASE_MS); } catch (error) {
+      if (!(error instanceof FileRejected)) throw error;
+      const latest = await this.file(ctx, id, 'write');
+      if (latest.status === 'PENDING' && latest.expiresAt.getTime() > Date.now()) this.unavailable('complete_upload_busy', error);
+      throw gone();
+    }
+    const { file, lease } = claim;
+    if (!lease) return publicFile(file);
+    const owned = and(eq(storedFiles.id, file.id), eq(storedFiles.putLeaseToken, lease.token));
+    const release = () => this.database.db.update(storedFiles).set({ putLeaseToken: null, putLeaseUntil: null }).where(owned);
+
+    let verified: Awaited<ReturnType<typeof validateFileContent>>;
+    try {
+      const object = await this.storage.head(file.bucket, file.stagingKey);
+      if (object.sizeBytes !== file.expectedBytes || object.mimeType !== file.mimeType || !object.etag) throw new InvalidStoredContent('Tipo ou tamanho do arquivo diferente do informado');
+      const uploaded = await this.storage.read(file.bucket, file.stagingKey, object.etag, file.expectedBytes);
+      if (uploaded.body.length !== file.expectedBytes || uploaded.mimeType !== file.mimeType) throw new InvalidStoredContent('Conteúdo do upload inválido');
+      verified = await validateFileContent(uploaded.body, file.mimeType as FileMime);
+      const timeout = Math.min(R2_PUT_TIMEOUT_MS, lease.deadline - Date.now());
+      if (timeout <= 0) throw new Error('lease_expired');
+      // A chave de staging, mutável, nunca é exposta: o conteúdo aceito vai para outro objeto.
+      const signal = AbortSignal.timeout(timeout);
+      await this.storage.put(file.bucket, file.objectKey, verified.body, file.mimeType, file.fileName, signal);
+      signal.throwIfAborted();
+    } catch (error) {
+      if (error instanceof ObjectNotUploaded) { await release(); throw new ConflictException('O arquivo ainda não chegou. Conclua o upload e tente novamente.'); }
+      if (error instanceof InvalidStoredContent) {
+        await this.database.db.update(storedFiles).set({ status: 'REJECTED', putLeaseToken: null, putLeaseUntil: null, updatedAt: new Date() })
+          .where(and(owned, eq(storedFiles.status, 'PENDING')));
+        throw new BadRequestException(error.message);
       }
-    });
-    if (rejection) throw new BadRequestException(rejection);
-    return result!;
+      await release();
+      this.unavailable('complete_upload', error);
+    }
+    const now = new Date();
+    const [saved] = await this.database.db.update(storedFiles).set({
+      status: 'READY', sizeBytes: verified.body.length, sha256: createHash('sha256').update(verified.body).digest('hex'),
+      width: verified.width, height: verified.height, pageCount: verified.pageCount, readyAt: now, updatedAt: now, putLeaseToken: null,
+    }).where(and(owned, eq(storedFiles.status, 'PENDING'),
+      gt(storedFiles.putLeaseUntil, sql`${databaseNow} + ${CLEANUP_GRACE_MS} * interval '1 millisecond'`))).returning();
+    if (!saved) this.unavailable('complete_upload', new Error('lease_lost'));
+    return publicFile(saved);
   }
   async list(ctx: FileContext, query: FileListQuery) {
     const a = await this.access(ctx, 'read'), conditions: SQL[] = [this.scope(a), eq(storedFiles.status, 'READY'), sql`(${storedFiles.unattachedExpiresAt} is null or ${storedFiles.unattachedExpiresAt} > now())`];
@@ -346,38 +366,6 @@ export class FilesService {
     await tx.update(storedFiles).set({ saleId: null, updatedAt: now }).where(scope);
   }
 
-  async cleanup(limit = 30) {
-    if (!this.storage.enabled) return { cleaned: 0, failed: 0 };
-    const due = and(putLeaseAvailable, or(
-      and(isNull(storedFiles.stagingCleanedAt), lt(storedFiles.expiresAt, new Date(Date.now() - CLEANUP_GRACE_MS))),
-      eq(storedFiles.status, 'DELETING'),
-      and(eq(storedFiles.status, 'READY'), isNull(storedFiles.saleId), lt(storedFiles.unattachedExpiresAt, new Date())),
-    ));
-    const candidates = await this.database.db.select({ id: storedFiles.id }).from(storedFiles).where(due).orderBy(storedFiles.updatedAt).limit(limit);
-    let cleaned = 0, failed = 0;
-    for (const candidate of candidates) {
-      try {
-        const didClean = await this.database.db.transaction(async tx => {
-          const [row] = await tx.select().from(storedFiles).where(and(eq(storedFiles.id, candidate.id), due)).for('update', { skipLocked: true }).limit(1);
-          if (!row) return false;
-          const now = new Date(), patch: Partial<typeof storedFiles.$inferInsert> = { updatedAt: now };
-          if (!row.stagingCleanedAt && row.expiresAt.getTime() + CLEANUP_GRACE_MS < now.getTime()) {
-            await this.storage.remove(row.bucket, row.stagingKey); patch.stagingCleanedAt = now;
-          }
-          const expired = row.status === 'READY' && !row.saleId && row.unattachedExpiresAt && row.unattachedExpiresAt < now;
-          if (row.status === 'DELETING' || row.status === 'REJECTED' || row.status === 'PENDING' || expired) {
-            if (!row.objectDeletedAt) { await this.storage.remove(row.bucket, row.objectKey); patch.objectDeletedAt = now; }
-            if (row.status === 'DELETING') patch.status = 'DELETED';
-            else if (row.status === 'PENDING' || expired) patch.status = 'EXPIRED';
-          }
-          await tx.update(storedFiles).set(patch).where(eq(storedFiles.id, row.id));
-          return true;
-        });
-        if (didClean) cleaned++;
-      } catch (error) { failed++; this.logger.warn({ event: 'file_cleanup_failed', fileId: candidate.id, errorType: error instanceof Error ? error.name : 'Unknown' }); }
-    }
-    return { cleaned, failed };
-  }
   private unavailable(event: string, error: unknown): never {
     if (error instanceof ServiceUnavailableException) throw error;
     this.logger.warn({ event, errorType: error instanceof Error ? error.name : 'Unknown' });

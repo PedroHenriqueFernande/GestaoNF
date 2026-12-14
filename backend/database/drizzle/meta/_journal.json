@@ -617,6 +617,20 @@
       "when": 1797181975235,
       "tag": "0087_rls_invitations",
       "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1797260795755,
+      "tag": "0088_rls_sales_finance",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1797262741675,
+      "tag": "0089_planner_jit_off",
+      "breakpoints": true
     }
   ]
 }

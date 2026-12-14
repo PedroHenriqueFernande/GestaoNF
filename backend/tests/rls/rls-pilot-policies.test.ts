@@ -11,7 +11,7 @@ afterAll(async () => { await env?.drop(); });
 
 describe('kit de isolamento por empresa', () => {
   it('cobre exatamente o piloto desta Spec', () => {
-    expect(protectedCompanyTables().sort()).toEqual(['customers', 'service_municipal_tax_codes', 'services']);
+    expect(protectedCompanyTables('00').sort()).toEqual(['customers', 'service_municipal_tax_codes', 'services']);
   });
   it.each(['customers', 'services', 'service_municipal_tax_codes'])('%s: leitura, escrita, cópia, sem contexto e system', async (table) => {
     await assertCompanyIsolation(env, table, pilot.a.companyId, pilot.b.companyId);

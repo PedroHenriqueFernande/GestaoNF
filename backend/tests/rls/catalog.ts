@@ -1,5 +1,5 @@
 /** Classificação de todas as tabelas de public (Spec mestra seção 6). A lista de pendentes só diminui. */
-export type RlsMode = 'company' | 'vinculos' | 'contratacao';
+export type RlsMode = 'company' | 'vinculos' | 'contratacao' | 'movimento';
 export type CatalogEntry = { table: string; spec: string; state: 'protegida' | 'pendente'; mode?: RlsMode };
 
 const PLANNED: Record<string, readonly string[]> = {
@@ -36,11 +36,15 @@ const PROTECTED: Readonly<Record<string, RlsMode>> = {
   companies: 'vinculos', company_users: 'vinculos', accounts: 'vinculos', account_members: 'vinculos', account_subscriptions: 'vinculos',
   // Spec 02 (R3, R15): policies por tabela, conferidas em catalog-check.ts (CONTRATACAO_POLICIES).
   user_invitations: 'contratacao', user_invitation_companies: 'contratacao', user_management_commands: 'contratacao', user_management_events: 'contratacao',
+  // Spec 03 (R5, R6): onze por empresa e três de movimento (só SELECT e INSERT para o app), conferidas em catalog-check.ts (MOVIMENTO_POLICIES).
+  stored_files: 'company', sale_order_codes: 'company', sales: 'company', sale_items: 'company', sale_installments: 'company', receivables: 'company',
+  finance_manual_entries: 'company', finance_manual_installments: 'company', sale_status_history: 'company', sale_reference_history: 'company', company_settings: 'company',
+  receivable_movements: 'movimento', finance_manual_movements: 'movimento', finance_manual_commands: 'movimento',
 };
 
 /** M4: a lista de pendentes só diminui. Cada Spec que protege tabelas baixa este número; subir exige justificativa na Spec.
- *  87 = 91 (84 do RLS 01 mais 7 de billing, Spec Planos e Cobrança 11.6) menos as 4 da Spec 02. As de billing seguem pendentes (Spec 10). */
-export const PENDING_LIMIT = 87;
+ *  73 = 87 (Spec 02) menos as 14 da Spec 03. As de billing seguem pendentes (Spec 10). */
+export const PENDING_LIMIT = 73;
 
 export const RLS_CATALOG: readonly CatalogEntry[] = Object.entries(PLANNED).flatMap(([spec, tables]) =>
   tables.map((table) => (PROTECTED[table] ? { table, spec, state: 'protegida', mode: PROTECTED[table] } : { table, spec, state: 'pendente' })));

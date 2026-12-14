@@ -27,6 +27,9 @@ describe('F8: banco gerenciado simulado', () => {
       const [owned] = await inspector.unsafe(`select count(*)::int as n from pg_tables where schemaname = 'public' and tableowner <> '${OWNER}'`);
       expect(owned.n).toBe(0);
       expect(await catalogProblems(inspector)).toEqual([]);
+      // 0089 (Spec RLS 03, gate da Tarefa 9): o dono sem superusuário consegue desligar o JIT no próprio banco.
+      const [jit] = await inspector.unsafe(`select setconfig from pg_db_role_setting where setdatabase = (select oid from pg_database where datname = current_database()) and setrole = 0`);
+      expect(jit.setconfig).toContain('jit=off');
       // T-L4 (Spec 01, R6): com FORCE e dono sem superusuário, as funções DEFINER enxergam as linhas pela policy _owner_definer.
       const [u] = await inspector.unsafe(`insert into users (name, email, email_verified_at) values ('Dono F8', 'f8-${name}@example.test', now()) returning id`);
       const [acc] = await inspector.unsafe(`insert into accounts (owner_user_id, name, status, request_key, request_hash) values ($1, 'F8', 'ACTIVE', 'f8', $2) returning id`, [u.id, '0'.repeat(64)]);

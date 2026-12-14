@@ -8,8 +8,9 @@ import { RLS_CATALOG } from './catalog.js';
 import { companyContext } from './context-kit.js';
 import { expectPgError } from './pg-error.js';
 
-/** Tabelas protegidas por empresa no catálogo: a lista que o kit percorre. */
-export const protectedCompanyTables = () => RLS_CATALOG.filter((entry) => entry.state === 'protegida' && entry.mode === 'company').map((entry) => entry.table);
+/** Tabelas protegidas por empresa no catálogo (modos `company` e `movimento`): a lista que o kit percorre, da Spec dada ou de todas. */
+export const protectedCompanyTables = (spec?: string) => RLS_CATALOG
+  .filter((entry) => entry.state === 'protegida' && (entry.mode === 'company' || entry.mode === 'movimento') && (!spec || entry.spec === spec)).map((entry) => entry.table);
 
 /** Colunas que um INSERT aceita (exclui geradas e identity ALWAYS), para copiar uma linha trocando a empresa. */
 async function insertableColumns(admin: Sql, table: string) {

@@ -129,12 +129,18 @@ function conditions(filters: FinanceLedgerFilters, overdue: SQL): SQL {
 }
 
 function candidates(companyIds: readonly string[], filters: FinanceLedgerFilters, now: Date): SQL {
-  const today = sql`(${now.toISOString()}::timestamptz AT TIME ZONE COALESCE(company.timezone, 'America/Sao_Paulo'))::date`;
+  // Spec RLS 03, R11b: o "hoje" de cada empresa sai de um CTE materializado com só as empresas pedidas, lido uma vez. Com a policy
+  // de companies (InitPlan sem estimativa), o join direto por linha virava uma busca em companies por linha do ledger (+36% de páginas).
+  const today = sql`company.today`;
   const overdue = sql`p.remaining_amount > 0 AND p.due_on IS NOT NULL AND p.due_on < ${today}`;
-  return sql`WITH projection AS (${projection(companyIds)}),
+  return sql`WITH company_day AS MATERIALIZED (
+      SELECT id, (${now.toISOString()}::timestamptz AT TIME ZONE COALESCE(timezone, 'America/Sao_Paulo'))::date AS today
+      FROM companies WHERE id IN (${sql.join(companyIds.map(id => sql`${id}::uuid`), sql`, `)})
+    ),
+    projection AS (${projection(companyIds)}),
     candidates AS (
       SELECT p.*, to_char(${today}, 'YYYY-MM-DD') AS company_today, (${overdue}) AS is_overdue, COALESCE((${conditions(filters, overdue)}), FALSE) AS matches_filter
-      FROM projection p JOIN companies company ON company.id = p.company_id
+      FROM projection p JOIN company_day company ON company.id = p.company_id
     )`;
 }
 

@@ -28,7 +28,34 @@ describe('F1: catálogo de RLS', () => {
     expect(await catalogProblems(env.client)).toEqual([]);
   });
   it('contagem de protegidas desta Spec', () => {
-    expect(RLS_CATALOG.filter((entry) => entry.state === 'protegida').map((entry) => entry.table).sort()).toEqual(['account_members', 'account_subscriptions', 'accounts', 'companies', 'company_users', 'customers', 'service_municipal_tax_codes', 'services', 'user_invitation_companies', 'user_invitations', 'user_management_commands', 'user_management_events']);
+    expect(RLS_CATALOG.filter((entry) => entry.state === 'protegida').map((entry) => entry.table).sort()).toEqual([
+      'account_members',
+      'account_subscriptions',
+      'accounts',
+      'companies',
+      'company_settings',
+      'company_users',
+      'customers',
+      'finance_manual_commands',
+      'finance_manual_entries',
+      'finance_manual_installments',
+      'finance_manual_movements',
+      'receivable_movements',
+      'receivables',
+      'sale_installments',
+      'sale_items',
+      'sale_order_codes',
+      'sale_reference_history',
+      'sale_status_history',
+      'sales',
+      'service_municipal_tax_codes',
+      'services',
+      'stored_files',
+      'user_invitation_companies',
+      'user_invitations',
+      'user_management_commands',
+      'user_management_events',
+    ]);
   });
   it('pendentes iguais ao limite, que só diminui (M4)', () => {
     expect(RLS_CATALOG.filter((entry) => entry.state === 'pendente')).toHaveLength(PENDING_LIMIT);
@@ -57,5 +84,10 @@ describe('F1: catálogo de RLS', () => {
     })).toEqual(['policy fora da R8: companies_app']);
     expect(await problemsAfter((tx) => tx.unsafe('create policy accounts_extra on accounts for select to gestaonf_app using (true)'))).toEqual(['policies diferentes da R8 (Spec 01): accounts']);
     expect(await problemsAfter((tx) => tx.unsafe('alter policy account_members_app_insert on account_members with check (true)'))).toEqual(['policy fora da R8: account_members_app_insert']);
+  });
+  it('acusa policy de movimento fora da R6: alterada ou com UPDATE para o app (Spec 03)', async () => {
+    expect(await problemsAfter((tx) => tx.unsafe('alter policy receivable_movements_app on receivable_movements using (true)'))).toEqual(['policy fora da R6: receivable_movements_app']);
+    expect(await problemsAfter((tx) => tx.unsafe('create policy receivable_movements_app_update on receivable_movements for update to gestaonf_app using (true)')))
+      .toEqual(['policies diferentes da R6 (Spec 03): receivable_movements']);
   });
 });

@@ -120,8 +120,17 @@ export class NeroNfseFollowupService {
     return origin?.senderId ? { connectionId: origin.connectionId, senderId: origin.senderId, chatId: origin.chatId } : null;
   }
 
+  /**
+   * R1b (Spec RLS 03): os fatos leem `sales` (e as tabelas fiscais) no contexto de job da empresa da linha, como o `inCompany`
+   * do nfse-worker (R25 da 01). Origem: `row.companyId`, gravado pela ação confirmada no contexto do usuário. A autoridade do
+   * usuário é conferida depois, em `access()`; nada é enviado antes dela.
+   */
+  private facts(row: Followup): Promise<Facts> {
+    return runWithContext({ kind: 'job', userId: null, companyIds: [row.companyId] }, () => this.readFacts(row));
+  }
+
   /** Fatos do desfecho (RN22), sem dado pessoal; `empresa` entra depois da revalidação. */
-  private async facts(row: Followup): Promise<Facts> {
+  private async readFacts(row: Followup): Promise<Facts> {
     const db = this.database.db;
     if (row.kind === 'CANCELLATION') {
       const [event] = await db.select({ status: nfseDocumentEvents.status, lastError: nfseDocumentEvents.lastError, number: nfseDocuments.number, environment: nfseDocuments.environment, pedido: sales.orderCode })

@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { Module } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, ne } from 'drizzle-orm';
+import { PDFDocument } from 'pdf-lib';
 import { vi } from 'vitest';
 import * as s from '@gestaonf/database/schema';
 import { ActionService } from '../../src/assistant/actions/action.service.js';
@@ -19,6 +20,8 @@ import type { ToolRegistry } from '../../src/assistant/tools/registry.js';
 import { CrmModule } from '../../src/crm/crm.module.js';
 import { CustomersModule } from '../../src/customers/customers.module.js';
 import { DatabaseService } from '../../src/database/database.module.js';
+import { currentContext } from '../../src/database/tenant-context.js';
+import type { R2StorageService } from '../../src/files/r2-storage.service.js';
 import { FinanceModule } from '../../src/finance/finance.module.js';
 import { ReportsModule } from '../../src/reports/reports.module.js';
 import { OutboxDispatcherService } from '../../src/jobs/outbox-dispatcher.service.js';
@@ -70,8 +73,8 @@ export const propose = (...ops: Array<[string, Record<string, unknown>]>) =>
 export type MultiCompanyKit = {
   db: Db; nilo: NiloService; model: ScriptedModel; conversations: ConversationService; actions: ActionService;
   wahaDelivery: WahaDeliveryService;
-  /** Só com `storage: true`: os dublês de download e de armazenamento, para espionar e forçar falhas. */
-  storage: { download: WhatsAppMediaService; files: FilesService } | null;
+  /** Só com `storage`: os dublês de download e de armazenamento, para espionar e forçar falhas. `r2` só existe no modo 'real'. */
+  storage: { download: WhatsAppMediaService; files: FilesService; r2: FakeR2 | null } | null;
   /** Despachante real. Só cria a conexão com o Redis quando é pedido; `close()` do kit a encerra. */
   dispatcher(): OutboxDispatcherService;
   sales: SalesService; users: UsersService; media: ReceivedMediaService; delivery: NeroDocumentDelivery; outboundService: WhatsAppOutboundService; links: WhatsAppLinkService; registry: ToolRegistry; orchestrator: AgentOrchestrator;
@@ -98,15 +101,29 @@ type Options = {
   /** Empresas a mais na conta de A, vinculadas e com `nero.use` (teste do limite de 5). */
   extraCompanies?: number;
   /** Armazenamento de arquivos recebidos simulado: o download devolve bytes fixos e o arquivo vira uma linha READY em stored_files. */
-  storage?: boolean;
+  /** `true`: FilesService simulado (linha READY, sem R2). `'real'`: FilesService de verdade como gestaonf_app, com R2 em memória (`storage.r2`). */
+  storage?: boolean | 'real';
   /** Modelo no lugar do roteirizado (avaliação ao vivo). O `kit.model` roteirizado continua existindo, mas o orquestrador usa este. */
   model?: NeroModel;
 };
 
+/** Modo 'real': FilesService de verdade, como gestaonf_app, com R2 em memória. Registra o contexto de cada PUT. */
+function fakeR2() {
+  const contexts: unknown[] = [];
+  return {
+    enabled: true, contexts,
+    config: { bucket: 'bucket-teste', companyQuotaBytes: 50 * 1024 * 1024 },
+    put: vi.fn(async () => { contexts.push(currentContext()); }),
+    remove: vi.fn(async () => undefined),
+  };
+}
+export type FakeR2 = ReturnType<typeof fakeR2>;
+async function validPdf() { const doc = await PDFDocument.create(); doc.addPage(); return Buffer.from(await doc.save()); }
+
 /** Download simulado: devolve sempre os mesmos bytes (o `FakeFiles` não interpreta o conteúdo). */
 class FakeDownload extends WhatsAppMediaService {
-  constructor() { super(undefined as never, undefined as never, undefined as never, undefined as never); }
-  override async download(): Promise<{ bytes: Buffer; mimeType: string | null }> { return { bytes: Buffer.from('%PDF-1.4 teste'), mimeType: 'application/pdf' }; }
+  constructor(private readonly bytes = Buffer.from('%PDF-1.4 teste')) { super(undefined as never, undefined as never, undefined as never, undefined as never); }
+  override async download(): Promise<{ bytes: Buffer; mimeType: string | null }> { return { bytes: this.bytes, mimeType: 'application/pdf' }; }
 }
 /**
  * Armazenamento simulado: sem R2, grava só a linha READY em stored_files, na empresa do contexto. Como o real, o mesmo pedido
@@ -215,7 +232,12 @@ export async function createMultiCompanyKit(opts: Options = {}): Promise<MultiCo
     for (const row of extraRows) extra.push({ companyId: row.id, companyLinkId: await bind(row.id), tradeName: row.tradeName, taxId: row.taxId });
 
     const model = new ScriptedModel();
-    const storage = opts.storage ? { download: new FakeDownload(), files: new FakeFiles(databaseService) } : null;
+    const r2 = opts.storage === 'real' ? fakeR2() : null;
+    const storage = opts.storage ? {
+      download: new FakeDownload(r2 ? await validPdf() : undefined),
+      files: r2 ? new FilesService(databaseService, r2 as unknown as R2StorageService) : new FakeFiles(databaseService),
+      r2,
+    } : null;
     const services = testReadServices(app, storage ? { media: new ReceivedMediaService(databaseService, storage.download, storage.files) } : {});
     const registry = createToolRegistry(databaseService, services);
     const media = services.media;

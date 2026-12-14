@@ -64,12 +64,9 @@ const PILOT: Record<string, PlanCase> = {
   'services-overview': { run: get('/services/overview?companyIds={A},{A2}', 'overview'), companies: () => [a, a2], tables: PILOT_TABLES },
   'customers-csv': { run: get('/reports/customers.csv', 'company'), companies: () => [a], tables: PILOT_TABLES },
 };
-/** Referência anterior ao RLS (R26): as Specs 03 e 04 comparam com estes snapshots ao ligar as tabelas delas. */
+/** Referência anterior ao RLS (R26): a Spec 04 compara com este snapshot ao ligar as tabelas dela. A 03 trocou a dela pelo F7 próprio (`sales-finance-plans.test.ts`), que compara com e sem RLS no mesmo banco, com volume. */
 const REFERENCE: Record<string, PlanCase> = {
   'crm-overview-opportunities': { run: get('/crm/overview/opportunities?companyIds={A},{A2}', 'overview'), companies: () => [a, a2], tables: /\bcrm_opportunities\b/ },
-  'sales-list': { run: get('/sales', 'company'), companies: () => [a], tables: /\bsales\b/ },
-  'finance-overview-ledger': { run: get('/finance/overview/ledger?companyIds={A},{A2}', 'overview'), companies: () => [a, a2], tables: /\b(sales|sale_installments|finance_manual_entries)\b/ },
-  'sales-report': { run: get('/reports/closed-services?from=2026-01-01&to=2026-12-31', 'company'), companies: () => [a], tables: /\b(sales|report_rows)\b/ },
 };
 
 /**

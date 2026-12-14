@@ -59,6 +59,12 @@ export const CONTRATACAO_POLICIES: Readonly<Record<string, readonly ExpectedPoli
     system('user_management_events')],
 };
 
+/** Spec 03, R6: movimentos e comandos só com leitura e inclusão para o app (imutáveis no banco). */
+const movimento = (t: string): ExpectedPolicy[] => [appPolicy(t, '', 'SELECT', COMPANY_POLICY_EXPR, null),
+  appPolicy(t, '_insert', 'INSERT', null, COMPANY_POLICY_EXPR), system(t)];
+export const MOVIMENTO_POLICIES: Readonly<Record<string, readonly ExpectedPolicy[]>> = Object.fromEntries(
+  ['receivable_movements', 'finance_manual_movements', 'finance_manual_commands'].map((t) => [t, movimento(t)]));
+
 function expectedPolicyProblems(expected: Readonly<Record<string, readonly ExpectedPolicy[]>>, rule: string, spec: string, table: string, owner: string,
   own: { name: string; roles: string[]; cmd: string; permissive: string; qual: string | null; check: string | null }[]): string[] {
   const policies = expected[table] ?? [];
@@ -106,6 +112,7 @@ export async function catalogProblems(admin: Sql | TransactionSql): Promise<stri
       }
       if (entry.mode === 'vinculos') problems.push(...expectedPolicyProblems(VINCULOS_POLICIES, 'R8', 'Spec 01', entry.table, table.owner, own));
       if (entry.mode === 'contratacao') problems.push(...expectedPolicyProblems(CONTRATACAO_POLICIES, 'R3', 'Spec 02', entry.table, table.owner, own));
+      if (entry.mode === 'movimento') problems.push(...expectedPolicyProblems(MOVIMENTO_POLICIES, 'R6', 'Spec 03', entry.table, table.owner, own));
     }
     for (const role of ROLES) if (!grants.find((grant) => grant.table === entry.table && grant.role === role)?.ok) problems.push(`sem DML para ${role}: ${entry.table}`);
   }

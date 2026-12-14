@@ -2099,7 +2099,8 @@ describe('Etapa 4: mídia e documentos', () => {
       const { eventId, conversation, actions } = await pendingFile().then(async (file) => ({ ...file, ...(await proposeAttach(file.sales, 'A', 'B')) }));
       const [, actionB] = actions;
       // O que o storeOne faz com o perdedor da corrida: guarda na empresa e descarta pelo `remove`.
-      const loser = await sk.storage!.files.storeReceivedFile({ companyId: SB.companyId, userId: sk.ownerId }, { bytes: Buffer.from('%PDF-1.4 teste'), mimeType: 'application/pdf', fileName: 'perdedor.pdf', requestKey: `nero:${eventId}` });
+      // Chamada direta do dublê: o contexto da empresa vem do teste (no produto, `storePending` o aplica; Spec RLS 03, R1).
+      const loser = await asCompany(SB.companyId, sk.ownerId, () => sk.storage!.files.storeReceivedFile({ companyId: SB.companyId, userId: sk.ownerId }, { bytes: Buffer.from('%PDF-1.4 teste'), mimeType: 'application/pdf', fileName: 'perdedor.pdf', requestKey: `nero:${eventId}` }));
       await asCompany(SB.companyId, sk.ownerId, () => sk.storage!.files.remove({ companyId: SB.companyId, userId: sk.ownerId }, loser.id));
       expect((await stored(eventId)).map((file) => file.status)).toEqual(['DELETING']);
       const result = await sk.actions.confirm(actionB.id, await ctxOf(conversation.id, SB));

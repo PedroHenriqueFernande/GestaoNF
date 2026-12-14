@@ -23,6 +23,7 @@ const SYSTEM_ALLOWLIST = new Set([
   'scripts/users-preflight.ts', 'scripts/whatsapp-cutover.ts', // scripts de operador (R18)
   'src/fiscal/accountant-xml-candidates.ts',  // varredura do XML ao contador (Spec RLS 01, R25 e R29)
   'src/users/invitation-expiry-candidates.ts', // varredura de convites vencidos (Spec 02, R7)
+  'src/files/file-cleanup.ts',                // varredura de arquivos (Spec RLS 03, R2)
 ]);
 
 describe('F2: uso do pool system', () => {

@@ -2,6 +2,7 @@ import { BadRequestException, GoneException, Inject, Injectable, Logger, NotFoun
 import { neroConversations, storedFiles, users, whatsappConnections, whatsappInboxEvents, whatsappLinkCompanies, whatsappLinks } from '@gestaonf/database/schema';
 import { and, asc, count, eq, gt, gte, inArray, isNull, max, ne, or, sql } from 'drizzle-orm';
 import { DatabaseService } from '../../database/database.module.js';
+import { runWithContext } from '../../database/tenant-context.js';
 import { FILE_TYPES, maxFileBytes, safeFileName, type FileMime } from '../../files/files.config.js';
 import { FileRejected, FilesService, type FileContext } from '../../files/files.service.js';
 import { can, NOT_ALLOWED_GUIDANCE } from '../../permissions/actor.js';
@@ -11,7 +12,7 @@ import { WahaTransientError } from '../../whatsapp/waha.client.js';
 import { WhatsAppMediaService, wahaMediaOf } from '../../whatsapp/whatsapp-media.service.js';
 import type { NewMessage } from '../conversation.service.js';
 import type { DbExecutor } from '../db-types.js';
-import type { ExecutionContext } from '../execution-context.js';
+import { tenantContextOf, type ExecutionContext } from '../execution-context.js';
 import { fileSize } from '../nero-format.js';
 import { NERO_RETENTION_DAYS } from '../nero-retention.service.js';
 
@@ -220,8 +221,13 @@ export class ReceivedMediaService {
     return outcomes;
   }
 
-  /** Só baixa PENDING; reconstitui recusas duráveis para retomar uma saída interrompida. */
+  /** R1 (Spec RLS 03): a empresa vem do chamador (soleCompany dos vínculos) e o canReceive a confere de novo. */
   async storePending(conversationId: string, ctx: MediaContext, filter: PendingFilter = {}): Promise<StoreOutcome[]> {
+    return runWithContext(tenantContextOf(ctx), () => this.storePendingInContext(conversationId, ctx, filter));
+  }
+
+  /** Só baixa PENDING; reconstitui recusas duráveis para retomar uma saída interrompida. */
+  private async storePendingInContext(conversationId: string, ctx: MediaContext, filter: PendingFilter): Promise<StoreOutcome[]> {
     // Lista vazia é "nenhum", não "todos": só uma lista ausente guarda tudo o que está pendente.
     if (filter.eventIds?.length === 0) return [];
     const db = this.database.db;
@@ -323,8 +329,12 @@ export class ReceivedMediaService {
     return null;
   }
 
-  /** Revalida STORED no replay. Com IDs, restringe o turno às mídias da própria rajada. */
+  /** Revalida STORED no replay. Com IDs, restringe o turno às mídias da própria rajada (R1: no contexto da empresa). */
   async hasStored(conversationId: string, ctx: MediaContext, eventIds?: readonly string[]): Promise<boolean> {
+    return runWithContext(tenantContextOf(ctx), () => this.hasStoredInContext(conversationId, ctx, eventIds));
+  }
+
+  private async hasStoredInContext(conversationId: string, ctx: MediaContext, eventIds?: readonly string[]): Promise<boolean> {
     if (eventIds?.length === 0) return false;
     const db = this.database.db;
     const sender = await this.activeSender(db, conversationId, ctx);
