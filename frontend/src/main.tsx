@@ -10,6 +10,8 @@ import { type ScreenId } from '@gestaonf/permissions';
 import { api, ApiError } from './api/client';
 import { Brand } from './components/Brand';
 import { installLockedFieldGuard } from './components/locked-fields';
+import { installNewVersionReload } from './components/new-version-reload';
+import { RouteErrorPage } from './components/RouteErrorPage';
 import { billingGate, isBillingDisabled } from './features/billing/billing-gate';
 import { landingPath } from './features/permissions/screens';
 import { anyCompanyCanOpen } from './features/permissions/usePermissions';
@@ -94,7 +96,7 @@ function SessionGate({ page }: { page: GatePage }) {
 }
 
 const router = createBrowserRouter(createRoutesFromElements(
-  <>
+  <Route errorElement={<RouteErrorPage />}>
     <Route path="/meu-perfil" element={<SessionGate page="profile" />} />
     <Route path="/planos" element={<SessionGate page="plans" />} />
     <Route path="/pagamento" element={<SessionGate page="payment" />} />
@@ -124,10 +126,11 @@ const router = createBrowserRouter(createRoutesFromElements(
     <Route path="/f/:slug" element={<Suspense fallback={<main className="startup" role="status" style={{ fontFamily: 'system-ui, sans-serif' }}>Carregando formulário…</main>}><PublicFormPage /></Suspense>} />
     <Route path="/nilo" element={<NiloRedirect />} />
     <Route path="*" element={<SessionGate page="home" />} />
-  </>,
+  </Route>,
 ));
 
 installLockedFieldGuard();
+installNewVersionReload();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
