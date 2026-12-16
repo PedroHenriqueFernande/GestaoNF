@@ -67,6 +67,7 @@ export function CompanyPage({ user }: { user: User }) {
   const openerRef = useRef<HTMLElement | null>(null);
   const savePendingRef = useRef(false);
   const postalLookupVersion = useRef(0);
+  const saveErrorRef = useRef<HTMLDivElement>(null);
   const companies = useQuery({ queryKey: ['companies'], queryFn: api.companies });
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -204,6 +205,9 @@ export function CompanyPage({ user }: { user: User }) {
     setSearchParams((previous) => { previous.delete('empresa'); return previous; }, { replace: true });
   }, [companies.data, requestedCompany, modal]);
 
+  // O erro fica no topo do formulário; a cada falha nova, rola até ele para não passar despercebido.
+  useEffect(() => { if (save.error) saveErrorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [save.error]);
+
   // A validação da alíquota é do servidor (fonte única); a tela mostra a mensagem do próprio campo (M3).
   const saveError = save.error instanceof ApiError
     ? save.error.issues.find((issue) => issue.path === 'simplesTotalTaxPercent')?.message ?? save.error.message
@@ -239,6 +243,7 @@ export function CompanyPage({ user }: { user: User }) {
         {(modal.mode === 'create' || company.isSuccess) && <form className="company-form" data-readonly={companies.data?.find((item) => item.id === editingId)?.access === 'READ_ONLY' ? '' : undefined} onSubmit={submit}>
         <div className="company-form__scroll">
         {!editable && <div className="company-form__readonly">{PERMISSION_DENIED_MESSAGE}</div>}
+        {save.isError && <div ref={saveErrorRef} className="inline-error" role="alert">{saveError}</div>}
         <section className="company-form__section company-form__section--single"><div className="company-form__logo-row">{modal.mode === 'create'
             ? <CompanyLogoField mode="create" pending={logoSelection} onPendingChange={setLogoSelection}><span className="company-form__logo-label">Foto da empresa</span></CompanyLogoField>
             : <CompanyLogoField key={editingId} mode="edit" company={companies.data?.find((item) => item.id === editingId)} editable={editable} initialSelection={autoLogo}><span className="company-form__logo-label">Foto da empresa</span></CompanyLogoField>}
@@ -269,7 +274,6 @@ export function CompanyPage({ user }: { user: User }) {
             <label className="field"><span>País</span><select value={form.countryCode} onChange={(event) => set('countryCode', event.target.value)} disabled={!editable || save.isPending}><CountryOptions value={form.countryCode} /></select></label>
           </div>
         </section>
-        {save.isError && <div className="inline-error" role="alert">{saveError}</div>}
         </div>
         <div className="company-form__footer"><span>{modal.mode === 'create' ? 'Clientes e serviços serão independentes por empresa.' : company.data ? `Atualizado em ${new Intl.DateTimeFormat('pt-BR').format(new Date(company.data.updatedAt))}` : ''}</span><div className="company-form__footer-actions"><button className="button button--secondary" type="button" data-workspace-close onClick={closeModal} disabled={save.isPending || postalSubmitting}>Fechar</button>{editable && <button className="button button--primary" type="submit" disabled={save.isPending || postalSubmitting}><Save size={16} /> {save.isPending ? 'Salvando...' : postalSubmitting ? 'Consultando CEP...' : modal.mode === 'create' ? 'Cadastrar empresa' : 'Salvar alterações'}</button>}</div></div>
       </form>}
