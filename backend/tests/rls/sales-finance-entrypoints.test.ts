@@ -105,7 +105,8 @@ describe('T-V5: cancelamento fiscal da venda só no contexto da empresa do event
     const saleOf = async () => (await env.db.select().from(s.sales).where(eq(s.sales.id, sale.id)))[0];
     const eventOf = async () => (await env.db.select().from(s.nfseDocumentEvents).where(eq(s.nfseDocumentEvents.id, event.id)))[0];
 
-    await expect(runWithContext({ kind: 'job', userId: null, companyIds: [seed.a] }, () => service.apply(world.company, event.id))).rejects.toThrow();
+    // Spec RLS 05 (R14, esclarecimento): o evento de B é invisível no job de A; apply cai em nfse_sale_auto_cancel_ignored e não toca B (antes, o erro vinha do RLS de sales).
+    await expect(runWithContext({ kind: 'job', userId: null, companyIds: [seed.a] }, () => service.apply(world.company, event.id))).resolves.toBe('DONE');
     expect((await saleOf()).status).toBe('CONFIRMED');
     expect((await eventOf()).saleEffect).toBeNull();
 

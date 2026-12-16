@@ -296,7 +296,8 @@ describe('Pontos de entrada com o seed completo (A, A2 e B)', () => {
       const before = await stateOf(proposalId, opportunityId);
       expect(before.opportunity).toBe('WON');
 
-      await expect(runWithContext({ kind: 'job', userId: null, companyIds: [seed.a] }, () => service.apply(world.company, event.id))).rejects.toThrow();
+      // Spec RLS 05 (R14, esclarecimento): o evento de B é invisível no job de A; apply cai em nfse_sale_auto_cancel_ignored e não toca B (antes, o erro vinha do RLS de sales).
+      await expect(runWithContext({ kind: 'job', userId: null, companyIds: [seed.a] }, () => service.apply(world.company, event.id))).resolves.toBe('DONE');
       expect(await saleStatus()).toBe('CONFIRMED');
       expect(await stateOf(proposalId, opportunityId)).toEqual(before);
 

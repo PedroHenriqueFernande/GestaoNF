@@ -5,12 +5,11 @@ import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import * as s from '@gestaonf/database/schema';
 import { NFSE_CANCEL_SALE_PERMISSION_MESSAGE } from '@gestaonf/permissions';
-import { NfseWorkerService } from '../src/jobs/nfse-worker.service.js';
 import { SalesService } from '../src/sales/sales.service.js';
 import { saleFiscalState } from '../src/fiscal/sale-fiscal-state.js';
 import { NationalTransportError } from '../src/fiscal/nfse-national.client.js';
 import { seedMember } from './helpers/crm-test-env.js';
-import { cancelNote, createConfirmedSale, createIsolatedDatabase, createWorld, COMPETENCE, emitAndAuthorize, fiscalServices, paymentsService, preserveFiscalEnv, previewAndEmit, allowLegacyMultipleServices, type NationalCall, saleCancellationService, salesService, sefinStub, seedEmission, setCompanySetting, type SefinRequest, type TestDb, type World } from './nfse-fixtures.js';
+import { cancelNote, createConfirmedSale, createIsolatedDatabase, createWorld, COMPETENCE, emitAndAuthorize, fiscalServices, paymentsService, preserveFiscalEnv, previewAndEmit, allowLegacyMultipleServices, type NationalCall, inJob, nfseWorkerOf, saleCancellationService, salesService, sefinStub, seedEmission, setCompanySetting, type SefinRequest, type TestDb, type World } from './nfse-fixtures.js';
 
 let env: Awaited<ReturnType<typeof createIsolatedDatabase>>;
 let db: TestDb;
@@ -56,9 +55,9 @@ describe('pedido de cancelamento: retrato e permissão (T9, T19)', () => {
   it('T19: chave ligada e membro sem sales.delete/finance.reverse: 403 com a mensagem do D17; o 409 do retrato vem antes', async () => {
     const { world, services, document } = await authorizedSale({ cancelSale: true });
     const member = await seedMember(db, { accountId: world.actor.accountId, companyId: world.company }, 'COLLABORATOR', ['sales.access', 'sales.nfse_cancel']);
-    const conflict = await errorOf(services.actions.requestCancellation(world.company, member, document.id, randomUUID(), cancelInput(false)));
+    const conflict = await errorOf(asCompany(world.company, member, () => services.actions.requestCancellation(world.company, member, document.id, randomUUID(), cancelInput(false))));
     expect((conflict as ConflictException).getResponse()).toMatchObject({ code: 'SALE_CANCEL_SETTING_CHANGED' });
-    const denied = await errorOf(services.actions.requestCancellation(world.company, member, document.id, randomUUID(), cancelInput(true)));
+    const denied = await errorOf(asCompany(world.company, member, () => services.actions.requestCancellation(world.company, member, document.id, randomUUID(), cancelInput(true))));
     expect(denied).toBeInstanceOf(ForbiddenException);
     expect((denied as ForbiddenException).getResponse()).toEqual({ statusCode: 403, code: 'NFSE_CANCEL_SALE_PERMISSION_REQUIRED', message: NFSE_CANCEL_SALE_PERMISSION_MESSAGE });
     expect(await db.select().from(s.nfseDocumentEvents).where(eq(s.nfseDocumentEvents.documentId, document.id))).toHaveLength(0);
@@ -67,9 +66,9 @@ describe('pedido de cancelamento: retrato e permissão (T9, T19)', () => {
   it('T19: sem finance.reverse (com sales.delete) também é 403; com as três permissões, 200', async () => {
     const { world, services, document } = await authorizedSale({ cancelSale: true });
     const noReverse = await seedMember(db, { accountId: world.actor.accountId, companyId: world.company }, 'COLLABORATOR', ['sales.access', 'sales.nfse_cancel', 'sales.delete']);
-    expect(await errorOf(services.actions.requestCancellation(world.company, noReverse, document.id, randomUUID(), cancelInput(true)))).toBeInstanceOf(ForbiddenException);
+    expect(await errorOf(asCompany(world.company, noReverse, () => services.actions.requestCancellation(world.company, noReverse, document.id, randomUUID(), cancelInput(true))))).toBeInstanceOf(ForbiddenException);
     const full = await seedMember(db, { accountId: world.actor.accountId, companyId: world.company }, 'COLLABORATOR', ['sales.access', 'sales.nfse_cancel', 'sales.delete', 'finance.access', 'finance.reverse']);
-    expect((await services.actions.requestCancellation(world.company, full, document.id, randomUUID(), cancelInput(true))).cancelSale).toBe(true);
+    expect((await asCompany(world.company, full, () => services.actions.requestCancellation(world.company, full, document.id, randomUUID(), cancelInput(true)))).cancelSale).toBe(true);
   });
 
   const deniedBody = { statusCode: 403, code: 'NFSE_CANCEL_SALE_PERMISSION_REQUIRED', message: NFSE_CANCEL_SALE_PERMISSION_MESSAGE };
@@ -77,7 +76,7 @@ describe('pedido de cancelamento: retrato e permissão (T9, T19)', () => {
   it('T19: sem sales.delete (com finance.reverse) é 403 com a mensagem exata, sem evento e sem outbox', async () => {
     const { world, services, document } = await authorizedSale({ cancelSale: true });
     const member = await seedMember(db, { accountId: world.actor.accountId, companyId: world.company }, 'COLLABORATOR', ['sales.access', 'sales.nfse_cancel', 'finance.access', 'finance.reverse']);
-    const denied = await errorOf(services.actions.requestCancellation(world.company, member, document.id, randomUUID(), cancelInput(true)));
+    const denied = await errorOf(asCompany(world.company, member, () => services.actions.requestCancellation(world.company, member, document.id, randomUUID(), cancelInput(true))));
     expect(denied).toBeInstanceOf(ForbiddenException);
     expect((denied as ForbiddenException).getResponse()).toEqual(deniedBody);
     expect(await db.select().from(s.nfseDocumentEvents).where(eq(s.nfseDocumentEvents.documentId, document.id))).toHaveLength(0);
@@ -92,11 +91,11 @@ describe('pedido de cancelamento: retrato e permissão (T9, T19)', () => {
     allowLegacyMultipleServices(services.previews);
     const emission = await previewAndEmit(services, world, sale.id);
     const dpsRows = await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id));
-    for (const dps of dpsRows) expect(await services.processor.process(world.company, dps.id)).toBe('DONE');
+    for (const dps of dpsRows) expect(await inJob(world.company, () => services.processor.process(world.company, dps.id))).toBe('DONE');
     const [noteA, noteB] = await db.select().from(s.nfseDocuments).where(inArray(s.nfseDocuments.dpsId, dpsRows.map(d => d.id)));
     const noDelete = await seedMember(db, { accountId: world.actor.accountId, companyId: world.company }, 'COLLABORATOR', ['sales.access', 'sales.nfse_cancel', 'finance.access', 'finance.reverse']);
     for (const note of [noteA, noteB]) {
-      const denied = await errorOf(services.actions.requestCancellation(world.company, noDelete, note.id, randomUUID(), cancelInput(true)));
+      const denied = await errorOf(asCompany(world.company, noDelete, () => services.actions.requestCancellation(world.company, noDelete, note.id, randomUUID(), cancelInput(true))));
       expect((denied as ForbiddenException).getResponse()).toEqual(deniedBody);
     }
     expect(await db.select().from(s.nfseDocumentEvents).where(inArray(s.nfseDocumentEvents.documentId, [noteA.id, noteB.id]))).toHaveLength(0);
@@ -105,7 +104,7 @@ describe('pedido de cancelamento: retrato e permissão (T9, T19)', () => {
   it('ordem dos erros: chave desligada + cancelSale:true + membro sem permissões dá 409, não 403', async () => {
     const { world, services, document } = await authorizedSale({ cancelSale: false });
     const member = await seedMember(db, { accountId: world.actor.accountId, companyId: world.company }, 'COLLABORATOR', ['sales.access', 'sales.nfse_cancel']);
-    const error = await errorOf(services.actions.requestCancellation(world.company, member, document.id, randomUUID(), cancelInput(true)));
+    const error = await errorOf(asCompany(world.company, member, () => services.actions.requestCancellation(world.company, member, document.id, randomUUID(), cancelInput(true))));
     expect(error).toBeInstanceOf(ConflictException);
     expect((error as ConflictException).getResponse()).toMatchObject({ code: 'SALE_CANCEL_SETTING_CHANGED' });
     expect(await db.select().from(s.nfseDocumentEvents).where(eq(s.nfseDocumentEvents.documentId, document.id))).toHaveLength(0);
@@ -127,7 +126,7 @@ describe('pedido de cancelamento: retrato e permissão (T9, T19)', () => {
   it('T19: com a chave desligada, o mesmo membro cancela só a nota', async () => {
     const { world, services, document } = await authorizedSale({ cancelSale: false });
     const member = await seedMember(db, { accountId: world.actor.accountId, companyId: world.company }, 'COLLABORATOR', ['sales.access', 'sales.nfse_cancel']);
-    const event = await services.actions.requestCancellation(world.company, member, document.id, randomUUID(), cancelInput(false));
+    const event = await asCompany(world.company, member, () => services.actions.requestCancellation(world.company, member, document.id, randomUUID(), cancelInput(false)));
     expect(event.cancelSale).toBe(false);
   });
 });
@@ -138,7 +137,7 @@ describe('efeito pendente (D12, T16)', () => {
     const event = await cancelNote(services, world, document.id, true);
     expect((await saleFiscalState(db, world.company, sale.id)).inProgress).toBe(true);
     expect((await saleFiscalState(db, world.company, sale.id, { ignoreSaleEffectOf: event.id })).inProgress).toBe(false);
-    const blocked = await errorOf(salesService(db).cancel(world.company, sale.id, world.owner, sale.version, 'Teste manual'));
+    const blocked = await errorOf(asCompany(world.company, world.owner, () => salesService(db).cancel(world.company, sale.id, world.owner, sale.version, 'Teste manual')));
     expect(blocked).toBeInstanceOf(ConflictException);
     await db.update(s.nfseDocumentEvents).set({ saleEffect: 'KEPT_NOT_CONFIRMED', saleEffectAt: new Date() }).where(eq(s.nfseDocumentEvents.id, event.id));
     expect((await saleFiscalState(db, world.company, sale.id)).inProgress).toBe(false);
@@ -158,8 +157,8 @@ describe('outbox do efeito na venda (D10, T10)', () => {
     const { world, services, document } = await authorizedSale({ cancelSale: true });
     const event = await services.actions.requestCancellation(world.company, world.owner, document.id, randomUUID(), cancelInput(true));
     expect(await saleCancelJobs(event.id)).toHaveLength(0);
-    expect(await services.events.process(world.company, event.id)).toBe('DONE');
-    expect(await services.events.process(world.company, event.id)).toBe('DONE');
+    expect(await inJob(world.company, () => services.events.process(world.company, event.id))).toBe('DONE');
+    expect(await inJob(world.company, () => services.events.process(world.company, event.id))).toBe('DONE');
     expect(await saleCancelJobs(event.id)).toEqual([expect.objectContaining({ state: 'PENDING', payload: { companyId: world.company, eventId: event.id } })]);
   });
 
@@ -187,7 +186,7 @@ const effectLogs = (saleId: string) => db.select({ action: s.nfseEvents.action, 
 
 async function receive(world: World, saleId: string, installmentId: string, amount: string) {
   const key = randomUUID();
-  await paymentsService(db).receipt(world.company, saleId, installmentId, world.owner, key, { amount, paymentMethod: 'PIX', receivedOn: COMPETENCE });
+  await asCompany(world.company, world.owner, () => paymentsService(db).receipt(world.company, saleId, installmentId, world.owner, key, { amount, paymentMethod: 'PIX', receivedOn: COMPETENCE }));
   return (await db.select().from(s.receivableMovements).where(eq(s.receivableMovements.idempotencyKey, key)))[0];
 }
 
@@ -200,7 +199,7 @@ async function twoInstallmentSale() {
     items: [{ serviceId: world.service.id, quantity: '1.0000', unitPrice: '100.00', discountAmount: '0.00' }],
     installments: [{ paymentMethod: 'PIX', amount: '50.00', dueOn: '2027-12-05' }, { paymentMethod: 'PIX', amount: '50.00', dueOn: '2028-01-05' }] }, 'test:two-installments');
   await sales.confirm(world.actor, draft.id, { expectedVersion: draft.version, initialReceipts: [] }, 'test:two-installments');
-  const sale = await sales.get(world.company, draft.id);
+  const sale = await asCompany(world.company, world.owner, () => sales.get(world.company, draft.id));
   const services = fiscalServices(db, world, sefinStub([]));
   const { document } = await emitAndAuthorize(services, world, sale.id);
   return { world, sale, services, document: document! };
@@ -213,7 +212,7 @@ describe('efeito na venda (T11 a T15, T17)', () => {
     const r1 = await receive(world, sale.id, first.id, '20.00');
     const r2 = await receive(world, sale.id, second.id, '30.00');
     const r3 = await receive(world, sale.id, first.id, '10.00');
-    await paymentsService(db).reverse(world.company, sale.id, r3.id, world.owner, randomUUID(), 'Estorno manual');
+    await asCompany(world.company, world.owner, () => paymentsService(db).reverse(world.company, sale.id, r3.id, world.owner, randomUUID(), 'Estorno manual'));
     const event = await cancelNote(services, world, document.id, true);
     expect(await asCompany(world.company, null, () => saleCancellationService(db).apply(world.company, event.id))).toBe('DONE');
 
@@ -244,7 +243,7 @@ describe('efeito na venda (T11 a T15, T17)', () => {
     const emission = await previewAndEmit(services, world, sale.id);
     const dpsRows = await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id));
     expect(dpsRows).toHaveLength(2);
-    for (const dps of dpsRows) expect(await services.processor.process(world.company, dps.id)).toBe('DONE');
+    for (const dps of dpsRows) expect(await inJob(world.company, () => services.processor.process(world.company, dps.id))).toBe('DONE');
     const [noteA, noteB] = await db.select().from(s.nfseDocuments).where(inArray(s.nfseDocuments.dpsId, dpsRows.map(d => d.id)));
     const r1 = await receive(world, sale.id, sale.installments[0].id, '25.00');
 
@@ -304,7 +303,7 @@ describe('efeito na venda (T11 a T15, T17)', () => {
     const { world, sale, services, document } = await authorizedSale({ cancelSale: true });
     const event = await cancelNote(services, world, document.id, true);
     await Promise.allSettled([
-      paymentsService(db).receipt(world.company, sale.id, sale.installments[0].id, world.owner, randomUUID(), { amount: '30.00', paymentMethod: 'PIX', receivedOn: COMPETENCE }),
+      asCompany(world.company, world.owner, () => paymentsService(db).receipt(world.company, sale.id, sale.installments[0].id, world.owner, randomUUID(), { amount: '30.00', paymentMethod: 'PIX', receivedOn: COMPETENCE })),
       asCompany(world.company, null, () => saleCancellationService(db).apply(world.company, event.id)),
     ]);
     expect(await saleRow(sale.id)).toMatchObject({ status: 'CANCELED' });
@@ -352,21 +351,21 @@ describe('recusa e resultado incerto pelo processador real (D8, T10)', () => {
 
   it('SEFIN recusa o cancelamento: REJECTED, nenhum job e a venda intacta', async () => {
     const { world, sale, services, event } = await requestedWith(async () => ({ status: 400, body: { erros: [{ codigo: 'E0822', descricao: 'Prazo encerrado' }] } }));
-    expect(await services.events.process(world.company, event.id)).toBe('DONE');
+    expect(await inJob(world.company, () => services.events.process(world.company, event.id))).toBe('DONE');
     expect((await eventRow(event.id)).status).toBe('REJECTED');
     await untouched(world, sale, event.id);
   });
 
   it('resultado incerto (timeout): UNKNOWN, nenhum job e a venda intacta', async () => {
     const { world, sale, services, event } = await requestedWith(async () => { throw new NationalTransportError('A comunicação fiscal excedeu o prazo. O resultado será consultado.', 'UNCERTAIN', false); });
-    expect(await services.events.process(world.company, event.id)).toBe('UNKNOWN');
+    expect(await inJob(world.company, () => services.events.process(world.company, event.id))).toBe('UNKNOWN');
     expect((await eventRow(event.id)).status).toBe('UNKNOWN');
     await untouched(world, sale, event.id);
   });
 
   it('SEFIN responde sem resultado definitivo (500): UNKNOWN, nenhum job e a venda intacta', async () => {
     const { world, sale, services, event } = await requestedWith(async () => ({ status: 500, body: {} }));
-    expect(await services.events.process(world.company, event.id)).toBe('UNKNOWN');
+    expect(await inJob(world.company, () => services.events.process(world.company, event.id))).toBe('UNKNOWN');
     expect((await eventRow(event.id)).status).toBe('UNKNOWN');
     await untouched(world, sale, event.id);
   });
@@ -389,7 +388,7 @@ describe('worker do efeito na venda (RF1.8, T18)', () => {
     await wdb.update(s.integrationOutbox).set({ attempts: 8 }).where(eq(s.integrationOutbox.topic, 'nfse.sale_cancel'));
     const cancellation = saleCancellationService(wdb);
     const failing = vi.spyOn(cancellation, 'apply').mockRejectedValue(new Error('falha simulada'));
-    const worker = new NfseWorkerService(services.database, services.processor, services.events, cancellation);
+    const worker = nfseWorkerOf(wdb, services, cancellation);
 
     await worker.dispatchOne();
     const [job] = await wdb.select().from(s.integrationOutbox).where(eq(s.integrationOutbox.topic, 'nfse.sale_cancel'));

@@ -14,6 +14,8 @@ import { UsersModule } from '../users/users.module.js';
 import { InvitationExpiryWorkerService } from './invitation-expiry-worker.service.js';
 import { FiscalModule } from '../fiscal/fiscal.module.js';
 import { NfseWorkerService } from './nfse-worker.service.js';
+import { NfseOutbox } from './nfse-outbox.js';
+import { NfseAlertCandidates } from '../fiscal/nfse-alert-candidates.js';
 import { ProfileModule } from '../profile/profile.module.js';
 import { ProfileAvatarCleanupWorkerService } from './profile-avatar-cleanup-worker.service.js';
 import { NeroRetentionWorkerService } from './nero-retention-worker.service.js';
@@ -33,7 +35,7 @@ import { BillingReconcilerWorkerService } from './billing-reconciler-worker.serv
 
 @Module({
   imports: [DatabaseModule, WhatsAppModule, AssistantModule, CrmModule, FilesModule, EmailsModule, UsersModule, FiscalModule, ProfileModule, CompaniesModule, SalesModule, BillingModule],
-  providers: [OutboxDispatcherService, WhatsAppWorkersService, MeetingReminderWorkerService, ProfileAvatarCleanupWorkerService, CompanyLogoCleanupWorkerService, EmailWorkerService, InvitationExpiryWorkerService, NfseWorkerService, NeroRetentionWorkerService, PublicLimitsCleanupWorkerService, AccountTokensCleanupWorkerService, WahaPdfStagingWorkerService, AccountantXmlWorkerService, NeroNfseFollowupWorkerService, BillingWebhookWorkerService, BillingEffectsWorkerService, BillingSchedulerWorkerService, BillingReconcilerWorkerService],
+  providers: [OutboxDispatcherService, WhatsAppWorkersService, MeetingReminderWorkerService, ProfileAvatarCleanupWorkerService, CompanyLogoCleanupWorkerService, EmailWorkerService, InvitationExpiryWorkerService, NfseWorkerService, NfseOutbox, NfseAlertCandidates, NeroRetentionWorkerService, PublicLimitsCleanupWorkerService, AccountTokensCleanupWorkerService, WahaPdfStagingWorkerService, AccountantXmlWorkerService, NeroNfseFollowupWorkerService, BillingWebhookWorkerService, BillingEffectsWorkerService, BillingSchedulerWorkerService, BillingReconcilerWorkerService],
 })
 export class WorkerModule {}
 

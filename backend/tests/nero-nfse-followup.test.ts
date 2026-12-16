@@ -10,7 +10,7 @@ import type { OutboundMimeType } from '../src/whatsapp/whatsapp-outbound.service
 import { NeroNfseFollowupService } from '../src/assistant/fiscal/nfse-followup.service.js';
 import { NeroRetentionService } from '../src/assistant/nero-retention.service.js';
 import { NFSE_TEXT } from '../src/assistant/nfse-texts.js';
-import { createConfirmedSale, createIsolatedDatabase, createWorld, emitAndAuthorize, allowLegacyMultipleServices, seedEmission, type TestDb } from './nfse-fixtures.js';
+import { createConfirmedSale, createIsolatedDatabase, createWorld, emitAndAuthorize, inJob, allowLegacyMultipleServices, seedEmission, type TestDb } from './nfse-fixtures.js';
 import { RecordingDelivery, proposed } from './helpers/nero-xml-kit.js';
 import { nfseNero } from './helpers/nero-nfse-kit.js';
 
@@ -92,7 +92,7 @@ describe('aviso final (RN22, RN25, M1 a M7b)', () => {
     allowLegacyMultipleServices(nero.fiscal.previews);
     const partial = await emitted(two);
     const dps = await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, partial.emissionId)).orderBy(s.nfseDps.dpsNumber);
-    await nero.fiscal.processor.process(world.company, dps[0].id);
+    await inJob(world.company, () => nero.fiscal.processor.process(world.company, dps[0].id));
     await db.update(s.nfseDps).set({ status: 'REJECTED', lastError: 'E0310 Código de tributação inválido' }).where(eq(s.nfseDps.id, dps[1].id));
     await sweeper.sweep(later(61));
     expect((await messages(partial.followup.id))[0].body).toContain('foi autorizada, mas parte dos serviços não foi. Motivo: E0310 Código de tributação inválido');

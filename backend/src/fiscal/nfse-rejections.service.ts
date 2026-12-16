@@ -17,9 +17,14 @@ const SALES_ACCESS: PermissionPolicy = { kind: 'all', keys: ['sales.access'] };
 export class NfseRejectionsService {
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService) {}
 
+  /** D15 e R10: vínculos em que o usuário acessa vendas. A rota não tem empresa; é daqui que saem as empresas do contexto (Spec RLS 05, R4). */
+  private async salesMemberships(userId: string) {
+    return (await resolveMemberships(this.database.db, userId, 'all')).filter(m => denialOf(m.actor, SALES_ACCESS) === null);
+  }
+
   /** Recusas ainda atuais pedidas pelo usuário, nas empresas ativas em que ele acessa vendas; encerra o que não é mais aviso; `watch` = há pedido dele em andamento. */
   async pending(userId: string, now = new Date()): Promise<{ rejections: NfseRejectionNotice[]; watch: boolean }> {
-    const memberships = (await resolveMemberships(this.database.db, userId, 'all')).filter(m => denialOf(m.actor, SALES_ACCESS) === null);
+    const memberships = await this.salesMemberships(userId);
     const companyIds = memberships.map(m => m.actor.companyId);
     if (!companyIds.length) return { rejections: [], watch: false };
     // R10: as leituras de NFS-e e de empresa rodam com essas empresas no contexto.
@@ -66,24 +71,29 @@ export class NfseRejectionsService {
     return { rejections: rejections.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime()).slice(0, MAX_NOTICES_PER_FEED), watch };
   }
 
-  /** Idempotente; só o autor e só recusa com desfecho final (irreversível, então ler e depois gravar não disputa). Fora disso: 404, sem revelar o recurso. */
+  /** Idempotente; só o autor, só nas empresas em que ele acessa vendas (R4) e só recusa com desfecho final. Fora disso: 404, sem revelar o recurso. */
   async acknowledge(userId: string, kind: NfseRejectionKind, id: string) {
+    const memberships = await this.salesMemberships(userId);
+    if (!memberships.length) throw new NotFoundException('Aviso não encontrado.');
+    const companyIds = memberships.map(m => m.actor.companyId);
+    await runAsMember(userId, memberships, () => this.acknowledgeIn(userId, companyIds, kind, id));
+  }
+
+  private async acknowledgeIn(userId: string, companyIds: string[], kind: NfseRejectionKind, id: string) {
     const db = this.database.db;
     const notFound = () => new NotFoundException('Aviso não encontrado.');
     if (kind === 'EMISSION') {
-      const [owned] = await db.select({ id: nfseEmissionRequests.id }).from(nfseEmissionRequests)
-        .where(and(eq(nfseEmissionRequests.id, id), eq(nfseEmissionRequests.createdByUserId, userId))).limit(1);
+      const mine = and(eq(nfseEmissionRequests.id, id), eq(nfseEmissionRequests.createdByUserId, userId), inArray(nfseEmissionRequests.companyId, companyIds));
+      const [owned] = await db.select({ id: nfseEmissionRequests.id }).from(nfseEmissionRequests).where(mine).limit(1);
       const dps = owned ? await db.select({ status: nfseDps.status, lastError: nfseDps.lastError }).from(nfseDps).where(eq(nfseDps.emissionId, id)) : [];
       if (!emissionOutcome(dps).rejected) throw notFound();
-      await db.update(nfseEmissionRequests).set({ noticeClosedAt: sql`coalesce(${nfseEmissionRequests.noticeClosedAt}, now())` })
-        .where(and(eq(nfseEmissionRequests.id, id), eq(nfseEmissionRequests.createdByUserId, userId)));
+      await db.update(nfseEmissionRequests).set({ noticeClosedAt: sql`coalesce(${nfseEmissionRequests.noticeClosedAt}, now())` }).where(mine);
       return;
     }
-    const [event] = await db.select({ status: nfseDocumentEvents.status, lastError: nfseDocumentEvents.lastError }).from(nfseDocumentEvents)
-      .where(and(eq(nfseDocumentEvents.id, id), eq(nfseDocumentEvents.createdByUserId, userId))).limit(1);
+    const mine = and(eq(nfseDocumentEvents.id, id), eq(nfseDocumentEvents.createdByUserId, userId), inArray(nfseDocumentEvents.companyId, companyIds));
+    const [event] = await db.select({ status: nfseDocumentEvents.status, lastError: nfseDocumentEvents.lastError }).from(nfseDocumentEvents).where(mine).limit(1);
     if (!event || !cancellationOutcome(event.status, event.lastError).rejected) throw notFound();
-    await db.update(nfseDocumentEvents).set({ noticeClosedAt: sql`coalesce(${nfseDocumentEvents.noticeClosedAt}, now())` })
-      .where(and(eq(nfseDocumentEvents.id, id), eq(nfseDocumentEvents.createdByUserId, userId)));
+    await db.update(nfseDocumentEvents).set({ noticeClosedAt: sql`coalesce(${nfseDocumentEvents.noticeClosedAt}, now())` }).where(mine);
   }
 
   /** Encerramento idempotente (seguro entre abas): só do autor e só o que ainda está aberto. */

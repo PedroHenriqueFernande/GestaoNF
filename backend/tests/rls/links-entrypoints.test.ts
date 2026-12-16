@@ -21,10 +21,10 @@ import { CompanyLogoCleanupService } from '../../src/companies/company-logo-clea
 import type { R2StorageService } from '../../src/files/r2-storage.service.js';
 import type { NfseEventProcessorService } from '../../src/fiscal/nfse-event-processor.service.js';
 import type { NfseProcessorService } from '../../src/fiscal/nfse-processor.service.js';
-import { NfseWorkerService } from '../../src/jobs/nfse-worker.service.js';
 import type { SaleNfseCancellationService } from '../../src/sales/sale-nfse-cancellation.service.js';
 import { companyContext, withContext } from './context-kit.js';
 import { ACCOUNTANT, emailStack, productionWorld } from '../accountant-xml-fixtures.js';
+import { nfseWorkerOf } from '../nfse-fixtures.js';
 import { AccountantXmlCandidates } from '../../src/fiscal/accountant-xml-candidates.js';
 import { AccountantXmlDeliveryService } from '../../src/fiscal/accountant-xml-delivery.service.js';
 import { NfseXmlExportService } from '../../src/fiscal/nfse-xml-export.service.js';
@@ -63,8 +63,8 @@ describe('R25: worker de NFS-e', () => {
     const seen: unknown[] = [];
     const record = <T>(value: T) => vi.fn(async () => { seen.push(currentContext()); return value; });
     const processor = { process: record('DONE'), archive: record(undefined), discardUnsentDps: record(undefined) };
-    const worker = new NfseWorkerService(database, processor as unknown as NfseProcessorService,
-      { process: record('DONE') } as unknown as NfseEventProcessorService, { apply: record('DONE') } as unknown as SaleNfseCancellationService);
+    const worker = nfseWorkerOf(env.db, { processor: processor as unknown as NfseProcessorService, events: { process: record('DONE') } as unknown as NfseEventProcessorService },
+      { apply: record('DONE') } as unknown as SaleNfseCancellationService);
     const company = (companyId: string) => ({ kind: 'job', userId: null, companyIds: [companyId] });
     const jobs: [string, string, Record<string, unknown>][] = [
       ['nfse.process', m.a1, { dpsId: randomUUID() }], ['nfse.event', m.b1, { eventId: randomUUID() }],

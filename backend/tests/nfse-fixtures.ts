@@ -3,7 +3,7 @@ import forge from 'node-forge';
 import { and, eq, lt, sql } from 'drizzle-orm';
 import * as s from '@gestaonf/database/schema';
 import { ALL_PERMISSIONS } from '@gestaonf/permissions';
-import { adminContextDatabaseOf, appDatabaseOf, createTestDatabase, type TestDb } from './helpers/crm-test-env.js';
+import { adminContextDatabaseOf, appDatabaseOf, createTestDatabase, roleClientsOf, type TestDb } from './helpers/crm-test-env.js';
 import { NFSE_ENVIRONMENTS, type NfseEnvironment } from '../src/fiscal/nfse-environments.js';
 import { SalesService } from '../src/sales/sales.service.js';
 import type { DatabaseService } from '../src/database/database.module.js';
@@ -20,7 +20,13 @@ import { NfseReadinessService } from '../src/fiscal/nfse-readiness.service.js';
 import { NfseProcessorService } from '../src/fiscal/nfse-processor.service.js';
 import { SalesPaymentsService } from '../src/sales/sales-payments.service.js';
 import { SaleNfseCancellationService } from '../src/sales/sale-nfse-cancellation.service.js';
+import { NfseWorkerService } from '../src/jobs/nfse-worker.service.js';
+import { NfseOutbox } from '../src/jobs/nfse-outbox.js';
+import { NfseAlertCandidates } from '../src/fiscal/nfse-alert-candidates.js';
+import { SystemDatabaseService } from '../src/database/system-database.service.js';
 import { seedExemptPlan } from './helpers/billing-seed.js';
+import { currentContext, runWithContext } from '../src/database/tenant-context.js';
+import { asCompany, companyContext, withCallerContext } from './rls/context-kit.js';
 
 export type { TestDb };
 let cnpjCounter = 10000000;
@@ -42,10 +48,16 @@ export async function createIsolatedDatabase(prefix: string) {
   return { db: database.db, client: database.client, drop: database.drop };
 }
 
+/** `withCallerContext` com o tipo do próprio serviço (o proxy só acrescenta o contexto; InContext quebraria quem passa o serviço a outro construtor). */
+const withActorContext = <T extends object>(service: T): T => withCallerContext(service) as unknown as T;
+/** Administrador, só para semear num banco parado numa migration antiga (sem os grants nem a RLS atuais), como a migração 0069. */
+export function legacyAdminSalesService(db: TestDb) {
+  return new SalesService({ db } as unknown as DatabaseService, { syncSaleInTx: async () => undefined } as never, { resolveTax: async () => null } as never);
+}
 export function salesService(db: TestDb) {
   const files = { syncSaleInTx: async () => undefined };
   const fiscal = { resolveTax: async () => null };
-  return new SalesService({ db } as unknown as DatabaseService, files as never, fiscal as never);
+  return withActorContext(new SalesService(appDatabaseOf(db), files as never, fiscal as never));
 }
 
 /** Company, owner, customer, service and active homologation series. */
@@ -79,16 +91,16 @@ export async function createWorld(db: TestDb, environment: 'HOMOLOGATION' | 'PRO
 /** Confirmed sale built through the real SalesService, so snapshots and totals are authentic. */
 /** Competência fixa de 2026: a suíte é permanente e não pode quebrar com a regra de 2027 (D1). */
 export const COMPETENCE = '2026-12-01';
-export async function createConfirmedSale(db: TestDb, world: Awaited<ReturnType<typeof createWorld>>, lines: Array<{ serviceId: string; amount: string }> = [{ serviceId: world.service.id, amount: '100.00' }]) {
-  const sales = salesService(db);
+export async function createConfirmedSale(db: TestDb, world: Awaited<ReturnType<typeof createWorld>>, lines: Array<{ serviceId: string; amount: string }> = [{ serviceId: world.service.id, amount: '100.00' }], sales: SalesService = salesService(db)) {
   const total = lines.reduce((sum, line) => sum + Math.round(Number(line.amount) * 100), 0);
-  const draft = await sales.create(world.actor, randomUUID(), {
+  const asOwner = <T>(fn: () => PromiseLike<T>) => asCompany(world.company, world.owner, fn);
+  const draft = await asOwner(() => sales.create(world.actor, randomUUID(), {
     customerId: world.customer.id, soldOn: COMPETENCE,
     items: lines.map(line => ({ serviceId: line.serviceId, quantity: '1.0000', unitPrice: line.amount, discountAmount: '0.00' })),
     installments: [{ paymentMethod: 'PIX', amount: (total / 100).toFixed(2), dueOn: '2027-12-05' }],
-  }, 'test:nfse-create');
-  await sales.confirm(world.actor, draft.id, { expectedVersion: draft.version, initialReceipts: [] }, 'test:nfse-confirm');
-  return sales.get(world.company, draft.id);
+  }, 'test:nfse-create'));
+  await asOwner(() => sales.confirm(world.actor, draft.id, { expectedVersion: draft.version, initialReceipts: [] }, 'test:nfse-confirm'));
+  return asOwner(() => sales.get(world.company, draft.id));
 }
 
 export type World = Awaited<ReturnType<typeof createWorld>>;
@@ -161,12 +173,37 @@ export function enableHomologation() {
 export type SefinRequest = { environment: NfseEnvironment; method: 'GET' | 'POST'; path: string; url: string; xml?: string; field?: string };
 export type NationalCall = (request: SefinRequest) => Promise<{ status: number; body: Record<string, unknown> }>;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/**
+ * Spec RLS 05, R13: emula o guard nas chamadas diretas dos testes. Cada método roda no contexto da empresa do 1º argumento
+ * (companyId, convenção dos serviços fiscais). Métodos *InTx(tx, …) seguem o contexto da transação do chamador.
+ */
+function callerContext<T extends object>(target: T, userId: string): T {
+  return new Proxy(target, {
+    get(object, key, receiver) {
+      const value = Reflect.get(object, key, receiver);
+      if (typeof value !== 'function') return value;
+      return (...args: unknown[]) => {
+        if (typeof args[0] !== 'string' || !UUID.test(args[0])) return value.apply(object, args);
+        // Um `asCompany(empresa, outroUsuário, …)` do teste vale: o guard monta o contexto do usuário que chama, não o do titular.
+        const outer = currentContext();
+        const caller = outer?.kind === 'user' && outer.companyIds.length === 1 && outer.companyIds[0] === args[0];
+        return caller ? value.apply(object, args) : runWithContext(companyContext(args[0], userId), () => value.apply(object, args));
+      };
+    },
+  }) as T; // o proxy preserva o contrato do serviço (só acrescenta o contexto); InContext quebraria quem passa o serviço a outro construtor
+}
+
+/** Chamada direta de caminho de worker (processor, events, apply): contexto de job da empresa, como o nfse-worker dá (R25). */
+export const inJob = <T>(companyId: string, fn: () => PromiseLike<T>) => asCompany(companyId, null, fn);
+
 /** Real preview/issuance services over the test database; certificate and government endpoint are stubbed. */
 export function fiscalServices(db: TestDb, world: World, call: NationalCall = async () => { throw new Error('sem chamada fiscal neste teste'); }, hooks: { beforeSigning?: () => Promise<void> } = {}) {
   enableHomologation();
-  const database = adminContextDatabaseOf(db);
-  /** Caminho de worker (nfse-worker, acompanhamento do Nero): gestaonf_app sem contexto, como em produção (Spec RLS 00, R17 e R23). */
-  const workerDatabase = appDatabaseOf(db);
+  // Spec RLS 05, R13: os serviços rodam como gestaonf_app. `admin` fica só para preparo e asserção dos testes.
+  const database = appDatabaseOf(db);
+  const admin = adminContextDatabaseOf(db);
+  const workerDatabase = database;
   const certificates = { withSigningCredential: async (_companyId: string, use: (credential: { certificateId: string; key: string; cert: string; pfx: Buffer; passphrase: string }) => Promise<unknown>) => {
     await hooks.beforeSigning?.(); // permite simular um descarte entre o claim da DPS e a assinatura
     return use({ certificateId: world.certificateId, ...testCredential(), pfx: Buffer.alloc(0), passphrase: '' });
@@ -174,13 +211,15 @@ export function fiscalServices(db: TestDb, world: World, call: NationalCall = as
   const national = new NationalNfseClient();
   Object.assign(national, { call: async (environment: NfseEnvironment, method: 'GET' | 'POST', path: string, _credential: unknown, xml?: string, field?: string) =>
     call({ environment, method, path, url: `${national.configuration(environment)}${path}`, xml, field }) });
-  const previews = new NfsePreviewService(database, certificates as never);
-  const issuance = new NfseIssuanceService(database, previews);
-  const actions = new NfseDocumentActionsService(database, previews);
+  const rawPreviews = new NfsePreviewService(database, certificates as never);
+  const rawIssuance = new NfseIssuanceService(database, rawPreviews);
+  const rawActions = new NfseDocumentActionsService(database, rawPreviews);
+  const rawReadiness = new NfseReadinessService(database, certificates as never, national);
+  // events e processor ficam sem proxy: o worker dá o contexto (`inJob` nas chamadas diretas), e envolvê-los mascararia a R25.
   const events = new NfseEventProcessorService(workerDatabase, certificates as never, national);
   const processor = new NfseProcessorService(workerDatabase, certificates as never, national, {} as never);
-  const readiness = new NfseReadinessService(database, certificates as never, national);
-  return { database, workerDatabase, certificates, national, previews, issuance, actions, events, processor, readiness };
+  return { database, admin, workerDatabase, certificates, national, previews: callerContext(rawPreviews, world.owner), issuance: callerContext(rawIssuance, world.owner),
+    actions: callerContext(rawActions, world.owner), events, processor, readiness: callerContext(rawReadiness, world.owner) };
 }
 
 /**
@@ -239,9 +278,9 @@ export async function officialNfseResponse(signedDpsXml: string, opts: { substit
 /** Emits the sale through the real services and lets the real processor authorize it against the simulated government. */
 export async function emitAndAuthorize(services: ReturnType<typeof fiscalServices>, world: World, saleId: string) {
   const emission = await previewAndEmit(services, world, saleId);
-  const [dps] = (await services.database.db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id)));
-  const outcome = await services.processor.process(world.company, dps.id);
-  const [document] = await services.database.db.select().from(s.nfseDocuments).where(eq(s.nfseDocuments.dpsId, dps.id));
+  const [dps] = (await services.admin.db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id)));
+  const outcome = await inJob(world.company, () => services.processor.process(world.company, dps.id));
+  const [document] = await services.admin.db.select().from(s.nfseDocuments).where(eq(s.nfseDocuments.dpsId, dps.id));
   return { emission, dps, document, outcome };
 }
 
@@ -301,14 +340,23 @@ export async function setCompanySetting(db: TestDb, companyId: string, values: P
 
 /** Pede o cancelamento com o retrato informado e processa o evento contra a SEFIN simulada. */
 export async function cancelNote(services: ReturnType<typeof fiscalServices>, world: World, documentId: string, cancelSale: boolean, userId = world.owner) {
-  const event = await services.actions.requestCancellation(world.company, userId, documentId, randomUUID(), { reasonCode: '1', reasonText: 'Erro de digitação no valor', cancelSale });
-  const outcome = await services.events.process(world.company, event.id);
+  const event = await asCompany(world.company, userId, () => services.actions.requestCancellation(world.company, userId, documentId, randomUUID(), { reasonCode: '1', reasonText: 'Erro de digitação no valor', cancelSale }));
+  const outcome = await inJob(world.company, () => services.events.process(world.company, event.id));
   if (outcome !== 'DONE') throw new Error(`Evento de cancelamento não registrado: ${outcome}`);
   return event;
 }
 
+/** Worker de NFS-e como em produção: processamento como gestaonf_app, no contexto que o próprio worker dá (Spec RLS 01, R25; Spec RLS 05, R1 a R3). */
+export function nfseWorkerOf(db: TestDb, services: { processor: NfseProcessorService; events: NfseEventProcessorService }, cancellation: SaleNfseCancellationService) {
+  const system = new SystemDatabaseService(roleClientsOf(db).systemClient);
+  return new NfseWorkerService(appDatabaseOf(db), services.processor, services.events, cancellation, new NfseOutbox(system), new NfseAlertCandidates(system));
+}
+
 export function paymentsService(db: TestDb) {
-  return new SalesPaymentsService({ db } as unknown as DatabaseService, salesService(db));
+  const files = { syncSaleInTx: async () => undefined };
+  const fiscal = { resolveTax: async () => null };
+  // O SalesService de dentro fica sem proxy, como na injeção de produção.
+  return withActorContext(new SalesPaymentsService(appDatabaseOf(db), new SalesService(appDatabaseOf(db), files as never, fiscal as never)));
 }
 /** Só o nfse-worker chama `apply` em produção: gestaonf_app, no contexto de job da empresa da linha (Spec RLS 01, R25). Chamada direta do teste dá o contexto com `asCompany(companyId, null, ...)`. */
 export function saleCancellationService(db: TestDb) {

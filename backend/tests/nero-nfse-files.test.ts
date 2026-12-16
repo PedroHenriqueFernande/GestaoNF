@@ -6,7 +6,7 @@ import { unzipSync } from 'fflate';
 import * as s from '@gestaonf/database/schema';
 import { documentSlotsExceeded } from '../src/assistant/agent-orchestrator.service.js';
 import { createNfseFileTool } from '../src/assistant/tools/nfse-tools.js';
-import { createConfirmedSale, createIsolatedDatabase, createWorld, emitAndAuthorize, previewAndEmit, allowLegacyMultipleServices, salesService, seedCancellationEvent, seedEmission, type TestDb } from './nfse-fixtures.js';
+import { createConfirmedSale, createIsolatedDatabase, createWorld, emitAndAuthorize, inJob, previewAndEmit, allowLegacyMultipleServices, salesService, seedCancellationEvent, seedEmission, type TestDb } from './nfse-fixtures.js';
 import { RecordingDelivery } from './helpers/nero-xml-kit.js';
 import { nfseNero } from './helpers/nero-nfse-kit.js';
 import { createSaleDetailTool } from '../src/assistant/tools/sales-tools.js';
@@ -104,7 +104,7 @@ describe('enviar_nota: formatos (RN30, D20)', () => {
     const two = await createConfirmedSale(db, world, [{ serviceId: world.service.id, amount: '60.00' }, { serviceId: world.secondService.id, amount: '40.00' }]);
     allowLegacyMultipleServices(nero.fiscal.previews);
     const emission = await previewAndEmit(nero.fiscal, world, two.id);
-    for (const dps of await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id))) await nero.fiscal.processor.process(world.company, dps.id);
+    for (const dps of await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id))) await inJob(world.company, () => nero.fiscal.processor.process(world.company, dps.id));
     await send(two.orderCode, 'XML');
     const zip = delivery.files.at(-1)!;
     expect(zip).toMatchObject({ fileName: `nfse-pedido-${two.orderCode}-xml.zip`, mimeType: 'application/zip' });

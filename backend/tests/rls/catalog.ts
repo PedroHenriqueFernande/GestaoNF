@@ -46,11 +46,15 @@ const PROTECTED: Readonly<Record<string, RlsMode>> = {
   crm_meeting_reminder_occurrences: 'company', user_notifications: 'company', crm_proposal_counters: 'company', crm_proposals: 'company',
   crm_proposal_items: 'company', company_logo_files: 'company',
   crm_activities: 'movimento', crm_meeting_events: 'movimento', crm_proposal_events: 'movimento', crm_proposal_commands: 'movimento',
+  // Spec 05 (R6): dez por empresa e quatro de histórico (só SELECT e INSERT para o app), conferidas em catalog-check.ts (MOVIMENTO_POLICIES).
+  company_fiscal_certificates: 'company', nfse_series: 'company', nfse_tax_profiles: 'company', nfse_dps: 'company', nfse_previews: 'company',
+  nfse_emission_requests: 'company', nfse_documents: 'company', nfse_document_events: 'company', nfse_transmission_attempts: 'company', accountant_xml_deliveries: 'company',
+  nfse_events: 'movimento', company_fiscal_certificate_events: 'movimento', nfse_series_adjustments: 'movimento', nfse_tax_profile_revisions: 'movimento',
 };
 
 /** M4: a lista de pendentes só diminui. Cada Spec que protege tabelas baixa este número; subir exige justificativa na Spec.
- *  53 = 73 (Spec 03) menos as 20 da Spec 04. As de billing seguem pendentes (Spec 10). */
-export const PENDING_LIMIT = 53;
+ *  39 = 53 (Spec 04) menos as 14 da Spec 05. As de billing seguem pendentes (Spec 10). */
+export const PENDING_LIMIT = 39;
 
 export const RLS_CATALOG: readonly CatalogEntry[] = Object.entries(PLANNED).flatMap(([spec, tables]) =>
   tables.map((table) => (PROTECTED[table] ? { table, spec, state: 'protegida', mode: PROTECTED[table] } : { table, spec, state: 'pendente' })));

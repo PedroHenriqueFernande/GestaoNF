@@ -53,7 +53,7 @@ import { proposed } from './helpers/nero-xml-kit.js';
 import { call, createMultiCompanyKit, say, type MultiCompanyKit, type Seeded } from './helpers/nero-multicompany-kit.js';
 import {
   createConfirmedSale, createIsolatedDatabase, createWorld, emitAndAuthorize, fiscalServices, lookupStub, preserveFiscalEnv, previewAndEmit,
-  saleCancellationService, sefinStub, type SefinRequest,
+  inJob, nfseWorkerOf, saleCancellationService, sefinStub, type SefinRequest,
 } from './nfse-fixtures.js';
 import { asCompany } from './rls/context-kit.js';
 
@@ -438,7 +438,7 @@ describe('Workers e rotas públicas em empresa só leitura (RN-26)', () => {
       for (let round = 0; round < 25 && !(await done()); round++) await worker.dispatchOne();
       expect(await done()).toBe(true);
     }
-    const workerOf = (services: ReturnType<typeof fiscalServices>) => new NfseWorkerService(services.database, services.processor, services.events, saleCancellationService(env.db));
+    const workerOf = (services: ReturnType<typeof fiscalServices>) => nfseWorkerOf(env.db, services, saleCancellationService(env.db));
     const dpsOf = async (id: string) => (await env.db.select().from(s.nfseDps).where(eq(s.nfseDps.id, id)))[0];
 
     it('DPS em RESERVED ou READY é enviada pelo worker e autorizada, sem mensagem de permissão e sem descarte', async () => {
@@ -476,7 +476,7 @@ describe('Workers e rotas públicas em empresa só leitura (RN-26)', () => {
       const services = fiscalServices(env.db, world, lookupStub([], { send: 'TIMEOUT', foreign: false }));
       const emission = await previewAndEmit(services, world, sale.id);
       const [dps] = await env.db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id));
-      expect(await services.processor.process(world.company, dps.id)).toBe('UNKNOWN');
+      expect(await inJob(world.company, () => services.processor.process(world.company, dps.id))).toBe('UNKNOWN');
       expect((await dpsOf(dps.id)).status).toBe('UNKNOWN');
       await block(env.db, world.company);
       await env.db.update(s.nfseDps).set({ nextActionAt: null }).where(eq(s.nfseDps.id, dps.id));

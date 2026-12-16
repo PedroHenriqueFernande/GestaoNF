@@ -10,7 +10,7 @@ import * as s from '@gestaonf/database/schema';
 import { companyHasPendingFiscalWork, pendingDpsQuery, pendingEventQuery } from '../src/fiscal/company-fiscal-lock.js';
 import { FiscalService } from '../src/fiscal/fiscal.service.js';
 import type { DatabaseService } from '../src/database/database.module.js';
-import { NfseWorkerService, type OperatorAlert } from '../src/jobs/nfse-worker.service.js';
+import { type OperatorAlert } from '../src/jobs/nfse-worker.service.js';
 import { emissionDocuments, saleNoteFiles } from '../src/fiscal/nfse-sale-notes.js';
 import { NfseRejectionsService } from '../src/fiscal/nfse-rejections.service.js';
 import { NationalNfseClient, NationalTransportError, classifyTransportFailure, nationalErrorCodes, transmit } from '../src/fiscal/nfse-national.client.js';
@@ -22,7 +22,7 @@ import { danfseContent, danfseFlow, danfseMeasure, nfseDocumentPdf } from '../sr
 import { DANFSE, DANFSE_BLOCKS, DANFSE_HEADER } from '../src/fiscal/danfse-layout.js';
 import { NFSE_MESSAGES, withSefinDetail } from '../src/fiscal/nfse-messages.js';
 import { NFSE_ENVIRONMENTS, asNfseEnvironment, environmentConfig } from '../src/fiscal/nfse-environments.js';
-import { ALT_SCHEMA_DIR, CITY, enableHomologation, HOMOLOGATION_BASE_URL, PRODUCTION_BASE_URL, TEST_PRODUCTION_HOST, COMPETENCE, emitAndAuthorize, officialNfseResponse, sefinStub, type SefinRequest, accessKey, addSeries, createConfirmedSale, createIsolatedDatabase, createWorld, enableProduction, lookupStub, salesService, seedCancellationEvent, type NationalCall, testCredential, testPfx, fiscalServices, newCnpj, type World, type Sale, previewAndEmit, allowLegacyMultipleServices, seedEmission, setCompanyEnvironment, setMeEpp, preserveFiscalEnv, saleCancellationService, restoreProduction, withoutProductionPackage, holdCompanyLock, waitForLockWait, saleRowIsFree, type TestDb } from './nfse-fixtures.js';
+import { ALT_SCHEMA_DIR, CITY, enableHomologation, HOMOLOGATION_BASE_URL, PRODUCTION_BASE_URL, TEST_PRODUCTION_HOST, COMPETENCE, emitAndAuthorize, officialNfseResponse, sefinStub, type SefinRequest, inJob, legacyAdminSalesService, accessKey, addSeries, createConfirmedSale, createIsolatedDatabase, createWorld, enableProduction, lookupStub, salesService, seedCancellationEvent, type NationalCall, testCredential, testPfx, fiscalServices, newCnpj, type World, type Sale, previewAndEmit, allowLegacyMultipleServices, seedEmission, setCompanyEnvironment, setMeEpp, preserveFiscalEnv, nfseWorkerOf, saleCancellationService, restoreProduction, withoutProductionPackage, holdCompanyLock, waitForLockWait, saleRowIsFree, type TestDb } from './nfse-fixtures.js';
 
 let database: Awaited<ReturnType<typeof createIsolatedDatabase>>;
 let db: TestDb;
@@ -254,7 +254,7 @@ describe('emissão por ambiente (teste 1)', () => {
 
     // Cancelamento registrado no ambiente do documento libera a venda.
     const event = await services.actions.requestCancellation(world.company, world.owner, document!.id, randomUUID(), { reasonCode: '1', reasonText: 'Erro de digitação no valor', cancelSale: false });
-    expect(await services.events.process(world.company, event.id)).toBe('DONE');
+    expect(await inJob(world.company, () => services.events.process(world.company, event.id))).toBe('DONE');
     expect(calls.at(-1)).toMatchObject({ environment: 'HOMOLOGATION' });
 
     const { emission, dps, document: real, outcome } = await emitAndAuthorize(services, world, sale.id);
@@ -330,7 +330,7 @@ describe('eventos por ambiente (testes 2 e 3)', () => {
     await addSeries(db, world, 'PRODUCTION');
     await setCompanyEnvironment(db, world, 'PRODUCTION');
     const event = await services.actions.requestCancellation(world.company, world.owner, document.id, randomUUID(), { reasonCode: '1', reasonText: 'Erro de digitação no valor', cancelSale: false });
-    expect(await services.events.process(world.company, event.id)).toBe('DONE');
+    expect(await inJob(world.company, () => services.events.process(world.company, event.id))).toBe('DONE');
     const sent = calls.at(-1)!;
     expect(sent).toMatchObject({ environment: 'HOMOLOGATION', method: 'POST', url: `${HOMOLOGATION_BASE_URL}/nfse/${document.accessKey}/eventos` });
     expect(sent.xml).toContain('<tpAmb>2</tpAmb>');
@@ -347,7 +347,7 @@ describe('eventos por ambiente (testes 2 e 3)', () => {
     expect((await services.actions.openSubstitution(world.company, world.owner, document.id, { reasonCode: '01', reasonText: 'Correção de dados do tomador' })).documentId).toBe(document.id);
     await services.actions.discardSubstitution(world.company, world.owner, document.id);
     const event = await services.actions.requestCancellation(world.company, world.owner, document.id, randomUUID(), { reasonCode: '1', reasonText: 'Erro de digitação no valor', cancelSale: false });
-    expect(await services.events.process(world.company, event.id)).toBe('DONE');
+    expect(await inJob(world.company, () => services.events.process(world.company, event.id))).toBe('DONE');
     expect(calls.at(-1)).toMatchObject({ environment: 'PRODUCTION', url: `${PRODUCTION_BASE_URL}/nfse/${document.accessKey}/eventos` });
     expect(calls.at(-1)!.xml).toContain('<tpAmb>1</tpAmb>');
   });
@@ -483,7 +483,7 @@ describe('trava da empresa na emissão (teste 8)', () => {
     const emission = await previewAndEmit(services, world, sale.id);
     const rows = await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id)).orderBy(s.nfseDps.dpsNumber);
     expect(rows).toHaveLength(2);
-    for (const row of rows) expect(await services.processor.process(world.company, row.id)).toBe('DONE');
+    for (const row of rows) expect(await inJob(world.company, () => services.processor.process(world.company, row.id))).toBe('DONE');
     expect(await db.select().from(s.nfseDocuments).where(eq(s.nfseDocuments.companyId, world.company))).toHaveLength(2);
   });
 });
@@ -579,7 +579,7 @@ describe('descarte de DPS nunca enviada (D14, teste 11)', () => {
     const services = fiscalServices(db, world);
     const emission = await previewAndEmit(services, world, sale.id);
     const [dps] = await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id));
-    expect(await services.processor.discardUnsentDps(world.company, dps.id, 'Certificado ilegível.')).toBe(true);
+    expect(await inJob(world.company, () => services.processor.discardUnsentDps(world.company, dps.id, 'Certificado ilegível.'))).toBe(true);
     const [current] = await db.select().from(s.nfseDps).where(eq(s.nfseDps.id, dps.id));
     expect(current).toMatchObject({ status: 'REJECTED', lastError: 'Certificado ilegível.' });
     expect(await db.select().from(s.nfseEvents).where(and(eq(s.nfseEvents.dpsId, dps.id), eq(s.nfseEvents.action, 'DISCARDED')))).toHaveLength(1);
@@ -604,10 +604,10 @@ describe('descarte de DPS nunca enviada (D14, teste 11)', () => {
     await attempt(uncertain.id, 'UNCERTAIN');
     const started = await seed('READY', 5);
     await attempt(started.id, 'STARTED');
-    for (const dps of [sending, unknown, sent, uncertain, started]) expect(await processor.discardUnsentDps(world.company, dps.id, 'x')).toBe(false);
+    for (const dps of [sending, unknown, sent, uncertain, started]) expect(await inJob(world.company, () => processor.discardUnsentDps(world.company, dps.id, 'x'))).toBe(false);
     const notSent = await seed('READY', 6);
     await attempt(notSent.id, 'NOT_SENT');
-    expect(await processor.discardUnsentDps(world.company, notSent.id, 'x')).toBe(true);
+    expect(await inJob(world.company, () => processor.discardUnsentDps(world.company, notSent.id, 'x'))).toBe(true);
   });
 });
 
@@ -644,7 +644,7 @@ describe('transporte no worker de emissão (RF-11, teste 11)', () => {
     expect(outcome).toBe('UNKNOWN');
     expect((await dpsRow(db, dps.id)).status).toBe('UNKNOWN');
     expect((await sendAttempts(dps.id)).map(a => a.outcome)).toEqual(['UNCERTAIN']);
-    expect(await services.processor.discardUnsentDps(world.company, dps.id, 'x')).toBe(false);
+    expect(await inJob(world.company, () => services.processor.discardUnsentDps(world.company, dps.id, 'x'))).toBe(false);
   });
   it('falha de preparação descarta: nota real desligada depois do clique', async () => {
     enableProduction();
@@ -654,7 +654,7 @@ describe('transporte no worker de emissão (RF-11, teste 11)', () => {
     const emission = await previewAndEmit(services, world, sale.id);
     process.env.NFSE_PRODUCTION_ENABLED = 'false';
     const [dps] = await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id));
-    expect(await services.processor.process(world.company, dps.id)).toBe('DONE');
+    expect(await inJob(world.company, () => services.processor.process(world.company, dps.id))).toBe('DONE');
     expect(await dpsRow(db, dps.id)).toMatchObject({ status: 'REJECTED', lastError: NFSE_MESSAGES.PRODUCTION_UNAVAILABLE });
     expect(await companyHasPendingFiscalWork(db, world.company)).toBe(false);
   });
@@ -670,7 +670,7 @@ describe('worker: RETRY e esgotamento (teste 11)', () => {
     const sale = await createConfirmedSale(wdb, world);
     const services = fiscalServices(wdb, world, async () => { throw new NationalTransportError(NFSE_MESSAGES.SEFIN_CONNECTION, 'CONNECTION', true); });
     await previewAndEmit(services, world, sale.id);
-    const worker = new NfseWorkerService(services.database, services.processor, services.events, saleCancellationService(wdb));
+    const worker = nfseWorkerOf(wdb, services, saleCancellationService(wdb));
     await worker.dispatchOne();
     const [job] = await wdb.select().from(s.integrationOutbox).where(eq(s.integrationOutbox.topic, 'nfse.process'));
     expect(job).toMatchObject({ state: 'PENDING', attempts: 1 });
@@ -691,8 +691,8 @@ describe('numeração preenchida e titularidade (teste 5)', () => {
     const services = fiscalServices(db, world, lookupStub(calls, opts));
     const emission = await previewAndEmit(services, world, sale.id);
     const [dps] = await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id));
-    let outcome = await services.processor.process(world.company, dps.id);
-    if (outcome === 'UNKNOWN') outcome = await services.processor.process(world.company, dps.id); // timeout: a próxima rodada consulta
+    let outcome = await inJob(world.company, () => services.processor.process(world.company, dps.id));
+    if (outcome === 'UNKNOWN') outcome = await inJob(world.company, () => services.processor.process(world.company, dps.id)); // timeout: a próxima rodada consulta
     const documents = await db.select().from(s.nfseDocuments).where(eq(s.nfseDocuments.dpsId, dps.id));
     return { outcome, current: await dpsRow(db, dps.id), documents };
   };
@@ -726,7 +726,7 @@ describe('prazos municipais e transporte de eventos (RF-10, RF-11)', () => {
     await services.actions.openSubstitution(world.company, world.owner, document.id, { reasonCode: '01', reasonText: 'Correção de dados do tomador' });
     const emission = await previewAndEmit(services, world, sale.id);
     const [dps] = await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id));
-    expect(await services.processor.process(world.company, dps.id)).toBe('DONE');
+    expect(await inJob(world.company, () => services.processor.process(world.company, dps.id))).toBe('DONE');
     const current = await dpsRow(db, dps.id);
     expect(current.status).toBe('REJECTED');
     expect(current.lastError!.split('\n')[0]).toBe(NFSE_MESSAGES.SUBSTITUTION_DEADLINE);
@@ -740,7 +740,7 @@ describe('prazos municipais e transporte de eventos (RF-10, RF-11)', () => {
     const { document } = await emitAndAuthorize(fiscalServices(db, world, sefinStub([])), world, sale.id);
     const services = fiscalServices(db, world, rejecting('E0822'));
     const event = await services.actions.requestCancellation(world.company, world.owner, document.id, randomUUID(), { reasonCode: '1', reasonText: 'Erro de digitação no valor', cancelSale: false });
-    expect(await services.events.process(world.company, event.id)).toBe('DONE');
+    expect(await inJob(world.company, () => services.events.process(world.company, event.id))).toBe('DONE');
     const [current] = await db.select().from(s.nfseDocumentEvents).where(eq(s.nfseDocumentEvents.id, event.id));
     expect(current.status).toBe('REJECTED');
     expect(current.lastError!.split('\n')[0]).toBe(NFSE_MESSAGES.CANCEL_DEADLINE);
@@ -751,7 +751,7 @@ describe('prazos municipais e transporte de eventos (RF-10, RF-11)', () => {
     const { document } = await emitAndAuthorize(fiscalServices(db, world, sefinStub([])), world, sale.id);
     const services = fiscalServices(db, world, async () => { throw new NationalTransportError(NFSE_MESSAGES.SEFIN_CONNECTION, 'CONNECTION', true); });
     const event = await services.actions.requestCancellation(world.company, world.owner, document.id, randomUUID(), { reasonCode: '1', reasonText: 'Erro de digitação no valor', cancelSale: false });
-    expect(await services.events.process(world.company, event.id)).toBe('RETRY');
+    expect(await inJob(world.company, () => services.events.process(world.company, event.id))).toBe('RETRY');
     const [current] = await db.select().from(s.nfseDocumentEvents).where(eq(s.nfseDocumentEvents.id, event.id));
     expect(current).toMatchObject({ status: 'READY', sentAt: null, lastError: NFSE_MESSAGES.SEFIN_CONNECTION });
   });
@@ -769,7 +769,7 @@ describe('descarte: concorrência e prévia (teste 11)', () => {
     });
     const emission = await previewAndEmit(services, world, sale.id);
     dpsId = (await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id)))[0].id;
-    expect(await services.processor.process(world.company, dpsId)).toBe('DONE');
+    expect(await inJob(world.company, () => services.processor.process(world.company, dpsId))).toBe('DONE');
     expect(calls).toHaveLength(0);
     expect(await dpsRow(db, dpsId)).toMatchObject({ status: 'REJECTED', lastError: 'Descartada pela varredura.', sentAt: null });
   });
@@ -787,7 +787,7 @@ describe('descarte: concorrência e prévia (teste 11)', () => {
       await tx.select().from(s.nfseDps).where(eq(s.nfseDps.id, dps.id)).for('update');
       await tx.update(s.nfseDps).set({ status: 'REJECTED', lastError: 'Descartada pela varredura.', leaseToken: null, leaseExpiresAt: null, nextActionAt: null }).where(eq(s.nfseDps.id, dps.id));
       await tx.insert(s.nfseEvents).values({ companyId: world.company, emissionId: emission.id, dpsId: dps.id, action: 'DISCARDED', message: 'Descartada pela varredura.' });
-      processing = services.processor.process(world.company, dps.id);
+      processing = inJob(world.company, () => services.processor.process(world.company, dps.id));
       for (let i = 0; i < 100 && await waiting() === 0; i++) await new Promise(resolve => setTimeout(resolve, 50)); // espera o claim bloquear, sem prazo fixo
       expect(await waiting()).toBeGreaterThan(0);
     });
@@ -846,7 +846,7 @@ describe('migração 0069 (Spec §10)', () => {
       // O resolvedor lê company_plans (0084), que não existe na 0068: versão mínima provisória, removida antes de migrar (Spec Planos 16).
       await t.db.execute(sql`CREATE TABLE company_plans (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), account_id uuid NOT NULL, company_id uuid, state varchar(16) NOT NULL, access_until timestamptz, ends_at timestamptz, exempt_reason text, created_by_user_id uuid)`);
       const world = await createWorld(t.db, 'HOMOLOGATION', { ownerActor: 'literal' });
-      const sale = await createConfirmedSale(t.db, world);
+      const sale = await createConfirmedSale(t.db, world, undefined, legacyAdminSalesService(t.db)); // banco na 0068: o app ainda não tem os grants
       await t.db.update(s.sales).set({ fiscalSeriesId: world.series.id }).where(eq(s.sales.id, sale.id));
       await t.db.execute(sql`ALTER TABLE companies DROP COLUMN accounting_email`);
       await t.db.execute(sql`ALTER TABLE companies DROP COLUMN simples_total_tax_percent`);
@@ -1015,7 +1015,7 @@ describe('alerta ao operador (RF-14, Spec §9)', () => {
     const event = await seedCancellationEvent(db, world, document!.id, 'PENDING');
     await db.update(s.nfseDocumentEvents).set({ updatedAt: old }).where(eq(s.nfseDocumentEvents.id, event.id));
     const services = fiscalServices(db, world);
-    const worker = new NfseWorkerService(services.database, services.processor, services.events, saleCancellationService(db));
+    const worker = nfseWorkerOf(db, services, saleCancellationService(db));
     const spy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     try {
       const base = { event: 'nfse_operator_alert', companyId: world.company } as const;
@@ -1040,7 +1040,7 @@ describe('alerta ao operador (RF-14, Spec §9)', () => {
     const emission = await previewAndEmit(services, world, sale.id);
     const [dps] = await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id));
     await db.update(s.integrationOutbox).set({ state: 'FAILED' }).where(and(eq(s.integrationOutbox.topic, 'nfse.process'), eq(s.integrationOutbox.aggregateId, dps.id)));
-    const worker = new NfseWorkerService(services.database, services.processor, services.events, saleCancellationService(db));
+    const worker = nfseWorkerOf(db, services, saleCancellationService(db));
     const spy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     try {
       expect(mine(await worker.scanAlerts(), world.company)).toContainEqual(expect.objectContaining({ condition: 'OUTBOX_FAILED', resourceType: 'integration_outbox' }));
@@ -1052,7 +1052,7 @@ describe('alerta ao operador (RF-14, Spec §9)', () => {
   it('outbox FAILED de outro tópico ou com payload malformado alerta sem derrubar a varredura nem descartar nada', async () => {
     const world = await createWorld(db);
     const services = fiscalServices(db, world);
-    const worker = new NfseWorkerService(services.database, services.processor, services.events, saleCancellationService(db));
+    const worker = nfseWorkerOf(db, services, saleCancellationService(db));
     const [event] = await db.insert(s.integrationOutbox).values({ topic: 'nfse.event', state: 'FAILED', payload: { companyId: world.company, eventId: randomUUID() } }).returning();
     const [malformed] = await db.insert(s.integrationOutbox).values({ topic: 'nfse.process', state: 'FAILED', payload: { companyId: 'x', dpsId: 'y' } }).returning();
     const spy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
@@ -1070,7 +1070,7 @@ describe('alerta ao operador (RF-14, Spec §9)', () => {
     await db.update(s.nfseDps).set({ sentAt: new Date() }).where(eq(s.nfseDps.id, dps.id));
     await db.insert(s.integrationOutbox).values({ topic: 'nfse.process', aggregateId: dps.id, state: 'FAILED', payload: { companyId: world.company, dpsId: dps.id } });
     const services = fiscalServices(db, world);
-    const worker = new NfseWorkerService(services.database, services.processor, services.events, saleCancellationService(db));
+    const worker = nfseWorkerOf(db, services, saleCancellationService(db));
     const spy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     try { await worker.scanAlerts(); } finally { spy.mockRestore(); }
     expect((await dpsRow(db, dps.id)).status).toBe('READY');
@@ -1094,7 +1094,7 @@ describe('alerta ao operador (RF-14, Spec §9)', () => {
       // Linha FAILED já resolvida: DPS autorizada por outra tarefa (reconciliação).
       const { dps: resolved } = await seedEmission(db, world, await createConfirmedSale(db, world), { dpsStatus: 'AUTHORIZED', number: 50 });
       const [stale] = await db.insert(s.integrationOutbox).values({ topic: 'nfse.process', aggregateId: resolved.id, payload: { companyId: world.company, dpsId: resolved.id }, state: 'FAILED', attempts: 8, lastError: 'falhou antes' }).returning();
-      const worker = new NfseWorkerService(services.database, services.processor, services.events, saleCancellationService(db));
+      const worker = nfseWorkerOf(db, services, saleCancellationService(db));
       const spy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
       try {
         const alerts = (await worker.scanAlerts()).filter(alert => alert.companyId === world.company);

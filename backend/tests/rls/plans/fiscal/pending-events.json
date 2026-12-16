@@ -1,0 +1,7 @@
+[
+  "Limit",
+  "InitPlan 1",
+  "->  Result",
+  "->  Index Scan using nfse_document_events_company_pending_idx on nfse_document_events",
+  "Index Cond: ((company_id = ANY ((InitPlan 1).col1)) AND (company_id = $1))"
+]

@@ -26,6 +26,8 @@ const SYSTEM_ALLOWLIST = new Set([
   'src/files/file-cleanup.ts',                // varredura de arquivos (Spec RLS 03, R2)
   'src/crm/meeting-reminder-candidates.ts',   // varredura de lembretes (Spec RLS 04, R3)
   'src/companies/company-logo-cleanup.ts',    // varredura do logo (Spec RLS 04, R4)
+  'src/jobs/nfse-outbox.ts',                  // claim e estado do outbox de NFS-e (Spec RLS 05, R1)
+  'src/fiscal/nfse-alert-candidates.ts',      // varredura de alertas de NFS-e (Spec RLS 05, R2)
 ]);
 
 describe('F2: uso do pool system', () => {

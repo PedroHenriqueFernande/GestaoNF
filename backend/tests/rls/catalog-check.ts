@@ -59,11 +59,12 @@ export const CONTRATACAO_POLICIES: Readonly<Record<string, readonly ExpectedPoli
     system('user_management_events')],
 };
 
-/** Spec 03 R6 e Spec 04 R8: movimentos, comandos e logs só com leitura e inclusão para o app (imutáveis no banco). */
+/** Spec 03 R6, Spec 04 R8 e Spec 05 R6: movimentos, comandos, logs e históricos só com leitura e inclusão para o app (imutáveis no banco). */
 const movimento = (t: string): ExpectedPolicy[] => [appPolicy(t, '', 'SELECT', COMPANY_POLICY_EXPR, null),
   appPolicy(t, '_insert', 'INSERT', null, COMPANY_POLICY_EXPR), system(t)];
 export const MOVIMENTO_POLICIES: Readonly<Record<string, readonly ExpectedPolicy[]>> = Object.fromEntries(
-  ['receivable_movements', 'finance_manual_movements', 'finance_manual_commands', 'crm_activities', 'crm_meeting_events', 'crm_proposal_events', 'crm_proposal_commands']
+  ['receivable_movements', 'finance_manual_movements', 'finance_manual_commands', 'crm_activities', 'crm_meeting_events', 'crm_proposal_events', 'crm_proposal_commands',
+    'nfse_events', 'company_fiscal_certificate_events', 'nfse_series_adjustments', 'nfse_tax_profile_revisions']
     .map((t) => [t, movimento(t)]));
 
 /** Spec 04, R2: tabelas por empresa que um DEFINER do dono lê (com FORCE, exige <t>_owner_definer). */

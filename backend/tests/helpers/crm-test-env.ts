@@ -156,7 +156,7 @@ export function appDatabaseOf(db: TestDb): DatabaseService {
 /**
  * Administrador (superusuário do teste, sem RLS) com o cliente contextual, para serviços construídos como `{ db }` que
  * resolvem vínculos fora de transação (Spec RLS 01, R9): o SET LOCAL chega ao DEFINER `app_user_memberships`.
- * Continua administrador até as Specs 03 e 05; não serve para provar RLS.
+ * Continua administrador para preparo e asserção; os serviços fiscais rodam como app desde a Spec 05 (R13). Não serve para provar RLS.
  */
 export function adminContextDatabaseOf(db: TestDb): DatabaseService {
   return { db: drizzle(contextualClient(db.$client), { schema: s }) } as unknown as DatabaseService;

@@ -13,7 +13,7 @@ import { editSaleOperation } from '../../src/assistant/tools/sale-edit-operation
 import { createNfseFileTool } from '../../src/assistant/tools/nfse-tools.js';
 import { cancelNfseOperation, correctNfseOperation, emitNfseOperation } from '../../src/assistant/tools/nfse-operations.js';
 import { WhatsAppOutboundService } from '../../src/whatsapp/whatsapp-outbound.service.js';
-import { fiscalServices, salesService, sefinStub, type NationalCall, type SefinRequest, type TestDb, type World } from '../nfse-fixtures.js';
+import { fiscalServices, inJob, salesService, sefinStub, type NationalCall, type SefinRequest, type TestDb, type World } from '../nfse-fixtures.js';
 import { adminContextDatabaseOf } from './crm-test-env.js';
 import { RecordingDelivery } from './nero-xml-kit.js';
 
@@ -64,7 +64,7 @@ export async function nfseNero(db: TestDb, world: World, options: { call?: Natio
   };
   /** Processa as DPS da solicitação contra a SEFIN simulada (autoriza por padrão). */
   const authorize = async (emissionId: string) => {
-    for (const dps of await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emissionId))) await fiscal.processor.process(world.company, dps.id);
+    for (const dps of await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emissionId))) await inJob(world.company, () => fiscal.processor.process(world.company, dps.id));
   };
   const read = (ctx: ExecutionContext, name: string) => {
     const tool = registry.readTools(ctx).find((item) => item.name === name);

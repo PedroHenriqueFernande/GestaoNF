@@ -31,8 +31,11 @@ describe('F1: catálogo de RLS', () => {
     expect(RLS_CATALOG.filter((entry) => entry.state === 'protegida').map((entry) => entry.table).sort()).toEqual([
       'account_members',
       'account_subscriptions',
+      'accountant_xml_deliveries',
       'accounts',
       'companies',
+      'company_fiscal_certificate_events',
+      'company_fiscal_certificates',
       'company_logo_files',
       'company_settings',
       'company_users',
@@ -59,6 +62,17 @@ describe('F1: catálogo de RLS', () => {
       'finance_manual_entries',
       'finance_manual_installments',
       'finance_manual_movements',
+      'nfse_document_events',
+      'nfse_documents',
+      'nfse_dps',
+      'nfse_emission_requests',
+      'nfse_events',
+      'nfse_previews',
+      'nfse_series',
+      'nfse_series_adjustments',
+      'nfse_tax_profile_revisions',
+      'nfse_tax_profiles',
+      'nfse_transmission_attempts',
       'receivable_movements',
       'receivables',
       'sale_installments',
@@ -82,8 +96,8 @@ describe('F1: catálogo de RLS', () => {
   });
   it('acusa tabela fora do catálogo, pendente com RLS e papel sem DML', async () => {
     expect(await problemsAfter((tx) => tx.unsafe('create table rls_f1_probe (id int)'))).toEqual(['fora do catálogo: rls_f1_probe']);
-    expect(await problemsAfter((tx) => tx.unsafe('alter table nfse_series enable row level security'))).toEqual(['pendente com RLS ou policy: nfse_series']);
-    expect(await problemsAfter((tx) => tx.unsafe('revoke update on nfse_series from gestaonf_system'))).toEqual(['sem DML para gestaonf_system: nfse_series']);
+    expect(await problemsAfter((tx) => tx.unsafe('alter table email_messages enable row level security'))).toEqual(['pendente com RLS ou policy: email_messages']);
+    expect(await problemsAfter((tx) => tx.unsafe('revoke update on email_messages from gestaonf_system'))).toEqual(['sem DML para gestaonf_system: email_messages']);
   });
   it('acusa protegida sem FORCE, _app fora da forma, policy extra e _app restritiva', async () => {
     expect(await problemsAfter((tx) => tx.unsafe('alter table customers no force row level security'))).toEqual(['protegida sem ENABLE/FORCE: customers']);
@@ -115,5 +129,10 @@ describe('F1: catálogo de RLS', () => {
     expect(await problemsAfter((tx) => tx.unsafe('alter policy crm_activities_app on crm_activities using (true)'))).toEqual(['policy fora da R6: crm_activities_app']);
     expect(await problemsAfter((tx) => tx.unsafe('create policy crm_activities_app_update on crm_activities for update to gestaonf_app using (true)')))
       .toEqual(['policies diferentes da R6 (Spec 03): crm_activities']);
+  });
+  it('acusa desvios do fiscal: histórico alterado e policy extra (Spec 05)', async () => {
+    expect(await problemsAfter((tx) => tx.unsafe('alter policy nfse_events_app on nfse_events using (true)'))).toEqual(['policy fora da R6: nfse_events_app']);
+    expect(await problemsAfter((tx) => tx.unsafe('create policy nfse_dps_app_extra on nfse_dps for select to gestaonf_app using (true)')))
+      .toEqual(['policies diferentes de _app e _system: nfse_dps']);
   });
 });
