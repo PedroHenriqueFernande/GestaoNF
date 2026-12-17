@@ -54,6 +54,14 @@ function toInput(form: FormState): CompanyInput {
   };
 }
 
+/** D11: a tela oferece só a opção 1. Um valor 2 ou 3 já gravado continua visível, desabilitado e marcado como não atendido. */
+const IBS_CBS_UNSUPPORTED: Record<string, string> = { '2': 'CBS pelo Simples; IBS pelo regime regular', '3': 'Ambos pelo regime regular' };
+function ibsCbsRegimeOptions(saved: string | null | undefined): [string, string, boolean?][] {
+  const options: [string, string, boolean?][] = [['1', 'Ambos pelo Simples Nacional']];
+  if (saved && IBS_CBS_UNSUPPORTED[saved]) options.push([saved, `${IBS_CBS_UNSUPPORTED[saved]} (não atendido)`, true]);
+  return options;
+}
+
 export function CompanyPage({ user }: { user: User }) {
   const queryClient = useQueryClient();
   const [modal, setModal] = useState<Modal>(null);
@@ -177,13 +185,13 @@ export function CompanyPage({ user }: { user: User }) {
       {hint && <small id={hintId} className="field-hint">{hint}</small>}
     </label>;
   };
-  const select = (key: FormKey, label: ReactNode, options: [string, string][], hint?: string, wide = false) =>
+  const select = (key: FormKey, label: ReactNode, options: [string, string, boolean?][], hint?: string, wide = false) =>
     <label className={`field${wide ? ' field--wide' : ''}`} key={key}><span>{label}</span><select value={form[key]} onChange={(event) => {
       if (key === 'simplesNationalOption') setForm((current) => ({ ...current, simplesNationalOption: event.target.value, simplesIbsCbsRegime: ['3', '4'].includes(event.target.value) ? current.simplesIbsCbsRegime : '' }));
       else set(key, event.target.value);
       save.reset();
     }} disabled={!editable || save.isPending || (key === 'simplesIbsCbsRegime' && !['3', '4'].includes(form.simplesNationalOption))}>
-      <option value="">Não informado</option>{options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+      <option value="">Não informado</option>{options.map(([value, text, unavailable]) => <option key={value} value={value} disabled={unavailable}>{text}</option>)}
     </select>{hint && <small className="field-hint">{hint}</small>}</label>;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -261,7 +269,7 @@ export function CompanyPage({ user }: { user: User }) {
             {field('accountingEmail', 'E-mail contabilidade', { type: 'email', placeholder: 'contabilidade@escritorio.com.br' })}
             {field('phone', 'Telefone / WhatsApp', { placeholder: '(00) 00000-0000' })}
             {field('municipalRegistration', 'Inscrição municipal', { placeholder: 'Número da inscrição', hint: form.simplesNationalOption === '2' ? 'O MEI não precisa informar a inscrição na nota.' : undefined })}
-            {select('simplesIbsCbsRegime', 'Como apura os novos impostos (IBS e CBS)', [['1', 'Ambos pelo Simples Nacional'], ['2', 'CBS pelo Simples; IBS pelo regime regular'], ['3', 'Ambos pelo regime regular']], 'Opcional para emissão.')}
+            {select('simplesIbsCbsRegime', 'Como apura os novos impostos (IBS e CBS)', ibsCbsRegimeOptions(company.data?.simplesIbsCbsRegime), 'O GestãoNF atende apenas empresas que recolhem o IBS e a CBS pelo Simples Nacional (no DAS).')}
             {/* Sem "Não informado": toda empresa tem um tipo de emissão (padrão Homologação). */}
             <label className="field"><span>Tipo de emissão</span><select value={form.nfseEnvironment} onChange={(event) => { set('nfseEnvironment', event.target.value); save.reset(); }} disabled={!editable || save.isPending}>
               <option value="HOMOLOGATION">Homologação</option><option value="PRODUCTION">Produção</option>

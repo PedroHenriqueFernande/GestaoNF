@@ -289,7 +289,7 @@ export const ALT_SCHEMA_DIR = '../../../tests/fixtures/xsd-alt';
 export const TEST_PRODUCTION_HOST = 'sefin.nfse.gov.br';
 export const PRODUCTION_BASE_URL = `https://${TEST_PRODUCTION_HOST}/SefinNacional`;
 const registeredProduction = { ...NFSE_ENVIRONMENTS.PRODUCTION };
-const FISCAL_ENV_KEYS = ['NFSE_HOMOLOGATION_ENABLED', 'NFSE_SEFIN_HOMOLOGATION_URL', 'NFSE_PRODUCTION_ENABLED', 'NFSE_SEFIN_PRODUCTION_URL', 'NFSE_CONTRACT_CONFIRMED', 'NFSE_SIGNATURE_PROFILE'] as const;
+const FISCAL_ENV_KEYS = ['NFSE_HOMOLOGATION_ENABLED', 'NFSE_SEFIN_HOMOLOGATION_URL', 'NFSE_PRODUCTION_ENABLED', 'NFSE_SEFIN_PRODUCTION_URL', 'NFSE_CONTRACT_CONFIRMED', 'NFSE_SIGNATURE_PROFILE', 'NFSE_IBSCBS_HOMOLOGATION_ENABLED', 'NFSE_IBSCBS_PRODUCTION_ENABLED'] as const;
 /** Guarda as variáveis fiscais e devolve a função que as restaura. */
 export function preserveFiscalEnv() {
   const saved = Object.fromEntries(FISCAL_ENV_KEYS.map(key => [key, process.env[key]]));

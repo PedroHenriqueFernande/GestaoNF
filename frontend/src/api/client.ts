@@ -102,11 +102,22 @@ export type Service = {
   simplesActivityCode: '07' | '08' | '09' | '10' | '11' | '12' | '13' | '14' | '90' | null;
   status: 'ACTIVE' | 'INACTIVE';
   fiscalClassificationStatus: 'PENDING_NATIONAL_CODE' | 'NATIONAL_CODE_PROVIDED';
+  /** Classificação do IBS/CBS (cIndOp e cClassTrib). O CST é derivado pelo servidor; a origem diz se foi automática ou escolhida pelo usuário. */
+  operationIndicatorCode: string | null;
+  ibsCbsClassCode: string | null;
+  ibsCbsCst: string | null;
+  ibsCbsSource: 'AUTO' | 'MANUAL' | null;
   createdAt: string;
   updatedAt: string;
 };
 // unitLabel (unidade comercial) é legado: fora da tela de serviços, a NFS-e não usa; fica para a futura nota de produto.
-export type ServiceInput = Pick<Service, 'name' | 'internalCode' | 'description' | 'suggestedUnitPrice' | 'nationalTaxCode' | 'nbsCode'> & Partial<Pick<Service, 'simplesActivityCode' | 'unitLabel'>>;
+export type ServiceInput = Pick<Service, 'name' | 'internalCode' | 'description' | 'suggestedUnitPrice' | 'nationalTaxCode' | 'nbsCode'> & Partial<Pick<Service, 'simplesActivityCode' | 'unitLabel' | 'operationIndicatorCode' | 'ibsCbsClassCode'>>;
+/** Opção oficial do IBS/CBS para um cTribNac e uma NBS (Spec IBS/CBS 8.2). */
+export type IbsCbsCombination = {
+  operationIndicatorCode: string; operationIndicatorLabel: string; requiresCustomerAddress: boolean;
+  classCode: string; cst: string; classLabel: string;
+};
+export type IbsCbsOptions = { tablesVersion: string; combinations: IbsCbsCombination[]; unique: boolean };
 export type ServiceList = { items: Service[]; total: number; limit: number; offset: number };
 export type MunicipalTaxCode = {
   companyId: string;
@@ -615,6 +626,8 @@ export const api = {
   servicesOverview: (scope: CompanyScopeParam, params: { search: string; status: 'ACTIVE' | 'INACTIVE'; page: number; limit: number }) =>
     request<ServiceList & Consolidated>(`/services/overview?${overviewQuery(scope, params, ['page', 'limit'], params.page * params.limit, params.limit)}`),
   updateService: (companyId: string, id: string, input: Partial<ServiceInput> | { status: 'ACTIVE' }) => request<Service>(`/services/${id}`, { method: 'PATCH', body: json(input) }, { companyId }),
+  ibsCbsOptions: (companyId: string, nationalTaxCode: string, nbsCode: string) =>
+    request<IbsCbsOptions>(`/fiscal/ibs-cbs/options?${new URLSearchParams({ nationalTaxCode, nbsCode })}`, {}, { companyId }),
   inactivateService: (companyId: string, id: string) => request<void>(`/services/${id}`, { method: 'DELETE' }, { companyId }),
   municipalTaxCodes: (companyId: string, serviceId: string) => request<MunicipalTaxCode[]>(`/services/${serviceId}/municipal-tax-codes`, {}, { companyId }),
   upsertMunicipalTaxCode: (companyId: string, serviceId: string, municipalityIbgeCode: string, municipalTaxCode: string) =>

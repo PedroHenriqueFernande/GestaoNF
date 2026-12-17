@@ -7,7 +7,7 @@ palavras-chave: [cliente, clientes, cadastro, cpf, cnpj, pessoa física, pessoa 
 ## O que é
 O cadastro de **Clientes** guarda os dados de quem compra seus serviços. Ele é usado nos pedidos do **Portal de Serviços**, nas propostas e na NFS-e, que usa o cliente como tomador do serviço. Você encontra a tela em **Cadastros › Clientes**, no menu da esquerda.
 
-Cada cliente é **Pessoa física** (CPF) ou **Pessoa jurídica** (CNPJ). Para cadastrar, só o nome é obrigatório. O CPF/CNPJ é opcional no cadastro, mas a nota fiscal pode exigir esse documento e o endereço do cliente.
+Cada cliente é **Pessoa física** (CPF) ou **Pessoa jurídica** (CNPJ). Para cadastrar, só o nome é obrigatório. O CPF/CNPJ é opcional no cadastro, mas a nota fiscal pode exigir esse documento e o endereço do cliente. A partir de 2027, a maioria das notas exige o endereço completo do cliente (logradouro, número, bairro, CEP e município).
 
 ## Passo a passo
 1. No menu da esquerda, abra **Cadastros** e clique em **Clientes**. Se preferir, use o botão **Nova venda** e a seta ao lado dele para escolher **Novo cliente**.
@@ -24,4 +24,5 @@ Para achar um cliente depois, digite o nome, o CPF/CNPJ ou o telefone no campo d
 - "O CPF deve ter 11 dígitos." ou "O CNPJ deve ter 14 posições, com 2 dígitos finais.": confira o número digitado.
 - "O CEP deve ter 8 dígitos." ou "O código IBGE deve ter 7 dígitos.": corrija o campo indicado.
 - A lista de clientes aparece vazia: digite algo na busca (ou deixe em branco) e clique na lupa. Confira também se está na aba **Ativos** ou **Inativos** certa.
+- A nota fiscal reclama que a SEFIN exige o endereço completo do cliente: complete logradouro, número, bairro, CEP e município no cadastro do cliente e emita de novo.
 - A nota fiscal reclama de cliente sem documento ou endereço: abra o cliente em editar, complete o CPF/CNPJ e o endereço e salve com **Salvar alterações**.

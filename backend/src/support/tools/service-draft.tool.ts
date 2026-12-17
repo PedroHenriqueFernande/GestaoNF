@@ -26,7 +26,7 @@ export function serviceDraftTool(actions: SupportActionsService): ToolSpec<z.out
       const parsed = createServiceSchema.safeParse(payload);
       if (!parsed.success) return { output: { ok: false, erro: 'Dados inválidos para o cadastro.', detalhes: issues(parsed.error) }, blocks: [] };
       const block = await actions.prepare(ctx, 'CREATE_SERVICE', parsed.data as Record<string, unknown>);
-      return { output: { ok: true, situacao: 'AGUARDANDO_CONFIRMACAO', instrucao: 'Peça ao usuário para conferir e clicar em Confirmar no cartão. Nada foi gravado ainda.' }, blocks: [block] };
+      return { output: { ok: true, situacao: 'AGUARDANDO_CONFIRMACAO', instrucao: 'Peça ao usuário para conferir e clicar em Confirmar no cartão. Nada foi gravado ainda. Depois de criar, lembre de conferir a aba Fiscal do serviço (classificação do IBS/CBS).' }, blocks: [block] };
     },
   };
 }

@@ -6,7 +6,11 @@ import { createServiceSchema, updateServiceSchema } from '../../services/service
 import type { WriteOperation } from './types.js';
 import { assertExpectedVersion, describeChanges, describeFields, providedFields } from './write-support.js';
 
-const SERVICE_FIELDS = 'name (obrigatório na criação), internalCode, description, unitLabel, suggestedUnitPrice (ex.: "5000.00"), nationalTaxCode (6 dígitos), nbsCode (9 dígitos), simplesActivityCode, status ("ACTIVE"/"INACTIVE")';
+const SERVICE_FIELDS = 'name (obrigatório na criação), internalCode, description, unitLabel, suggestedUnitPrice (ex.: "5000.00"), nationalTaxCode (6 dígitos), nbsCode (9 dígitos), operationIndicatorCode (6 dígitos) e ibsCbsClassCode (6 dígitos), sempre juntos; sem eles o sistema preenche pela tabela oficial quando houver uma única opção, simplesActivityCode, status ("ACTIVE"/"INACTIVE")';
+
+/** Spec IBS/CBS 12: o servidor aplica a classificação automática (D4); se não houver, o Nero avisa que ficou pendente. */
+const PENDING_CLASSIFICATION = ' A classificação do IBS/CBS deste serviço ficou pendente. Complete na aba Fiscal do serviço.';
+const pendingNotice = (service: { operationIndicatorCode: string | null }) => service.operationIndicatorCode === null ? PENDING_CLASSIFICATION : '';
 
 export function createServiceOperation(services: ServicesService): WriteOperation<z.output<typeof createServiceSchema>> {
   return {
@@ -16,7 +20,7 @@ export function createServiceOperation(services: ServicesService): WriteOperatio
     summarize: (args) => `Novo serviço: ${describeFields(args)}`,
     async execute(tx, ctx, args) {
       const service = await services.createInTx(tx, ctx.companyId, ctx.userId, args);
-      return { entityId: service.id, label: `Serviço ${service.name}`, summary: `Novo serviço: ${describeFields(providedFields(service, args))}` };
+      return { entityId: service.id, label: `Serviço ${service.name}`, summary: `Novo serviço: ${describeFields(providedFields(service, args))}${pendingNotice(service)}` };
     },
   };
 }
@@ -34,7 +38,7 @@ export function updateServiceOperation(services: ServicesService): WriteOperatio
       assertExpectedVersion(before.updatedAt, options.expectedVersion);
       const changes = describeChanges(before, args.alteracoes);
       if (changes === 'nenhuma mudança') throw new BadRequestException(`Os dados informados já são os atuais do serviço ${before.name}`);
-      return { entityId: after.id, label: `Serviço ${after.name}`, summary: `Alterar serviço ${before.name}: ${changes}`, version: before.updatedAt.toISOString() };
+      return { entityId: after.id, label: `Serviço ${after.name}`, summary: `Alterar serviço ${before.name}: ${changes}${pendingNotice(after)}`, version: before.updatedAt.toISOString() };
     },
   };
 }

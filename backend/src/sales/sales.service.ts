@@ -127,6 +127,9 @@ export class SalesService {
         unitLabelSnapshot: original?.unitLabelSnapshot ?? service.unitLabel,
         nationalTaxCodeSnapshot: original ? original.nationalTaxCodeSnapshot : service.nationalTaxCode,
         nbsCodeSnapshot: original ? original.nbsCodeSnapshot : service.nbsCode,
+        // D2: a classificação IBS/CBS é sempre renovada a partir do serviço (diferente de cTribNac/NBS, congelados acima).
+        operationIndicatorCodeSnapshot: service.operationIndicatorCode,
+        ibsCbsClassCodeSnapshot: service.ibsCbsClassCode,
         taxProfileRevisionId: original && item.taxProfileId === undefined ? original.taxProfileRevisionId : tax?.revisionId ?? null,
         taxSnapshot: original && item.taxProfileId === undefined ? original.taxSnapshot : tax?.snapshot ?? null,
         quantity: item.quantity, unitPrice: item.unitPrice, grossAmount: calculated.grossAmount,

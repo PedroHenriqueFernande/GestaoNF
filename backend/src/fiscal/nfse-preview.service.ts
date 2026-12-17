@@ -4,12 +4,13 @@ import { and, eq } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.module.js';
 import { isValidCnpj, isValidCpf } from '../customers/tax-id.js';
 import { amount, cents } from '../sales/sales-money.js';
-import { buildDps, competenceSupported, hash, isOfficialNbsCode, officialService, validateFiscalXml } from './nfse-contract.js';
+import { buildDps, hash, isOfficialNbsCode, requiresIbsCbs, officialService, validateFiscalXml } from './nfse-contract.js';
 import { companyHasPendingFiscalWork } from './company-fiscal-lock.js';
-import { NFSE_ENVIRONMENTS, asNfseEnvironment, environmentConfig } from './nfse-environments.js';
+import { NFSE_ENVIRONMENTS, asNfseEnvironment, environmentConfig, ibsCbsEnabled } from './nfse-environments.js';
+import { CUSTOMER_ADDRESS_REQUIRED_MESSAGE, checkIbsCbsItem, companyIbsCbsFinding, simplesAnnexFinding } from './nfse-ibs-cbs-rules.js';
 import { NFSE_MESSAGES } from './nfse-messages.js';
 import type { NfsePreviewInput } from './nfse.schemas.js';
-import type { NfseGroup, NfseIssue, NfseParty, NfsePreview, NfseSnapshot } from './nfse.types.js';
+import type { NfseGroup, NfseIbsCbs, NfseIssue, NfseParty, NfsePreview, NfseSnapshot } from './nfse.types.js';
 import { CertificateService } from './certificate.service.js';
 import { saleFiscalState } from './sale-fiscal-state.js';
 import { SPECIAL_TAX_REGIME, resolveSimplesTotalTax, simplesTaxationRegimeFor } from './simples-regime.js';
@@ -39,6 +40,10 @@ export class NfsePreviewService {
     if (!company || !customer) throw new NotFoundException('Empresa ou cliente não encontrado.');
     const issues: NfseIssue[] = [];
     const add = (code: string, message: string, field: string, target: NfseIssue['target'], severity: NfseIssue['severity'] = 'ERROR') => issues.push({ code, message, field, target, severity });
+    // Cada código aparece uma vez por serviço (field = serviceId) e uma vez por prévia nas issues de empresa, cliente e venda.
+    const addOnce = (code: string, message: string, field: string, target: NfseIssue['target'], severity: NfseIssue['severity'] = 'ERROR') => {
+      if (!issues.some(i => i.code === code && i.field === field)) add(code, message, field, target, severity);
+    };
     const party = (p: typeof customer | typeof company, name: string): NfseParty => ({ name, taxId: p.taxId, email: p.email, street: p.street, number: p.number, district: p.district, cityName: p.cityName, cityIbgeCode: p.cityIbgeCode, postalCode: p.postalCode, stateCode: p.stateCode });
     const issuer = { ...party(company, company.legalName || company.tradeName), municipalRegistration: company.municipalRegistration };
     const recipient = party(customer, customer.name);
@@ -78,7 +83,6 @@ export class NfsePreviewService {
     for (const { item, service } of included) {
       const competence = input.competence ?? item.performedOn ?? sale.soldOn ?? today;
       if (competence > today) add('FUTURE_COMPETENCE', `A competência de ${item.serviceNameSnapshot} não pode ser futura.`, 'competence', 'sale');
-      if (!competenceSupported(competence) && !issues.some(i => i.code === 'COMPETENCE_2027_UNSUPPORTED')) add('COMPETENCE_2027_UNSUPPORTED', NFSE_MESSAGES.COMPETENCE_2027_UNSUPPORTED, 'competence', 'sale');
       if (!item.performedOn && !input.competence) add('CONFIRM_COMPETENCE', `Confira a data da prestação de ${item.serviceNameSnapshot}; foi sugerida a data da venda.`, 'competence', 'sale', 'WARNING');
       const code = item.nationalTaxCodeSnapshot ?? service.nationalTaxCode;
       const nbs = item.nbsCodeSnapshot ?? service.nbsCode;
@@ -94,10 +98,28 @@ export class NfsePreviewService {
       if (tax?.issWithholdingSuggestion) add('WITHHOLDING_UNSUPPORTED', `A regra de ${item.serviceNameSnapshot} sugere retenção. Esta operação precisa do fluxo de retenções.`, item.serviceId, 'service');
       // D18: só o INSS barra (retenção de 11% ainda sem fluxo). PIS, COFINS, CSLL e IR não existem mais.
       if (Number(tax?.inssRatePercent ?? 0) > 0) add('FEDERAL_TAX_UNSUPPORTED', `Confira a regra de ${item.serviceNameSnapshot}: os tributos federais destacados precisam de um cenário específico.`, item.serviceId, 'service');
-      const key = hash(JSON.stringify([competence, city, code, nbs, munCode, tax]));
+      const annex = simplesAnnexFinding(service.simplesActivityCode, item.serviceNameSnapshot);
+      if (annex) addOnce(annex.code, annex.message, item.serviceId, 'service');
+      let ibsCbs: NfseIbsCbs | null = null;
+      if (requiresIbsCbs(competence)) {
+        // RN2: com a flag desligada as demais regras continuam rodando, para o usuário já ver as pendências.
+        if (!ibsCbsEnabled(environment)) addOnce('COMPETENCE_2027_UNSUPPORTED', NFSE_MESSAGES.COMPETENCE_2027_UNSUPPORTED, 'competence', 'sale');
+        const regime = companyIbsCbsFinding(company.simplesNationalOption, company.simplesIbsCbsRegime);
+        if (regime) addOnce(regime.code, regime.message, 'simplesIbsCbsRegime', 'company');
+        // D2: a cópia do item vale como par; vazia, usa o serviço (o banco garante o par completo).
+        const pair = item.operationIndicatorCodeSnapshot
+          ? { operationIndicatorCode: item.operationIndicatorCodeSnapshot, classCode: item.ibsCbsClassCodeSnapshot }
+          : { operationIndicatorCode: service.operationIndicatorCode, classCode: service.ibsCbsClassCode };
+        const check = checkIbsCbsItem({ serviceName: item.serviceNameSnapshot, nationalTaxCode: code, nbsCode: nbs, ...pair });
+        for (const finding of check.findings) addOnce(finding.code, finding.message, item.serviceId, 'service', finding.severity);
+        if (check.requiresCustomerAddress && !addressParts.every(Boolean)) addOnce('CUSTOMER_ADDRESS_REQUIRED', CUSTOMER_ADDRESS_REQUIRED_MESSAGE, 'street', 'customer');
+        ibsCbs = check.group;
+      }
+      // ibsCbs só entra no hash quando existe: a chave das notas de 2026 não muda.
+      const key = hash(JSON.stringify(ibsCbs ? [competence, city, code, nbs, munCode, tax, ibsCbs] : [competence, city, code, nbs, munCode, tax]));
       let group = groups.get(key);
       if (!group) {
-        group = { key, competence, municipalityIbgeCode: city, nationalTaxCode: code, nbsCode: nbs, municipalTaxCode: munCode, description: '', grossAmount: '0.00', discountAmount: '0.00', totalAmount: '0.00', ruleName: tax?.profileName ?? null, issWithholding: !!tax?.issWithholdingSuggestion, issRatePercent: tax?.issRatePercent ?? null, items: [] };
+        group = { key, competence, municipalityIbgeCode: city, nationalTaxCode: code, nbsCode: nbs, municipalTaxCode: munCode, description: '', grossAmount: '0.00', discountAmount: '0.00', totalAmount: '0.00', ruleName: tax?.profileName ?? null, issWithholding: !!tax?.issWithholdingSuggestion, issRatePercent: tax?.issRatePercent ?? null, items: [], ibsCbs };
         groups.set(key, group);
       }
       group.description += `${group.description ? '\n' : ''}${item.descriptionSnapshot || item.serviceNameSnapshot}`;

@@ -7,6 +7,7 @@ import { SignedXml } from 'xml-crypto';
 import { NFSE_ENVIRONMENTS, type NfseEnvironment } from './nfse-environments.js';
 import type { NfseGroup, NfseSnapshot } from './nfse.types.js';
 import { normalizeSimplesTotalTax } from './simples-regime.js';
+import { isAnnexViiiNbsCode } from './ibs-cbs-tables.js';
 
 // Chave de acesso de 50 posições como a SEFIN de fato gera: o código numérico final vem alfanumérico (ex.: ...00001BZXU5),
 // embora o TSChaveNFSe publicado só aceite dígitos nesse trecho.
@@ -14,9 +15,9 @@ export const ACCESS_KEY_PATTERN = /^\d{8}[12][0-9A-Z]{14}\d{17}[0-9A-Z]{10}$/;
 export const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 export const escapeXml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 export const tag = (name: string, value: string | null | undefined) => value == null ? '' : `<${name}>${escapeXml(value)}</${name}>`;
-/** Última competência atendida: a partir de 2027 o Simples precisa do IBS/CBS, ainda não implementado (D1). */
-export const SUPPORTED_COMPETENCE_UNTIL = '2026-12-31';
-export const competenceSupported = (competence: string) => competence <= SUPPORTED_COMPETENCE_UNTIL;
+/** Para o Simples, o grupo IBSCBS é obrigatório a partir de 2027 (Ato Conjunto RFB/CGIBS 4/2026). */
+export const IBS_CBS_START = '2027-01-01';
+export const requiresIbsCbs = (competence: string) => competence >= IBS_CBS_START;
 
 const schemaCache = new Map<string, Promise<Array<{ fileName: string; contents: string }>>>();
 /** Todos os XSD da pasta do pacote, lidos uma vez por pasta. O pacote oficial é copiado com correções locais comentadas ("GestaoNF <data>"); os nomes não são fixados aqui. */
@@ -34,7 +35,8 @@ type OfficialService = { name: string; specificGroup: string; incidenceAt: 'PROV
 const officialServices = JSON.parse(readFileSync(new URL('./contracts/homologation-20261124/services.json', import.meta.url), 'utf8')) as Record<string, OfficialService>;
 const officialNbsCodes = new Set(JSON.parse(readFileSync(new URL('./contracts/homologation-20261124/nbs-codes.json', import.meta.url), 'utf8')) as string[]);
 export const officialService = (code: string) => officialServices[code];
-export const isOfficialNbsCode = (code: string) => officialNbsCodes.has(code);
+/** D20: Anexo B do pacote nacional ou Anexo VIII da RTC. Nenhuma das duas listas cobre a outra; a SEFIN aceitou NBS só do VIII (Etapa 0). */
+export const isOfficialNbsCode = (code: string) => officialNbsCodes.has(code) || isAnnexViiiNbsCode(code);
 
 /**
  * The national environment rejects a DPS (E0008) or event whose issue time is after its own processing time, so a clock only seconds ahead
@@ -99,7 +101,14 @@ export function buildDps(snapshot: NfseSnapshot, group: NfseGroup, number: strin
   // NT 009 (1.02): finNFSe e indDest obrigatórios e cNBS antes de xDescServ. No 1.01 (NT 004) os dois não existem e cNBS vem depois (D16).
   const nt009 = layout === '1.02';
   const serviceText = nt009 ? `${tag('cNBS', group.nbsCode)}${tag('xDescServ', group.description)}` : `${tag('xDescServ', group.description)}${tag('cNBS', group.nbsCode)}`;
-  const xml = `<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="${layout}"><infDPS Id="${id}">${tag('tpAmb', NFSE_ENVIRONMENTS[snapshot.environment].tpAmb)}${tag('dhEmi', fiscalIssuedAt)}${tag('verAplic', 'GestaoNF-1.0')}${tag('serie', String(series.number))}${tag('nDPS', number)}${tag('dCompet', group.competence)}${tag('tpEmit', '1')}${nt009 ? tag('finNFSe', '0') : ''}${tag('cLocEmi', issuer.cityIbgeCode)}${substitution}<prest>${tag('CNPJ', issuer.taxId)}${snapshot.simplesOption === '2' ? '' : tag('IM', issuer.municipalRegistration)}<regTrib>${tag('opSimpNac', snapshot.simplesOption)}${snapshot.simplesOption === '3' ? tag('regApTribSN', snapshot.simplesTaxationRegime) : ''}${tag('regEspTrib', snapshot.specialTaxRegime)}</regTrib></prest><toma>${tag(customer.taxId.length === 11 ? 'CPF' : 'CNPJ', customer.taxId)}${tag('xNome', customer.name)}${address}${tag('email', customer.email)}</toma>${nt009 ? tag('indDest', '0') : ''}<serv><locPrest>${tag('cLocPrestacao', group.municipalityIbgeCode)}</locPrest><cServ>${tag('cTribNac', group.nationalTaxCode)}${snapshot.simplesOption === '2' ? '' : tag('cTribMun', group.municipalTaxCode)}${serviceText}</cServ></serv><valores><vServPrest>${tag('vServ', group.grossAmount)}</vServPrest>${group.discountAmount === '0.00' ? '' : `<vDescCondIncond>${tag('vDescIncond', group.discountAmount)}</vDescCondIncond>`}<trib><tribMun>${tag('tribISSQN', '1')}${tag('tpRetISSQN', '1')}</tribMun><totTrib>${totalTax}</totTrib></trib></valores></infDPS></DPS>`;
+  const ibsCbs = group.ibsCbs ?? null;
+  if (requiresIbsCbs(group.competence) && !ibsCbs) throw new Error('Competência a partir de 2027 exige o grupo IBS/CBS.');
+  if (!requiresIbsCbs(group.competence) && ibsCbs) throw new Error('Grupo IBS/CBS só para competência a partir de 2027.');
+  // Spec IBS/CBS 10: último filho de infDPS. NT 009 (1.02) sem finNFSe/indDest no grupo; NT 004 (1.01) com eles e com gIBSCBS.
+  const ibsCbsXml = !ibsCbs ? '' : nt009
+    ? `<IBSCBS>${tag('cIndOp', ibsCbs.operationIndicatorCode)}<valores><trib>${tag('CST', ibsCbs.cst)}${tag('cClassTrib', ibsCbs.classCode)}</trib></valores></IBSCBS>`
+    : `<IBSCBS>${tag('finNFSe', '0')}${tag('cIndOp', ibsCbs.operationIndicatorCode)}${tag('indDest', '0')}<valores><trib><gIBSCBS>${tag('CST', ibsCbs.cst)}${tag('cClassTrib', ibsCbs.classCode)}</gIBSCBS></trib></valores></IBSCBS>`;
+  const xml = `<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="${layout}"><infDPS Id="${id}">${tag('tpAmb', NFSE_ENVIRONMENTS[snapshot.environment].tpAmb)}${tag('dhEmi', fiscalIssuedAt)}${tag('verAplic', 'GestaoNF-1.0')}${tag('serie', String(series.number))}${tag('nDPS', number)}${tag('dCompet', group.competence)}${tag('tpEmit', '1')}${nt009 ? tag('finNFSe', '0') : ''}${tag('cLocEmi', issuer.cityIbgeCode)}${substitution}<prest>${tag('CNPJ', issuer.taxId)}${snapshot.simplesOption === '2' ? '' : tag('IM', issuer.municipalRegistration)}<regTrib>${tag('opSimpNac', snapshot.simplesOption)}${snapshot.simplesOption === '3' ? tag('regApTribSN', snapshot.simplesTaxationRegime) : ''}${tag('regEspTrib', snapshot.specialTaxRegime)}</regTrib></prest><toma>${tag(customer.taxId.length === 11 ? 'CPF' : 'CNPJ', customer.taxId)}${tag('xNome', customer.name)}${address}${tag('email', customer.email)}</toma>${nt009 ? tag('indDest', '0') : ''}<serv><locPrest>${tag('cLocPrestacao', group.municipalityIbgeCode)}</locPrest><cServ>${tag('cTribNac', group.nationalTaxCode)}${snapshot.simplesOption === '2' ? '' : tag('cTribMun', group.municipalTaxCode)}${serviceText}</cServ></serv><valores><vServPrest>${tag('vServ', group.grossAmount)}</vServPrest>${group.discountAmount === '0.00' ? '' : `<vDescCondIncond>${tag('vDescIncond', group.discountAmount)}</vDescCondIncond>`}<trib><tribMun>${tag('tribISSQN', '1')}${tag('tpRetISSQN', '1')}</tribMun><totTrib>${totalTax}</totTrib></trib></valores>${ibsCbsXml}</infDPS></DPS>`;
   return { id, xml };
 }
 

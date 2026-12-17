@@ -1,0 +1,282 @@
+[
+ {
+  "code": "010101",
+  "label": "Bem Móvel Material",
+  "place": "Estabelecimento do fornecedor como o local da entrega ou disponibilização do bem ao destinatário",
+  "nfse": true,
+  "incidence": "PROVIDER_ESTABLISHMENT"
+ },
+ {
+  "code": "010102",
+  "label": "Bem Móvel Material",
+  "place": "Local da realização da operação e sua retirada",
+  "nfse": true,
+  "incidence": "SERVICE_PLACE"
+ },
+ {
+  "code": "010103",
+  "label": "Bem Móvel Material",
+  "place": "Endereço do destinatário fornecido para entrega ou disponibilização (assim considerado o  destino final indicado pelo adquirente)",
+  "nfse": true,
+  "incidence": "RECIPIENT_ADDRESS"
+ },
+ {
+  "code": "010104",
+  "label": "Bem Móvel Material",
+  "place": "Local onde se encontra o bem móvel material",
+  "nfse": false,
+  "incidence": "OTHER"
+ },
+ {
+  "code": "010105",
+  "label": "Bem Móvel Material",
+  "place": "Local onde se encontra o bem móvel material (Local da retirada)",
+  "nfse": false,
+  "incidence": "OTHER"
+ },
+ {
+  "code": "010106",
+  "label": "Bem Móvel Material",
+  "place": "Local do domicílio principal do adquirente (estabelecimento matriz)",
+  "nfse": true,
+  "incidence": "CUSTOMER_ADDRESS"
+ },
+ {
+  "code": "010201",
+  "label": "Aquisição de veículo automotor terrestre, aquático ou aéreo",
+  "place": "Domicílio principal do destinatário",
+  "nfse": false,
+  "incidence": "OTHER"
+ },
+ {
+  "code": "010202",
+  "label": "Aquisição de veículo automotor em licitação promovida pelo poder público de bem apreendido ou abandonado ou leilão judicial",
+  "place": "Domicílio principal do destinatário",
+  "nfse": false,
+  "incidence": "OTHER"
+ },
+ {
+  "code": "020101",
+  "label": "Operação com bem imóvel, bem móvel imaterial, inclusive direito, relacionada a bem imóvel",
+  "place": "Localidade do imóvel",
+  "nfse": true,
+  "incidence": "OTHER"
+ },
+ {
+  "code": "020102",
+  "label": "Operação com bem imóvel, bem móvel imaterial, inclusive direito, relacionada a Bem Imóvel de Características Especiais (BICE)",
+  "place": "Localidade do imóvel (BICE)",
+  "nfse": true,
+  "incidence": "OTHER"
+ },
+ {
+  "code": "020201",
+  "label": "Serviço prestado fisicamente sobre bem imóvel",
+  "place": "Localidade do imóvel",
+  "nfse": true,
+  "incidence": "OTHER"
+ },
+ {
+  "code": "020202",
+  "label": "Serviço prestado fisicamente sobre bem imóvel",
+  "place": "Localidade do imóvel (BICE)",
+  "nfse": true,
+  "incidence": "OTHER"
+ },
+ {
+  "code": "020301",
+  "label": "Serviço de administração e intermediação de bem imóvel",
+  "place": "Localidade do imóvel",
+  "nfse": true,
+  "incidence": "OTHER"
+ },
+ {
+  "code": "020401",
+  "label": "Serviços de locação, sublocação, arrendamento, direito de passagem ou permissão de uso, compartilhado ou não, de ferrovia, rodovia, postes, cabos, dutos e condutos de qualquer natureza (quando caracterize operação tributável pelo ISSQN)",
+  "place": "Localidade do imóvel (BICE)",
+  "nfse": true,
+  "incidence": "OTHER"
+ },
+ {
+  "code": "030101",
+  "label": "Serviço prestado fisicamente sobre a pessoa ou fruído presencialmente por pessoa física",
+  "place": "Estabelecimento do fornecedor como local da prestação",
+  "nfse": true,
+  "incidence": "PROVIDER_ESTABLISHMENT"
+ },
+ {
+  "code": "030102",
+  "label": "Serviço prestado fisicamente sobre a pessoa ou fruído presencialmente por pessoa física",
+  "place": "Local da prestação do serviço diverso do estabelecimento do fornecedor",
+  "nfse": true,
+  "incidence": "SERVICE_PLACE"
+ },
+ {
+  "code": "040101",
+  "label": "Serviço de planejamento, organização e administração de feiras, exposições, congressos, espetáculos, exibições e congêneres",
+  "place": "Local do evento a que se refere o serviço",
+  "nfse": true,
+  "incidence": "OTHER"
+ },
+ {
+  "code": "050101",
+  "label": "Serviço prestado fisicamente sobre bem móvel material",
+  "place": "Estabelecimento do fornecedor como local da prestação",
+  "nfse": true,
+  "incidence": "PROVIDER_ESTABLISHMENT"
+ },
+ {
+  "code": "050102",
+  "label": "Serviço prestado fisicamente sobre bem móvel material",
+  "place": "Local da prestação do serviço diverso do estabelecimento do fornecedor",
+  "nfse": true,
+  "incidence": "SERVICE_PLACE"
+ },
+ {
+  "code": "050201",
+  "label": "Serviços portuários",
+  "place": "Local do porto como local da prestação",
+  "nfse": true,
+  "incidence": "SERVICE_PLACE"
+ },
+ {
+  "code": "060101",
+  "label": "Serviço de transporte de passageiros",
+  "place": "Local de início do transporte",
+  "nfse": true,
+  "incidence": "OTHER"
+ },
+ {
+  "code": "070101",
+  "label": "Serviço de transporte de carga",
+  "place": "Endereço fornecido para entrega do bem",
+  "nfse": true,
+  "incidence": "SERVICE_PLACE"
+ },
+ {
+  "code": "070102",
+  "label": "Serviço de transporte de carga",
+  "place": "Local da retirada do bem",
+  "nfse": true,
+  "incidence": "OTHER"
+ },
+ {
+  "code": "080101",
+  "label": "Serviço de exploração de via",
+  "place": "Local da prestação correspondente à extensão da via explorada, proporcionalmente ao território dos entes tributantes",
+  "nfse": false,
+  "incidence": "OTHER"
+ },
+ {
+  "code": "090101",
+  "label": "Serviço de telefonia fixa e demais serviços de comunicação prestados por meio de cabos, fios, fibras e meios similares",
+  "place": "Local de instalação do terminal",
+  "nfse": false,
+  "incidence": "OTHER"
+ },
+ {
+  "code": "090102",
+  "label": "Serviço de telefonia fixa e demais serviços de comunicação prestados por meio de cabos, fios, fibras e meios similares",
+  "place": "Local do domicílio principal do adquirente (assim considerada a matriz), nas aquisições realizadas de forma centralizada por contribuinte sujeito ao regime regular do IBS e da CBS que possui mais de um estabelecimento e que não estejam sujeitas a vedação à apropriação de créditos",
+  "nfse": false,
+  "incidence": "OTHER"
+ },
+ {
+  "code": "100101",
+  "label": "Cessão de espaço para prestação de serviços publicitários, em operações onerosas",
+  "place": "Local do domicílio principal do adquirente residente ou domiciliado no País. Nas aquisições indicadas no art. 11, §4º, II, considera-se domicílio principal do adquirente o estabelecimento matriz",
+  "nfse": true,
+  "incidence": "CUSTOMER_ADDRESS"
+ },
+ {
+  "code": "100102",
+  "label": "Cessão de espaço para prestação de serviços publicitários, em operações onerosas",
+  "place": "Local do domicílio principal do destinatário residente ou domiciliado no País, caso o adquirente não seja residente ou domiciliado no País",
+  "nfse": true,
+  "incidence": "RECIPIENT_ADDRESS"
+ },
+ {
+  "code": "100201",
+  "label": "Cessão de espaço para prestação de serviços publicitários, em operações não onerosas",
+  "place": "local do domicílio principal do destinatário residente ou domiciliado no País",
+  "nfse": true,
+  "incidence": "RECIPIENT_ADDRESS"
+ },
+ {
+  "code": "100301",
+  "label": "Demais serviços, em operações onerosas",
+  "place": "Local do domicílio principal do adquirente residente ou domiciliado no País. Nas aquisições indicadas no art. 11, §4º, II, considera-se domicílio principal do adquirente o estabelecimento matriz",
+  "nfse": true,
+  "incidence": "CUSTOMER_ADDRESS"
+ },
+ {
+  "code": "100302",
+  "label": "Demais serviços, em operações onerosas",
+  "place": "Local do domicílio principal do destinatário residente ou domiciliado no País, caso o adquirente não seja residente ou domiciliado no País",
+  "nfse": true,
+  "incidence": "RECIPIENT_ADDRESS"
+ },
+ {
+  "code": "100401",
+  "label": "Demais serviços, em operações não onerosas",
+  "place": "local do domicílio principal do destinatário residente ou domiciliado no País",
+  "nfse": true,
+  "incidence": "RECIPIENT_ADDRESS"
+ },
+ {
+  "code": "100501",
+  "label": "Demais bens, em operações onerosas",
+  "place": "Local do domicílio principal do adquirente residente ou domiciliado no País. Nas aquisições indicadas no art. 11, §4º, II, considera-se domicílio principal do adquirente o estabelecimento matriz",
+  "nfse": true,
+  "incidence": "CUSTOMER_ADDRESS"
+ },
+ {
+  "code": "100502",
+  "label": "Demais bens, em operações onerosas",
+  "place": "Local do domicílio principal do destinatário residente ou domiciliado no País, caso o adquirente não seja residente ou domiciliado no País",
+  "nfse": true,
+  "incidence": "RECIPIENT_ADDRESS"
+ },
+ {
+  "code": "100601",
+  "label": "Demais bens, em operações não onerosas",
+  "place": "local do domicílio principal do destinatário residente ou domiciliado no País",
+  "nfse": true,
+  "incidence": "RECIPIENT_ADDRESS"
+ },
+ {
+  "code": "110101",
+  "label": "Operações com abastecimento de água, gás canalizado e energia elétrica",
+  "place": "Local da entrega ou disponibilização",
+  "nfse": false,
+  "incidence": "OTHER"
+ },
+ {
+  "code": "110201",
+  "label": "Operações com abastecimento de água, gás canalizado e energia elétrica",
+  "place": "Local do estabelecimento principal do adquirente (assim considerada a matriz), conforme §4º do art. 11",
+  "nfse": false,
+  "incidence": "OTHER"
+ },
+ {
+  "code": "120101",
+  "label": "Nas aquisições de energia elétrica realizadas de forma multilateral",
+  "place": "Local do estabelecimento do agente ou de seus representados que figurem na posição devedora da liquidação financeira apurada pela Câmara de Comercialização de Energia Elétrica",
+  "nfse": false,
+  "incidence": "OTHER"
+ },
+ {
+  "code": "130101",
+  "label": "Operações de transporte dutoviário de gás natural",
+  "place": "Local do estabelecimento principal do fornecedor",
+  "nfse": false,
+  "incidence": "OTHER"
+ },
+ {
+  "code": "130201",
+  "label": "Operações de transporte dutoviário de gás natural",
+  "place": "Local do estabelecimento principal do adquirente",
+  "nfse": false,
+  "incidence": "OTHER"
+ }
+]

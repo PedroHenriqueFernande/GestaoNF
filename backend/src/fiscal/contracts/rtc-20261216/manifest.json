@@ -1,0 +1,56 @@
+{
+ "generatedOn": "2026-12-16",
+ "calculatorDataDate": "2027-01-04",
+ "sources": [
+  {
+   "file": "operation-indicators.json",
+   "from": "Anexo VII IndOp IBSCBS v1.03.00 (NT 009)",
+   "url": "https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/rtc/anexovii-indop_ibscbs_v1-03-00-nt009.xlsx/@@download/file",
+   "sha256": "95f30a44ee94adeea57fb92f3a0337b1e62fdc106f393e73894087889be9e5aa"
+  },
+  {
+   "file": "correlation.json",
+   "from": "Anexo VIII Correlação v1.02.00 (26/10/2026), aba tabela geral, células mescladas propagadas",
+   "url": "https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/rtc/anexo_viii-tabela-correlacao-v01-02-00-20261026.xlsx/@@download/file",
+   "sha256": "12cc80bc92687856b47e961b98cdbaa3f8cae568c099b3ef71994e73482ac7d0"
+  },
+  {
+   "file": "class-codes.json",
+   "from": "Calculadora CBS/IBS, dados abertos, data de vigencia 2027-01-04: lista geral (cbs-ibs) e consulta por codigo (cbs-ibs/NFSE/<codigo>)",
+   "url": "https://piloto-cbs.tributos.gov.br/servico/calculadora-consumo/api/calculadora/dados-abertos/classificacoes-tributarias",
+   "method": "GET via curl (User-Agent Mozilla/5.0) em datas registradas em cada resposta de evidencia (queriedAt)",
+   "consultaPorCodigoFalhou": [],
+   "limitation": null,
+   "listSha256": "71432c10a778d16bdc614ed6ae0a5d849019c976ff3acfe60321be45a7a8333f",
+   "listEvidence": "lista-classificacoes-2027-01-04.json",
+   "queriesSha256": "aa5d66bcf20c837e69ebe3b1ee31c3aae761e8083bac82e1e4c0185b1ca04186",
+   "queriesEvidence": "consultas-por-codigo-2027-01-04.json"
+  }
+ ],
+ "correlationRows": {
+  "kept": 1415,
+  "duplicatesRemoved": 4,
+  "discarded": {
+   "celula obrigatoria vazia (item, NBS, cIndOp ou cClassTrib)": {
+    "count": 1,
+    "items": {
+     "99.01.01": 1
+    }
+   },
+   "item fora do formato NN.NN (ex.: subitens NN.NN.NN)": {
+    "count": 191,
+    "items": {
+     "99.02.01": 82,
+     "99.03.01": 10,
+     "99.03.02": 6,
+     "99.03.03": 6,
+     "99.03.04": 3,
+     "99.03.05": 3,
+     "99.04.01": 80,
+     "99.05.01": 1
+    }
+   }
+  }
+ },
+ "howToRegenerate": "python -I backend/scripts/rtc-tables/gen_rtc.py <anexo7.xlsx> <anexo8.xlsx> backend/src/fiscal/contracts/rtc-20261216 2027-01-04 backend/scripts/rtc-tables/evidence-rtc-20261216/lista-classificacoes-2027-01-04.json backend/scripts/rtc-tables/evidence-rtc-20261216/consultas-por-codigo-2027-01-04.json"
+}

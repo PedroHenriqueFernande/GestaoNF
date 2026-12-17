@@ -21,6 +21,7 @@ const SYSTEM_ALLOWLIST = new Set([
   'src/main.ts', 'src/worker-main.ts',        // só exigem a variável no boot
   'scripts/db-bootstrap-roles.ts',            // lê nome e senha do papel
   'scripts/users-preflight.ts', 'scripts/whatsapp-cutover.ts', // scripts de operador (R18)
+  'scripts/ibs-cbs-backfill.ts',              // script de operador do backfill IBS/CBS (Spec IBS/CBS 6.4; Spec Mestra 3.3)
   'src/fiscal/accountant-xml-candidates.ts',  // varredura do XML ao contador (Spec RLS 01, R25 e R29)
   'src/users/invitation-expiry-candidates.ts', // varredura de convites vencidos (Spec 02, R7)
   'src/files/file-cleanup.ts',                // varredura de arquivos (Spec RLS 03, R2)
@@ -51,7 +52,7 @@ describe('T-E6: scripts de operador no papel system', () => {
   afterAll(async () => { await env?.drop(); });
 
   it('não leem DATABASE_URL nem MIGRATION_DATABASE_URL', () => {
-    for (const file of ['scripts/users-preflight.ts', 'scripts/whatsapp-cutover.ts']) {
+    for (const file of ['scripts/users-preflight.ts', 'scripts/whatsapp-cutover.ts', 'scripts/ibs-cbs-backfill.ts']) {
       expect(read(file)).toContain('SYSTEM_DATABASE_URL');
       expect(read(file)).not.toMatch(/(?<![A-Z_])DATABASE_URL/);
       expect(read(file)).not.toContain('MIGRATION_DATABASE_URL');

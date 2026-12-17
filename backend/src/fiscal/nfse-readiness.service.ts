@@ -1,6 +1,6 @@
 import { Inject, Injectable, UnprocessableEntityException } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
-import { companies, companyFiscalCertificates, nfseSeries } from '@gestaonf/database/schema';
+import { and, count, eq, isNull } from 'drizzle-orm';
+import { companies, companyFiscalCertificates, nfseSeries, services } from '@gestaonf/database/schema';
 import { isValidCnpj } from '../customers/tax-id.js';
 import { DatabaseService } from '../database/database.module.js';
 import { CertificateService } from './certificate.service.js';
@@ -51,7 +51,12 @@ export class NfseReadinessService {
       const totalTax = normalizeSimplesTotalTax(company.simplesTotalTaxPercent);
       totalTax ? add('TOTAL_TAX', 'Alíquota do Simples Nacional', 'OK', `Informada: ${formatSimplesTotalTax(totalTax)}.`)
         : add('TOTAL_TAX', 'Alíquota do Simples Nacional', 'ERROR', 'Informe a Alíquota do Simples Nacional (tributos aproximados) no cadastro da empresa, em Cadastros › Empresa.');
+      // Spec IBS/CBS 8.4: só aviso. A exigência de verdade está na prévia, para competência a partir de 2027.
+      if (company.simplesIbsCbsRegime !== '1') add('IBS_CBS_REGIME', 'Apuração do IBS e da CBS', 'WARNING', 'Informe como a empresa apura o IBS e a CBS em Cadastros › Empresa. É necessário para notas com competência a partir de 01/01/2027.');
     }
+    const [unclassified] = await this.database.db.select({ total: count() }).from(services)
+      .where(and(eq(services.companyId, companyId), eq(services.status, 'ACTIVE'), isNull(services.operationIndicatorCode)));
+    if (unclassified.total > 0) add('SERVICES_IBS_CBS', 'Classificação do IBS/CBS dos serviços', 'WARNING', `${unclassified.total} serviço(s) sem a classificação do IBS/CBS. Complete a aba Fiscal de cada serviço antes de emitir notas a partir de 01/01/2027.`);
 
     // O Tipo de emissão da empresa define o ambiente conferido.
     const environment = asNfseEnvironment(company.nfseEnvironment);

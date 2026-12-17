@@ -18,7 +18,8 @@
     "r2:cors": "tsx scripts/update-r2-local-cors.ts",
     "r2:check": "tsx scripts/check-r2.ts",
     "email:check": "tsx scripts/check-resend.ts",
-    "users:preflight": "tsx scripts/users-preflight.ts"
+    "users:preflight": "tsx scripts/users-preflight.ts",
+    "ibs-cbs:backfill": "tsx scripts/ibs-cbs-backfill.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1150.0",

@@ -3,8 +3,9 @@ import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { AccessGuard, CompanyGuard, type RequestContext } from '../auth/access.guard.js';
 import { RequireAnyPermission, RequirePermission } from '../permissions/permission.decorators.js';
 import { parseInput } from '../common/validate.js';
+import { ibsCbsOptions } from './ibs-cbs-tables.js';
 import { FiscalService } from './fiscal.service.js';
-import { addTaxRevisionSchema, createSeriesSchema, createTaxProfileSchema, fiscalIdSchema, previewTaxSchema, seriesQuerySchema, updateSeriesSchema, updateTaxProfileSchema } from './fiscal.schemas.js';
+import { addTaxRevisionSchema, createSeriesSchema, createTaxProfileSchema, fiscalIdSchema, ibsCbsOptionsQuerySchema, previewTaxSchema, seriesQuerySchema, updateSeriesSchema, updateTaxProfileSchema } from './fiscal.schemas.js';
 
 @ApiTags('Fiscal')
 @ApiBearerAuth()
@@ -13,6 +14,13 @@ import { addTaxRevisionSchema, createSeriesSchema, createTaxProfileSchema, fisca
 @Controller('fiscal')
 export class FiscalController {
   constructor(@Inject(FiscalService) private readonly fiscal: FiscalService) {}
+
+  @Get('ibs-cbs/options')
+  @RequireAnyPermission(['services.create', 'services.edit'])
+  ibsCbsOptions(@Query() query: unknown) {
+    const { nationalTaxCode, nbsCode } = parseInput(ibsCbsOptionsQuerySchema, query);
+    return ibsCbsOptions(nationalTaxCode, nbsCode);
+  }
 
   @Get('series')
   @RequireAnyPermission(['fiscal.series', 'sales.create'])

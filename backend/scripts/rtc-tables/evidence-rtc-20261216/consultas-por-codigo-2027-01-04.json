@@ -1,0 +1,362 @@
+{
+ "000001": {
+  "queriedAt": "2026-12-16T23:14:27Z",
+  "response": {
+   "exigeGrupoIbsCbs": true,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS ou NCM",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "010002": {
+  "queriedAt": "2026-12-16T23:14:29Z",
+  "response": {
+   "exigeGrupoIbsCbs": true,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "011001": {
+  "queriedAt": "2026-12-16T23:14:31Z",
+  "response": {
+   "exigeGrupoIbsCbs": true,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": false
+  }
+ },
+ "011003": {
+  "queriedAt": "2026-12-16T23:14:33Z",
+  "response": {
+   "exigeGrupoIbsCbs": true,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "011005": {
+  "queriedAt": "2026-12-16T23:14:35Z",
+  "response": {
+   "exigeGrupoIbsCbs": true,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": false
+  }
+ },
+ "200016": {
+  "queriedAt": "2026-12-16T23:14:38Z",
+  "response": {
+   "exigeGrupoIbsCbs": true,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "200021": {
+  "queriedAt": "2026-12-16T23:14:40Z",
+  "response": {
+   "exigeGrupoIbsCbs": true,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "200025": {
+  "queriedAt": "2026-12-16T23:14:42Z",
+  "response": {
+   "exigeGrupoIbsCbs": true,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS ou NCM",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "200027": {
+  "queriedAt": "2026-12-16T23:14:44Z",
+  "response": {
+   "exigeGrupoIbsCbs": true,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS ou NCM",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "200028": {
+  "queriedAt": "2026-12-16T23:14:47Z",
+  "response": {
+   "exigeGrupoIbsCbs": true,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "200029": {
+  "queriedAt": "2026-12-16T23:14:49Z",
+  "response": {
+   "exigeGrupoIbsCbs": true,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "200037": {
+  "queriedAt": "2026-12-16T23:14:51Z",
+  "response": {
+   "exigeGrupoIbsCbs": true,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS ou NCM",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "200038": {
+  "queriedAt": "2026-12-16T23:14:53Z",
+  "response": {
+   "exigeGrupoIbsCbs": true,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS ou NCM",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "200039": {
+  "queriedAt": "2026-12-16T23:14:55Z",
+  "response": {
+   "exigeGrupoIbsCbs": true,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS ou NCM",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "200040": {
+  "queriedAt": "2026-12-16T23:14:58Z",
+  "response": {
+   "exigeGrupoIbsCbs": true,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS ou NCM",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "200041": {
+  "queriedAt": "2026-12-16T23:15:00Z",
+  "response": {
+   "exigeGrupoIbsCbs": true,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS ou NCM",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "200042": {
+  "queriedAt": "2026-12-16T23:15:02Z",
+  "response": {
+   "exigeGrupoIbsCbs": true,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS ou NCM",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "200043": {
+  "queriedAt": "2026-12-16T23:15:04Z",
+  "response": {
+   "exigeGrupoIbsCbs": true,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS ou NCM",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "200044": {
+  "queriedAt": "2026-12-16T23:15:06Z",
+  "response": {
+   "exigeGrupoIbsCbs": true,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS ou NCM",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "200045": {
+  "queriedAt": "2026-12-16T23:15:09Z",
+  "response": {
+   "exigeGrupoIbsCbs": true,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS ou NCM",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "200046": {
+  "queriedAt": "2026-12-16T23:15:11Z",
+  "response": {
+   "exigeGrupoIbsCbs": true,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS ou NCM",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "200048": {
+  "queriedAt": "2026-12-16T23:15:13Z",
+  "response": {
+   "exigeGrupoIbsCbs": true,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS ou NCM",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "200051": {
+  "queriedAt": "2026-12-16T23:15:15Z",
+  "response": {
+   "exigeGrupoIbsCbs": true,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS ou NCM",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "200052": {
+  "queriedAt": "2026-12-16T23:15:17Z",
+  "response": {
+   "exigeGrupoIbsCbs": true,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS ou NCM",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "400001": {
+  "queriedAt": "2026-12-16T23:15:20Z",
+  "response": {
+   "exigeGrupoIbsCbs": false,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS ou NCM",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "820001": {
+  "queriedAt": "2026-12-16T23:15:22Z",
+  "response": {
+   "exigeGrupoIbsCbs": false,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "820002": {
+  "queriedAt": "2026-12-16T23:15:24Z",
+  "response": {
+   "exigeGrupoIbsCbs": false,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "820003": {
+  "queriedAt": "2026-12-16T23:15:26Z",
+  "response": {
+   "exigeGrupoIbsCbs": false,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "820006": {
+  "queriedAt": "2026-12-16T23:15:28Z",
+  "response": {
+   "exigeGrupoIbsCbs": false,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ },
+ "820007": {
+  "queriedAt": "2026-12-16T23:15:31Z",
+  "response": {
+   "exigeGrupoIbsCbs": false,
+   "exigeGrupoTributacaoRegular": false,
+   "nomenclatura": "NBS",
+   "permiteDiferimento": false,
+   "possibilidadeCreditoPresumido": false,
+   "siglaDfeInformado": "NFSE",
+   "validoParaSiglaDfeInformado": true
+  }
+ }
+}

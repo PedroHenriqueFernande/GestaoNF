@@ -16,6 +16,7 @@ const hasTax = (value: Record<string, unknown>) =>
 const taxRevision = z.strictObject({ effectiveFrom: date, ...taxFields }).refine(hasTax, 'Informe ao menos uma sugestão tributária');
 
 export const fiscalIdSchema = z.uuid();
+export const ibsCbsOptionsQuerySchema = z.strictObject({ nationalTaxCode: z.string().regex(/^\d{6}$/), nbsCode: z.string().regex(/^\d{9}$/) });
 export const seriesQuerySchema = z.strictObject({ environment: z.enum(['HOMOLOGATION', 'PRODUCTION']).optional() });
 export const createSeriesSchema = z.strictObject({
   environment: z.enum(['HOMOLOGATION', 'PRODUCTION']),

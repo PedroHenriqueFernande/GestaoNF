@@ -1,0 +1,9907 @@
+[
+ {
+  "item": "01.01",
+  "nbs": "115021000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.01",
+  "nbs": "115022000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.01",
+  "nbs": "115024000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.01",
+  "nbs": "115025000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.01",
+  "nbs": "115029000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.01",
+  "nbs": "115029000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200043"
+ },
+ {
+  "item": "01.01",
+  "nbs": "115029000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200044"
+ },
+ {
+  "item": "01.01",
+  "nbs": "115030000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.01",
+  "nbs": "115040000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.01",
+  "nbs": "115050000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.01",
+  "nbs": "115071000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.01",
+  "nbs": "115072000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.01",
+  "nbs": "115079000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.02",
+  "nbs": "115021000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.02",
+  "nbs": "115022000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.02",
+  "nbs": "115029000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.02",
+  "nbs": "115029000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200043"
+ },
+ {
+  "item": "01.02",
+  "nbs": "115029000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200044"
+ },
+ {
+  "item": "01.03",
+  "nbs": "115061000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.03",
+  "nbs": "115062100",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.03",
+  "nbs": "115062200",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.03",
+  "nbs": "115062300",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.03",
+  "nbs": "115062900",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.03",
+  "nbs": "115069000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.03",
+  "nbs": "115090000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.04",
+  "nbs": "115021000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.04",
+  "nbs": "115022000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.04",
+  "nbs": "115029000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.04",
+  "nbs": "115029000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200043"
+ },
+ {
+  "item": "01.04",
+  "nbs": "115029000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200044"
+ },
+ {
+  "item": "01.05",
+  "nbs": "111032100",
+  "simplesActivity": "09",
+  "operationIndicator": "100501",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.05",
+  "nbs": "111032200",
+  "simplesActivity": "09",
+  "operationIndicator": "100501",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.05",
+  "nbs": "111032300",
+  "simplesActivity": "09",
+  "operationIndicator": "100501",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.05",
+  "nbs": "111032900",
+  "simplesActivity": "09",
+  "operationIndicator": "100501",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.05",
+  "nbs": "111062000",
+  "simplesActivity": "09",
+  "operationIndicator": "100501",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.05",
+  "nbs": "111072000",
+  "simplesActivity": "09",
+  "operationIndicator": "100501",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.05",
+  "nbs": "115062100",
+  "simplesActivity": "09",
+  "operationIndicator": "100501",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.06",
+  "nbs": "115011000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.06",
+  "nbs": "115012000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.06",
+  "nbs": "115012000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200043"
+ },
+ {
+  "item": "01.06",
+  "nbs": "115012000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200044"
+ },
+ {
+  "item": "01.06",
+  "nbs": "115071000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.06",
+  "nbs": "115072000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.06",
+  "nbs": "115079000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.06",
+  "nbs": "115100000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.06",
+  "nbs": "115100000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200043"
+ },
+ {
+  "item": "01.06",
+  "nbs": "115100000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200044"
+ },
+ {
+  "item": "01.07",
+  "nbs": "115013000",
+  "simplesActivity": "09",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.07",
+  "nbs": "115013000",
+  "simplesActivity": "09",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.07",
+  "nbs": "115013000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.07",
+  "nbs": "115080000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.07",
+  "nbs": "115021000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.07",
+  "nbs": "115022000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.08",
+  "nbs": "115023000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.08",
+  "nbs": "115023000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200040"
+ },
+ {
+  "item": "01.09",
+  "nbs": "117031000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.09",
+  "nbs": "117032100",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.09",
+  "nbs": "117032200",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.09",
+  "nbs": "117033100",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.09",
+  "nbs": "117033200",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.09",
+  "nbs": "117039100",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.09",
+  "nbs": "117039200",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "01.09",
+  "nbs": "117039900",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112011100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112011100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200016"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112011200",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112011200",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200016"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112011900",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112011900",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200016"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112012000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112012000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200016"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112013100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112013100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200016"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112013200",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112013200",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200016"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112013300",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112013300",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200016"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112013400",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112013400",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200016"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112013900",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112013900",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200016"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112014000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112014000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200016"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112015000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112015000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200016"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112019000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112019000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200016"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112021000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112021000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200016"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112022000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112022000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200016"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112023000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112023000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200016"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112024000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112024000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200016"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112029000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112029000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200016"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112030000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "02.01",
+  "nbs": "112030000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200016"
+ },
+ {
+  "item": "03.02",
+  "nbs": "111033300",
+  "simplesActivity": "07",
+  "operationIndicator": "100501",
+  "classCode": "000001"
+ },
+ {
+  "item": "03.02",
+  "nbs": "111042000",
+  "simplesActivity": "07",
+  "operationIndicator": "100501",
+  "classCode": "000001"
+ },
+ {
+  "item": "03.02",
+  "nbs": "111063300",
+  "simplesActivity": "07",
+  "operationIndicator": "100501",
+  "classCode": "000001"
+ },
+ {
+  "item": "03.02",
+  "nbs": "111073300",
+  "simplesActivity": "07",
+  "operationIndicator": "100501",
+  "classCode": "000001"
+ },
+ {
+  "item": "03.02",
+  "nbs": "111082000",
+  "simplesActivity": "07",
+  "operationIndicator": "100501",
+  "classCode": "000001"
+ },
+ {
+  "item": "03.03",
+  "nbs": "118053100",
+  "simplesActivity": "07",
+  "operationIndicator": "020101",
+  "classCode": "200027"
+ },
+ {
+  "item": "03.03",
+  "nbs": "118066100",
+  "simplesActivity": "09",
+  "operationIndicator": "020101",
+  "classCode": "200027"
+ },
+ {
+  "item": "03.03",
+  "nbs": "118066200",
+  "simplesActivity": "09",
+  "operationIndicator": "020101",
+  "classCode": "200027"
+ },
+ {
+  "item": "03.03",
+  "nbs": "118066300",
+  "simplesActivity": "09",
+  "operationIndicator": "020101",
+  "classCode": "200027"
+ },
+ {
+  "item": "03.03",
+  "nbs": "125080000",
+  "simplesActivity": "07",
+  "operationIndicator": "020101",
+  "classCode": "200027"
+ },
+ {
+  "item": "03.04",
+  "nbs": "110011210",
+  "simplesActivity": "07",
+  "operationIndicator": "020401",
+  "classCode": "200027"
+ },
+ {
+  "item": "03.05",
+  "nbs": "101057000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "03.05",
+  "nbs": "101057000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "03.05",
+  "nbs": "101055000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "03.05",
+  "nbs": "101055000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "03.05",
+  "nbs": "101055000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "200039"
+ },
+ {
+  "item": "03.05",
+  "nbs": "101055000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "200039"
+ },
+ {
+  "item": "04.01",
+  "nbs": "123012200",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.01",
+  "nbs": "123012200",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.01",
+  "nbs": "123012200",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.02",
+  "nbs": "123019300",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.02",
+  "nbs": "123019300",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.02",
+  "nbs": "123019300",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.02",
+  "nbs": "123019400",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.02",
+  "nbs": "123019400",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.02",
+  "nbs": "123019400",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.03",
+  "nbs": "123011100",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.03",
+  "nbs": "123011100",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.03",
+  "nbs": "123011200",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.03",
+  "nbs": "123011200",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.03",
+  "nbs": "123011300",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.03",
+  "nbs": "123011300",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.03",
+  "nbs": "123011400",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.03",
+  "nbs": "123011400",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.03",
+  "nbs": "123011500",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.03",
+  "nbs": "123011500",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.03",
+  "nbs": "123011900",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.03",
+  "nbs": "123011900",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.03",
+  "nbs": "123012100",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.03",
+  "nbs": "123012100",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.03",
+  "nbs": "123019300",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.03",
+  "nbs": "123019300",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.04",
+  "nbs": "123011100",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.04",
+  "nbs": "123011100",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.05",
+  "nbs": "123019900",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.05",
+  "nbs": "123019900",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.06",
+  "nbs": "123019100",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.06",
+  "nbs": "123019100",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.06",
+  "nbs": "123019700",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.06",
+  "nbs": "123019700",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.07",
+  "nbs": "123019900",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.07",
+  "nbs": "123019900",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.07",
+  "nbs": "123019900",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.08",
+  "nbs": "123019200",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.08",
+  "nbs": "123019200",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.08",
+  "nbs": "123019900",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.08",
+  "nbs": "123019900",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.09",
+  "nbs": "123019900",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.09",
+  "nbs": "123019900",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.09",
+  "nbs": "123019900",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.10",
+  "nbs": "123019900",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.10",
+  "nbs": "123019900",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.10",
+  "nbs": "123019900",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.11",
+  "nbs": "123011200",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.11",
+  "nbs": "123011200",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.11",
+  "nbs": "123019700",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.11",
+  "nbs": "123019700",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.12",
+  "nbs": "123012300",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.12",
+  "nbs": "123012300",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.13",
+  "nbs": "123019900",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.13",
+  "nbs": "123019900",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.14",
+  "nbs": "123019900",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.15",
+  "nbs": "123019900",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.15",
+  "nbs": "123019900",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.15",
+  "nbs": "123019900",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.16",
+  "nbs": "123019800",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.16",
+  "nbs": "123019800",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.16",
+  "nbs": "123019800",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.17",
+  "nbs": "122011100",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.17",
+  "nbs": "123021000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.17",
+  "nbs": "123022100",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.17",
+  "nbs": "123022200",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.17",
+  "nbs": "123022300",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.17",
+  "nbs": "123030000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.18",
+  "nbs": "123012100",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.18",
+  "nbs": "123012100",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.19",
+  "nbs": "123019500",
+  "simplesActivity": "09",
+  "operationIndicator": "050101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.20",
+  "nbs": "123019500",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.20",
+  "nbs": "123019500",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.21",
+  "nbs": "123019600",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.21",
+  "nbs": "123019600",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200029"
+ },
+ {
+  "item": "04.22",
+  "nbs": "109101000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820001"
+ },
+ {
+  "item": "04.22",
+  "nbs": "109109000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820001"
+ },
+ {
+  "item": "04.23",
+  "nbs": "109101000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820001"
+ },
+ {
+  "item": "04.23",
+  "nbs": "109109000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820001"
+ },
+ {
+  "item": "05.01",
+  "nbs": "114051200",
+  "simplesActivity": "09",
+  "operationIndicator": "050101",
+  "classCode": "200052"
+ },
+ {
+  "item": "05.01",
+  "nbs": "114051200",
+  "simplesActivity": "09",
+  "operationIndicator": "050102",
+  "classCode": "200052"
+ },
+ {
+  "item": "05.01",
+  "nbs": "114052200",
+  "simplesActivity": "09",
+  "operationIndicator": "050101",
+  "classCode": "200038"
+ },
+ {
+  "item": "05.01",
+  "nbs": "114052200",
+  "simplesActivity": "09",
+  "operationIndicator": "050102",
+  "classCode": "200038"
+ },
+ {
+  "item": "05.01",
+  "nbs": "114059000",
+  "simplesActivity": "09",
+  "operationIndicator": "050101",
+  "classCode": "200052"
+ },
+ {
+  "item": "05.01",
+  "nbs": "114059000",
+  "simplesActivity": "09",
+  "operationIndicator": "050102",
+  "classCode": "200052"
+ },
+ {
+  "item": "05.01",
+  "nbs": "114109000",
+  "simplesActivity": "09",
+  "operationIndicator": "050101",
+  "classCode": "200038"
+ },
+ {
+  "item": "05.01",
+  "nbs": "114109000",
+  "simplesActivity": "09",
+  "operationIndicator": "050102",
+  "classCode": "200038"
+ },
+ {
+  "item": "05.01",
+  "nbs": "114109000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200038"
+ },
+ {
+  "item": "05.02",
+  "nbs": "114051100",
+  "simplesActivity": "09",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "05.02",
+  "nbs": "114051200",
+  "simplesActivity": "09",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "05.02",
+  "nbs": "114052100",
+  "simplesActivity": "09",
+  "operationIndicator": "050101",
+  "classCode": "200038"
+ },
+ {
+  "item": "05.02",
+  "nbs": "114052200",
+  "simplesActivity": "09",
+  "operationIndicator": "050101",
+  "classCode": "200038"
+ },
+ {
+  "item": "05.03",
+  "nbs": "114059000",
+  "simplesActivity": "09",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "05.03",
+  "nbs": "114059000",
+  "simplesActivity": "09",
+  "operationIndicator": "050101",
+  "classCode": "200038"
+ },
+ {
+  "item": "05.04",
+  "nbs": "114052200",
+  "simplesActivity": "09",
+  "operationIndicator": "050101",
+  "classCode": "200038"
+ },
+ {
+  "item": "05.04",
+  "nbs": "114052200",
+  "simplesActivity": "09",
+  "operationIndicator": "050102",
+  "classCode": "200038"
+ },
+ {
+  "item": "05.04",
+  "nbs": "114059000",
+  "simplesActivity": "09",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "05.04",
+  "nbs": "114059000",
+  "simplesActivity": "09",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "05.05",
+  "nbs": "114054000",
+  "simplesActivity": "09",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "05.06",
+  "nbs": "114054000",
+  "simplesActivity": "09",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "05.06",
+  "nbs": "114054000",
+  "simplesActivity": "09",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "05.07",
+  "nbs": "114051200",
+  "simplesActivity": "09",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "05.07",
+  "nbs": "114051200",
+  "simplesActivity": "09",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "05.07",
+  "nbs": "114052200",
+  "simplesActivity": "09",
+  "operationIndicator": "050101",
+  "classCode": "200038"
+ },
+ {
+  "item": "05.07",
+  "nbs": "114052200",
+  "simplesActivity": "09",
+  "operationIndicator": "050102",
+  "classCode": "200038"
+ },
+ {
+  "item": "05.08",
+  "nbs": "114056000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "05.08",
+  "nbs": "114056000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "05.09",
+  "nbs": "114055000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "011005"
+ },
+ {
+  "item": "05.09",
+  "nbs": "114055000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820003"
+ },
+ {
+  "item": "06.01",
+  "nbs": "126021000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "06.01",
+  "nbs": "126021000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "06.01",
+  "nbs": "126022000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "06.01",
+  "nbs": "126022000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "06.02",
+  "nbs": "126022000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "06.02",
+  "nbs": "126022000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "06.02",
+  "nbs": "126023000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "06.02",
+  "nbs": "126023000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "06.02",
+  "nbs": "126029000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "06.02",
+  "nbs": "126029000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "06.03",
+  "nbs": "126023000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "06.03",
+  "nbs": "126023000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "06.04",
+  "nbs": "122051200",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200041"
+ },
+ {
+  "item": "06.04",
+  "nbs": "122051200",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200041"
+ },
+ {
+  "item": "06.04",
+  "nbs": "125059000",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "06.04",
+  "nbs": "125059000",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "06.04",
+  "nbs": "125059000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "06.04",
+  "nbs": "126023000",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "06.04",
+  "nbs": "126023000",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "06.05",
+  "nbs": "126023000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "06.05",
+  "nbs": "126023000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "06.05",
+  "nbs": "126029000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "06.05",
+  "nbs": "126029000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "06.06",
+  "nbs": "126029000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "06.06",
+  "nbs": "126029000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114021100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114021200",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114021300",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114021400",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114022100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114022200",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114023100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114023200",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114029000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114031000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200038"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114031000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114032110",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114032120",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114032211",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114032212",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114032213",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114032214",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114032221",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114032222",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114032223",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114032290",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114032300",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114032400",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114032500",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114032600",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114032700",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114032900",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200038"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114032900",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114033000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114039000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114041100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114041200",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114041300",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114041400",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114041900",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.01",
+  "nbs": "114109000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200038"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101011100",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101011100",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101011200",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101011200",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101012100",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101012100",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101012200",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101012200",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101012900",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101012900",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101013000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101013000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101021100",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101021100",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101021200",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101021300",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101022000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101022000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101023100",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101023100",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101023200",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101023200",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101023300",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101023400",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101023510",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101023510",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101023520",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101023520",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101023520",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200038"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101023530",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101023530",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101024110",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101024120",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101024190",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101024210",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101024220",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101025100",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101025100",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101025210",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101025210",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101025220",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101025220",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101025310",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101025310",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101025320",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101025320",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101026100",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101026900",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101026900",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101027000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101028000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101028000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101029000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101029000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101029000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101029000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101032000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101032000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101032000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101032000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101033000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101033000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101033000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101033000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101034100",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101034100",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101034200",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101034200",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101040000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101040000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101040000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101040000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101051100",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101051100",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101051100",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101051100",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101051200",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101051200",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101051200",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101051200",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101052100",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101052100",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101052200",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101052200",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101053000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101053000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101054000",
+  "simplesActivity": "12",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101054000",
+  "simplesActivity": "12",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101054000",
+  "simplesActivity": "12",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101054000",
+  "simplesActivity": "12",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101055000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101055000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101055000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101055000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101056000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101056000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101056000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101056000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101059000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101059000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101059000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101059000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101061100",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101061100",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101061100",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101061100",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101061900",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101061900",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101061900",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101061900",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101062100",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101062100",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101062100",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101062100",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101062200",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101062200",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101062200",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101062200",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101066000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101066000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101073000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101073000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101073000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101073000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101074000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101074000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101063200",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101063200",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101064000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101064000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101079000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.02",
+  "nbs": "101079000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.03",
+  "nbs": "114021100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.03",
+  "nbs": "114021100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.03",
+  "nbs": "114021100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.03",
+  "nbs": "114031000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.03",
+  "nbs": "114031000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.03",
+  "nbs": "114031000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.03",
+  "nbs": "114022100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.03",
+  "nbs": "114022100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.03",
+  "nbs": "114022100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.03",
+  "nbs": "114022200",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.03",
+  "nbs": "114022200",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.04",
+  "nbs": "101031000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.04",
+  "nbs": "101031000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.04",
+  "nbs": "101031000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.04",
+  "nbs": "101031000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101011100",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101011100",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101011200",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101011200",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101012100",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101012100",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101012200",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101012200",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101012900",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101012900",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101013000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101013000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101021100",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101021100",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101021200",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101021300",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101022000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101022000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101023100",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101023100",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101023200",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101023200",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101023300",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101023400",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101023510",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101023510",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101023520",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101023520",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101023520",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200038"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101023530",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101023530",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101024110",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101024120",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101024190",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101024210",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101024220",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101025100",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101025100",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101025210",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101025210",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101025220",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101025220",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101025310",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101025310",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101025320",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101025320",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101026100",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101026900",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101026900",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101027000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101028000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101028000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101029000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101029000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101029000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101029000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101073000",
+  "simplesActivity": "12",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101073000",
+  "simplesActivity": "12",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101073000",
+  "simplesActivity": "12",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101073000",
+  "simplesActivity": "12",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101079000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.05",
+  "nbs": "101079000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.06",
+  "nbs": "101065000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.06",
+  "nbs": "101065000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.06",
+  "nbs": "101071000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.06",
+  "nbs": "101071000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.06",
+  "nbs": "101072000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.06",
+  "nbs": "101072000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.06",
+  "nbs": "101074000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.06",
+  "nbs": "101074000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.07",
+  "nbs": "101074000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.07",
+  "nbs": "101074000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.08",
+  "nbs": "101079000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.08",
+  "nbs": "101079000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124061000",
+  "simplesActivity": "14",
+  "operationIndicator": "020202",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124022000",
+  "simplesActivity": "14",
+  "operationIndicator": "020201",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124031100",
+  "simplesActivity": "14",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124031100",
+  "simplesActivity": "14",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124031200",
+  "simplesActivity": "14",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124031200",
+  "simplesActivity": "14",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124031900",
+  "simplesActivity": "14",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124031900",
+  "simplesActivity": "14",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124032100",
+  "simplesActivity": "14",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124032100",
+  "simplesActivity": "14",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124032200",
+  "simplesActivity": "14",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124032200",
+  "simplesActivity": "14",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124033100",
+  "simplesActivity": "14",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124033100",
+  "simplesActivity": "14",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124033200",
+  "simplesActivity": "14",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124033200",
+  "simplesActivity": "14",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124041100",
+  "simplesActivity": "14",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124041100",
+  "simplesActivity": "14",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124041200",
+  "simplesActivity": "14",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124041200",
+  "simplesActivity": "14",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124041300",
+  "simplesActivity": "14",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124041300",
+  "simplesActivity": "14",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124041900",
+  "simplesActivity": "14",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124041900",
+  "simplesActivity": "14",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124042100",
+  "simplesActivity": "14",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124042100",
+  "simplesActivity": "14",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124042200",
+  "simplesActivity": "14",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124042200",
+  "simplesActivity": "14",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124043100",
+  "simplesActivity": "14",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124043100",
+  "simplesActivity": "14",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124043200",
+  "simplesActivity": "14",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124043200",
+  "simplesActivity": "14",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124043900",
+  "simplesActivity": "14",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124043900",
+  "simplesActivity": "14",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124043300",
+  "simplesActivity": "14",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.09",
+  "nbs": "124043300",
+  "simplesActivity": "14",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.10",
+  "nbs": "118031000",
+  "simplesActivity": "14",
+  "operationIndicator": "020201",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.10",
+  "nbs": "118031000",
+  "simplesActivity": "14",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.10",
+  "nbs": "118032200",
+  "simplesActivity": "14",
+  "operationIndicator": "020201",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.10",
+  "nbs": "118032200",
+  "simplesActivity": "14",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.10",
+  "nbs": "118032900",
+  "simplesActivity": "14",
+  "operationIndicator": "020201",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.10",
+  "nbs": "118032900",
+  "simplesActivity": "14",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.10",
+  "nbs": "124051400",
+  "simplesActivity": "14",
+  "operationIndicator": "020201",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.10",
+  "nbs": "124051400",
+  "simplesActivity": "14",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.10",
+  "nbs": "124069000",
+  "simplesActivity": "14",
+  "operationIndicator": "020202",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.10",
+  "nbs": "124069000",
+  "simplesActivity": "14",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.10",
+  "nbs": "124070000",
+  "simplesActivity": "14",
+  "operationIndicator": "020202",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.10",
+  "nbs": "124070000",
+  "simplesActivity": "14",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.11",
+  "nbs": "114091100",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.11",
+  "nbs": "114091100",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.11",
+  "nbs": "114091200",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.11",
+  "nbs": "118067000",
+  "simplesActivity": "13",
+  "operationIndicator": "020201",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.11",
+  "nbs": "118067000",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.12",
+  "nbs": "124051100",
+  "simplesActivity": "14",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.12",
+  "nbs": "124051200",
+  "simplesActivity": "14",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.12",
+  "nbs": "124051300",
+  "simplesActivity": "14",
+  "operationIndicator": "020202",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.12",
+  "nbs": "124052000",
+  "simplesActivity": "14",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.12",
+  "nbs": "124059000",
+  "simplesActivity": "14",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.13",
+  "nbs": "118032100",
+  "simplesActivity": "14",
+  "operationIndicator": "020201",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.13",
+  "nbs": "119011000",
+  "simplesActivity": "14",
+  "operationIndicator": "020201",
+  "classCode": "200038"
+ },
+ {
+  "item": "07.16",
+  "nbs": "111054100",
+  "simplesActivity": "07",
+  "operationIndicator": "020201",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.16",
+  "nbs": "119011000",
+  "simplesActivity": "07",
+  "operationIndicator": "020201",
+  "classCode": "200038"
+ },
+ {
+  "item": "07.16",
+  "nbs": "119011000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.16",
+  "nbs": "119013000",
+  "simplesActivity": "07",
+  "operationIndicator": "020201",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.16",
+  "nbs": "119013000",
+  "simplesActivity": "07",
+  "operationIndicator": "020201",
+  "classCode": "200037"
+ },
+ {
+  "item": "07.16",
+  "nbs": "106023100",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.16",
+  "nbs": "106023100",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.17",
+  "nbs": "101051100",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200046"
+ },
+ {
+  "item": "07.17",
+  "nbs": "101051100",
+  "simplesActivity": "13",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.18",
+  "nbs": "124069000",
+  "simplesActivity": "14",
+  "operationIndicator": "020202",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.18",
+  "nbs": "124069000",
+  "simplesActivity": "14",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.19",
+  "nbs": "114021500",
+  "simplesActivity": "09",
+  "operationIndicator": "020201",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.19",
+  "nbs": "114021500",
+  "simplesActivity": "09",
+  "operationIndicator": "020202",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.19",
+  "nbs": "114021500",
+  "simplesActivity": "09",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.19",
+  "nbs": "114021500",
+  "simplesActivity": "09",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.19",
+  "nbs": "114032110",
+  "simplesActivity": "09",
+  "operationIndicator": "020201",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.19",
+  "nbs": "114032110",
+  "simplesActivity": "09",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.19",
+  "nbs": "114032120",
+  "simplesActivity": "09",
+  "operationIndicator": "020201",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.19",
+  "nbs": "114032120",
+  "simplesActivity": "09",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.19",
+  "nbs": "114033000",
+  "simplesActivity": "09",
+  "operationIndicator": "020201",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.19",
+  "nbs": "114033000",
+  "simplesActivity": "09",
+  "operationIndicator": "020202",
+  "classCode": "200052"
+ },
+ {
+  "item": "07.19",
+  "nbs": "114033000",
+  "simplesActivity": "09",
+  "operationIndicator": "020201",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.19",
+  "nbs": "114033000",
+  "simplesActivity": "09",
+  "operationIndicator": "020202",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.20",
+  "nbs": "114042100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.20",
+  "nbs": "114042100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.20",
+  "nbs": "114042200",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.20",
+  "nbs": "114042200",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.20",
+  "nbs": "114041900",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.20",
+  "nbs": "114041900",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200045"
+ },
+ {
+  "item": "07.21",
+  "nbs": "114041900",
+  "simplesActivity": "09",
+  "operationIndicator": "020202",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.21",
+  "nbs": "119021000",
+  "simplesActivity": "09",
+  "operationIndicator": "020202",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.21",
+  "nbs": "119029000",
+  "simplesActivity": "09",
+  "operationIndicator": "020202",
+  "classCode": "000001"
+ },
+ {
+  "item": "07.22",
+  "nbs": "119011000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122011100",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122011100",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122011200",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122011200",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122011900",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122011900",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122012000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122012000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122013000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122013000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122020000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122020000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122020000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122031000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122031000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122031000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122032000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122032000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122032000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122041000",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122041000",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122041000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122041000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200025"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122041000",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200025"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122041000",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200025"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122042000",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122042000",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122042000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122043000",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122043000",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122043000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122044000",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122044000",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122044000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122044000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200025"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122044000",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "200025"
+ },
+ {
+  "item": "08.01",
+  "nbs": "122044000",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "200025"
+ },
+ {
+  "item": "08.02",
+  "nbs": "122051100",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "08.02",
+  "nbs": "122051100",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "08.02",
+  "nbs": "122051100",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "08.02",
+  "nbs": "122051300",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.02",
+  "nbs": "122051300",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.02",
+  "nbs": "122051300",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200028"
+ },
+ {
+  "item": "08.02",
+  "nbs": "122051300",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "08.02",
+  "nbs": "122051300",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "08.02",
+  "nbs": "122051300",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "08.02",
+  "nbs": "122051900",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "08.02",
+  "nbs": "122051900",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "08.02",
+  "nbs": "122051900",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "08.02",
+  "nbs": "122052000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "08.02",
+  "nbs": "122052000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "08.02",
+  "nbs": "122052000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "09.01",
+  "nbs": "103031100",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200048"
+ },
+ {
+  "item": "09.01",
+  "nbs": "103031200",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200048"
+ },
+ {
+  "item": "09.01",
+  "nbs": "103031300",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200048"
+ },
+ {
+  "item": "09.01",
+  "nbs": "103031400",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200048"
+ },
+ {
+  "item": "09.01",
+  "nbs": "103032000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200048"
+ },
+ {
+  "item": "09.01",
+  "nbs": "103039000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200048"
+ },
+ {
+  "item": "09.01",
+  "nbs": "103041000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200048"
+ },
+ {
+  "item": "09.01",
+  "nbs": "103042000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200048"
+ },
+ {
+  "item": "09.01",
+  "nbs": "103049000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200048"
+ },
+ {
+  "item": "09.02",
+  "nbs": "104011710",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200051"
+ },
+ {
+  "item": "09.02",
+  "nbs": "104011720",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200051"
+ },
+ {
+  "item": "09.02",
+  "nbs": "104011790",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200051"
+ },
+ {
+  "item": "09.02",
+  "nbs": "104012300",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200051"
+ },
+ {
+  "item": "09.02",
+  "nbs": "104014300",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200051"
+ },
+ {
+  "item": "09.02",
+  "nbs": "104021320",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200051"
+ },
+ {
+  "item": "09.02",
+  "nbs": "118054000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200051"
+ },
+ {
+  "item": "09.02",
+  "nbs": "118051100",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200051"
+ },
+ {
+  "item": "09.02",
+  "nbs": "118051200",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200051"
+ },
+ {
+  "item": "09.02",
+  "nbs": "118051300",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200051"
+ },
+ {
+  "item": "09.02",
+  "nbs": "118051400",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200051"
+ },
+ {
+  "item": "09.02",
+  "nbs": "118051900",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200051"
+ },
+ {
+  "item": "09.02",
+  "nbs": "118052100",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200051"
+ },
+ {
+  "item": "09.02",
+  "nbs": "118052200",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200051"
+ },
+ {
+  "item": "09.02",
+  "nbs": "118052300",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200051"
+ },
+ {
+  "item": "09.02",
+  "nbs": "118052400",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200051"
+ },
+ {
+  "item": "09.02",
+  "nbs": "118053100",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200051"
+ },
+ {
+  "item": "09.02",
+  "nbs": "118053200",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200051"
+ },
+ {
+  "item": "09.02",
+  "nbs": "118053900",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200051"
+ },
+ {
+  "item": "09.02",
+  "nbs": "118056100",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200051"
+ },
+ {
+  "item": "09.02",
+  "nbs": "118056200",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200051"
+ },
+ {
+  "item": "09.03",
+  "nbs": "118055000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200051"
+ },
+ {
+  "item": "09.03",
+  "nbs": "118055000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "200051"
+ },
+ {
+  "item": "09.03",
+  "nbs": "118055000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200051"
+ },
+ {
+  "item": "10.01",
+  "nbs": "109061100",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "010002"
+ },
+ {
+  "item": "10.01",
+  "nbs": "109061100",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "10.01",
+  "nbs": "109061200",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "011003"
+ },
+ {
+  "item": "10.01",
+  "nbs": "109102000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "011003"
+ },
+ {
+  "item": "10.01",
+  "nbs": "109102000",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820001"
+ },
+ {
+  "item": "10.01",
+  "nbs": "109059000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "10.02",
+  "nbs": "109051100",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "10.02",
+  "nbs": "109051100",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "10.02",
+  "nbs": "109051200",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "10.03",
+  "nbs": "125014000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "10.03",
+  "nbs": "109051100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "10.04",
+  "nbs": "109059000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "10.05",
+  "nbs": "110012100",
+  "simplesActivity": "07",
+  "operationIndicator": "020301",
+  "classCode": "200046"
+ },
+ {
+  "item": "10.05",
+  "nbs": "110012200",
+  "simplesActivity": "07",
+  "operationIndicator": "020301",
+  "classCode": "200046"
+ },
+ {
+  "item": "10.05",
+  "nbs": "102010000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "10.05",
+  "nbs": "102050000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "10.05",
+  "nbs": "106070000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "10.05",
+  "nbs": "109051200",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "10.06",
+  "nbs": "106070000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "10.07",
+  "nbs": "117041000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "10.07",
+  "nbs": "117042000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "10.08",
+  "nbs": "114062000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "10.09",
+  "nbs": "102010000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "10.10",
+  "nbs": "102010000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.01",
+  "nbs": "106043000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.01",
+  "nbs": "106043000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.01",
+  "nbs": "106059000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.01",
+  "nbs": "106059000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.01",
+  "nbs": "106061900",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.01",
+  "nbs": "106061900",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.02",
+  "nbs": "118025000",
+  "simplesActivity": "14",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.02",
+  "nbs": "118025000",
+  "simplesActivity": "14",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.02",
+  "nbs": "118025000",
+  "simplesActivity": "14",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.02",
+  "nbs": "118022000",
+  "simplesActivity": "14",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.02",
+  "nbs": "118023000",
+  "simplesActivity": "14",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.02",
+  "nbs": "118029000",
+  "simplesActivity": "14",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.03",
+  "nbs": "118025000",
+  "simplesActivity": "14",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.03",
+  "nbs": "118025000",
+  "simplesActivity": "14",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.03",
+  "nbs": "118025000",
+  "simplesActivity": "14",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106011000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106011000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106019000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106019000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106021000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106021000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106022100",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106022100",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106022200",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106022200",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106022300",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106022300",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106022900",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106022900",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106023100",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106023100",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106023200",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106023200",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106023300",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106023300",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106029000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106029000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106082000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106082000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106083000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.04",
+  "nbs": "106083000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "11.05",
+  "nbs": "118023000",
+  "simplesActivity": "14",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.01",
+  "nbs": "125022000",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.01",
+  "nbs": "125022000",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.02",
+  "nbs": "125015000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.02",
+  "nbs": "125015000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.02",
+  "nbs": "125015000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.02",
+  "nbs": "125015000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.03",
+  "nbs": "125022000",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.03",
+  "nbs": "125022000",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.04",
+  "nbs": "125029000",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.04",
+  "nbs": "125029000",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.05",
+  "nbs": "125042100",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200048"
+ },
+ {
+  "item": "12.05",
+  "nbs": "125042200",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200048"
+ },
+ {
+  "item": "12.05",
+  "nbs": "125071000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200048"
+ },
+ {
+  "item": "12.05",
+  "nbs": "125079000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200048"
+ },
+ {
+  "item": "12.06",
+  "nbs": "125080000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.06",
+  "nbs": "125080000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.07",
+  "nbs": "125022000",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.07",
+  "nbs": "125022000",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.07",
+  "nbs": "125029000",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.07",
+  "nbs": "125029000",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.08",
+  "nbs": "118066100",
+  "simplesActivity": "09",
+  "operationIndicator": "040101",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.08",
+  "nbs": "118066100",
+  "simplesActivity": "09",
+  "operationIndicator": "040101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.08",
+  "nbs": "118066200",
+  "simplesActivity": "09",
+  "operationIndicator": "040101",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.08",
+  "nbs": "118066200",
+  "simplesActivity": "09",
+  "operationIndicator": "040101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.08",
+  "nbs": "118066300",
+  "simplesActivity": "09",
+  "operationIndicator": "040101",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.08",
+  "nbs": "118066300",
+  "simplesActivity": "09",
+  "operationIndicator": "040101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.09",
+  "nbs": "125059000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.09",
+  "nbs": "125059000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.09",
+  "nbs": "125080000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.09",
+  "nbs": "125080000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.10",
+  "nbs": "125080000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.10",
+  "nbs": "125080000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.10",
+  "nbs": "125051000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.10",
+  "nbs": "125051000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.11",
+  "nbs": "125052000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200042"
+ },
+ {
+  "item": "12.11",
+  "nbs": "125052000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "200042"
+ },
+ {
+  "item": "12.11",
+  "nbs": "125052000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.11",
+  "nbs": "125052000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.11",
+  "nbs": "125059000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.11",
+  "nbs": "125059000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.11",
+  "nbs": "125051000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.11",
+  "nbs": "125051000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.12",
+  "nbs": "125031000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.12",
+  "nbs": "125031000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.12",
+  "nbs": "125031000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.12",
+  "nbs": "125031000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.12",
+  "nbs": "125031000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.12",
+  "nbs": "125031000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.13",
+  "nbs": "125012100",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.13",
+  "nbs": "125012100",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.13",
+  "nbs": "125012200",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.13",
+  "nbs": "125012200",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.13",
+  "nbs": "125021000",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.13",
+  "nbs": "125021000",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.13",
+  "nbs": "125022000",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.13",
+  "nbs": "125022000",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.13",
+  "nbs": "125023000",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.13",
+  "nbs": "125023000",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.13",
+  "nbs": "125051000",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.14",
+  "nbs": "125029000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.14",
+  "nbs": "125029000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.14",
+  "nbs": "125029000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.14",
+  "nbs": "125029000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.14",
+  "nbs": "125029000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.14",
+  "nbs": "125029000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.15",
+  "nbs": "125029000",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.15",
+  "nbs": "125029000",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.15",
+  "nbs": "125022000",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.15",
+  "nbs": "125022000",
+  "simplesActivity": "07",
+  "operationIndicator": "040101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.16",
+  "nbs": "125015000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.16",
+  "nbs": "125015000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.16",
+  "nbs": "125029000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200039"
+ },
+ {
+  "item": "12.16",
+  "nbs": "125029000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.16",
+  "nbs": "125051000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.17",
+  "nbs": "125080000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "12.17",
+  "nbs": "125080000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.02",
+  "nbs": "125011100",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200039"
+ },
+ {
+  "item": "13.02",
+  "nbs": "125011100",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.02",
+  "nbs": "125011200",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200039"
+ },
+ {
+  "item": "13.02",
+  "nbs": "125011200",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.02",
+  "nbs": "125013600",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200039"
+ },
+ {
+  "item": "13.02",
+  "nbs": "125013600",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.02",
+  "nbs": "125013700",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200039"
+ },
+ {
+  "item": "13.02",
+  "nbs": "125013700",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.02",
+  "nbs": "125013900",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.03",
+  "nbs": "114081100",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.03",
+  "nbs": "114081200",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.03",
+  "nbs": "114081300",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.03",
+  "nbs": "114081400",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.03",
+  "nbs": "114081500",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.03",
+  "nbs": "114081900",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.03",
+  "nbs": "114082000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.03",
+  "nbs": "121012300",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.03",
+  "nbs": "125013100",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200039"
+ },
+ {
+  "item": "13.03",
+  "nbs": "125013100",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.03",
+  "nbs": "125013200",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200039"
+ },
+ {
+  "item": "13.03",
+  "nbs": "125013200",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.03",
+  "nbs": "125013300",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200039"
+ },
+ {
+  "item": "13.03",
+  "nbs": "125013300",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.03",
+  "nbs": "125013400",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200039"
+ },
+ {
+  "item": "13.03",
+  "nbs": "125013400",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.03",
+  "nbs": "125013500",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200039"
+ },
+ {
+  "item": "13.03",
+  "nbs": "125013500",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.03",
+  "nbs": "125013600",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200039"
+ },
+ {
+  "item": "13.03",
+  "nbs": "125013600",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.03",
+  "nbs": "125013900",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.03",
+  "nbs": "125019000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200039"
+ },
+ {
+  "item": "13.03",
+  "nbs": "125019000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.04",
+  "nbs": "118065100",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.05",
+  "nbs": "121011000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.05",
+  "nbs": "121012100",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "13.05",
+  "nbs": "121012200",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120011000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120011000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120012000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120012000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120013110",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120013110",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120013120",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120013120",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120013200",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120013200",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120013300",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120013300",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120013410",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120013410",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120013420",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120013420",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120013430",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120013430",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120013500",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "200044"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120013500",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "200044"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120013900",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120013900",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120014000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120014000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120015000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120015000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120016000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120016000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120017000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120017000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120018100",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120018100",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120018200",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120018200",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120018300",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "200044"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120018300",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "200044"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120018900",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120018900",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120021000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120021000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120022000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120022000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120023000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120023000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120024000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120024000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120029000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "120029000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "118032900",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.01",
+  "nbs": "118032900",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120011000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120011000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120012000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120012000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120013110",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120013110",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120013120",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120013120",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120013200",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120013200",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120013300",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120013300",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120013410",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120013410",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120013420",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120013420",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120013430",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120013430",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120013500",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "200044"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120013500",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "200044"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120013900",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120013900",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120014000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120014000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120015000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120015000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120016000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120016000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120017000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120017000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120018100",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120018100",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120018200",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120018200",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120018300",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "200044"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120018300",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "200044"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120018900",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120018900",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120021000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120021000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120022000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120022000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120023000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120023000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120024000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120024000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120029000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.02",
+  "nbs": "120029000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.03",
+  "nbs": "120013110",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.03",
+  "nbs": "120013110",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.03",
+  "nbs": "120018900",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.03",
+  "nbs": "120018900",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.04",
+  "nbs": "120029000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.04",
+  "nbs": "120029000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.05",
+  "nbs": "118040000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.05",
+  "nbs": "118040000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.05",
+  "nbs": "120029000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.05",
+  "nbs": "120029000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "101061200",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "101061200",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "101061300",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "101061300",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "101061400",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "101061400",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "101063100",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "101063100",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "101063200",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "101063200",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "101064000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "101064000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "101069000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "101069000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "101076000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "101076000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "120031000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "120031000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "120032110",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "120032110",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "120032190",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "120032190",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "120032200",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "120032200",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "120032300",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "120032300",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "120032400",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "120032400",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "120032510",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "120032510",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "120032520",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "120032520",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "120032610",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "120032610",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "120032690",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "120032690",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "120032900",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "120032900",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "101061900",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "101061900",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "101066000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.06",
+  "nbs": "101066000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.07",
+  "nbs": "126060000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.07",
+  "nbs": "126060000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.08",
+  "nbs": "121012200",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.08",
+  "nbs": "121012200",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.09",
+  "nbs": "126040000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.09",
+  "nbs": "126040000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.09",
+  "nbs": "120024000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.09",
+  "nbs": "120024000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.10",
+  "nbs": "126011000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.10",
+  "nbs": "126011000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.10",
+  "nbs": "126012000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.10",
+  "nbs": "126012000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.10",
+  "nbs": "126013000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.10",
+  "nbs": "126013000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.10",
+  "nbs": "126014000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.10",
+  "nbs": "126014000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.10",
+  "nbs": "126019000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.10",
+  "nbs": "126019000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.11",
+  "nbs": "120024000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.11",
+  "nbs": "120024000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.12",
+  "nbs": "120013110",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.12",
+  "nbs": "120013110",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.13",
+  "nbs": "101075000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.13",
+  "nbs": "101075000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.14",
+  "nbs": "106044000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.14",
+  "nbs": "106044000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.14",
+  "nbs": "106019000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "14.14",
+  "nbs": "106019000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "15.01",
+  "nbs": "109014000",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.01",
+  "nbs": "109052100",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.01",
+  "nbs": "109052200",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.01",
+  "nbs": "109052300",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.01",
+  "nbs": "109054000",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.01",
+  "nbs": "109064000",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.02",
+  "nbs": "109012100",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.02",
+  "nbs": "109012200",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.02",
+  "nbs": "109012900",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.03",
+  "nbs": "111019000",
+  "simplesActivity": null,
+  "operationIndicator": "010101",
+  "classCode": "000001"
+ },
+ {
+  "item": "15.03",
+  "nbs": "120018900",
+  "simplesActivity": null,
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "15.03",
+  "nbs": "120018900",
+  "simplesActivity": null,
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "15.04",
+  "nbs": "113013000",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "15.04",
+  "nbs": "118061000",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "15.05",
+  "nbs": "118061000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "15.05",
+  "nbs": "118061000",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.06",
+  "nbs": "113013000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "15.06",
+  "nbs": "107020000",
+  "simplesActivity": "09",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "15.06",
+  "nbs": "109053000",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.06",
+  "nbs": "109058000",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.06",
+  "nbs": "109059000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "15.06",
+  "nbs": "109059000",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.07",
+  "nbs": "109019000",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.07",
+  "nbs": "118063100",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.08",
+  "nbs": "109013300",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.08",
+  "nbs": "109013400",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.08",
+  "nbs": "109013500",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.08",
+  "nbs": "109013600",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.08",
+  "nbs": "109013900",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.08",
+  "nbs": "109055000",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "109015111",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "109015112",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "109015113",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "109015114",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "109015115",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "109015116",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "109015117",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "109015121",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "109015122",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "109015123",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "109015124",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "109015125",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "109015129",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "109015210",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "109015220",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "109015230",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "109015240",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "109015250",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "109015290",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "111011100",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "111011200",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "111011300",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "111011400",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "111011500",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "111011600",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "111011700",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "111012000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "111013000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "111014000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "111015000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "111016000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "111019000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "111021000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "111022000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "111023000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "111024000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "111025000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "111026000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.09",
+  "nbs": "111029000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.10",
+  "nbs": "118062000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "15.10",
+  "nbs": "118062000",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.10",
+  "nbs": "109019000",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.11",
+  "nbs": "109019000",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.12",
+  "nbs": "109053000",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.13",
+  "nbs": "109056000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "15.13",
+  "nbs": "109056000",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.14",
+  "nbs": "109014000",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.14",
+  "nbs": "109019000",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.15",
+  "nbs": "109012100",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.15",
+  "nbs": "109012200",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.15",
+  "nbs": "109012900",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.15",
+  "nbs": "109051300",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.16",
+  "nbs": "109019000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "15.16",
+  "nbs": "109019000",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.17",
+  "nbs": "109019000",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.18",
+  "nbs": "109013100",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.18",
+  "nbs": "109013200",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "15.18",
+  "nbs": "110013000",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "820007"
+ },
+ {
+  "item": "16.01",
+  "nbs": "104011119",
+  "simplesActivity": "10",
+  "operationIndicator": "060101",
+  "classCode": "400001"
+ },
+ {
+  "item": "16.01",
+  "nbs": "104011610",
+  "simplesActivity": "10",
+  "operationIndicator": "060101",
+  "classCode": "200021"
+ },
+ {
+  "item": "16.01",
+  "nbs": "104011620",
+  "simplesActivity": "10",
+  "operationIndicator": "060101",
+  "classCode": "400001"
+ },
+ {
+  "item": "16.01",
+  "nbs": "104011690",
+  "simplesActivity": "10",
+  "operationIndicator": "060101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.01",
+  "nbs": "104012110",
+  "simplesActivity": "10",
+  "operationIndicator": "060101",
+  "classCode": "200021"
+ },
+ {
+  "item": "16.01",
+  "nbs": "104012190",
+  "simplesActivity": "10",
+  "operationIndicator": "060101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.01",
+  "nbs": "104013000",
+  "simplesActivity": "10",
+  "operationIndicator": "060101",
+  "classCode": "400001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "104012190",
+  "simplesActivity": "07",
+  "operationIndicator": "060101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "104011111",
+  "simplesActivity": "07",
+  "operationIndicator": "060101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "104011210",
+  "simplesActivity": "07",
+  "operationIndicator": "060101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "104011220",
+  "simplesActivity": "07",
+  "operationIndicator": "060101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "104011290",
+  "simplesActivity": "07",
+  "operationIndicator": "060101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "104011300",
+  "simplesActivity": "07",
+  "operationIndicator": "060101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "104011400",
+  "simplesActivity": "07",
+  "operationIndicator": "060101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "104011510",
+  "simplesActivity": "07",
+  "operationIndicator": "060101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "104011520",
+  "simplesActivity": "07",
+  "operationIndicator": "060101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "104011900",
+  "simplesActivity": "07",
+  "operationIndicator": "060101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "104012120",
+  "simplesActivity": "07",
+  "operationIndicator": "060101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "104012200",
+  "simplesActivity": "07",
+  "operationIndicator": "060101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "104012900",
+  "simplesActivity": "07",
+  "operationIndicator": "060101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "104014100",
+  "simplesActivity": "07",
+  "operationIndicator": "060101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "104014200",
+  "simplesActivity": "07",
+  "operationIndicator": "060101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "104014900",
+  "simplesActivity": "07",
+  "operationIndicator": "060101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "104019000",
+  "simplesActivity": "07",
+  "operationIndicator": "060101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "104041000",
+  "simplesActivity": "07",
+  "operationIndicator": "060101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "104042000",
+  "simplesActivity": "07",
+  "operationIndicator": "060101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "104043000",
+  "simplesActivity": "07",
+  "operationIndicator": "060101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "104050000",
+  "simplesActivity": "07",
+  "operationIndicator": "060101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105011110",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105011120",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105011130",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105011210",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105011220",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105011230",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105011310",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105011320",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105011410",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105011420",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105011430",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105011440",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105011451",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105011452",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105011459",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105011500",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105011900",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105013100",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105013100",
+  "simplesActivity": "07",
+  "operationIndicator": "130101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105013100",
+  "simplesActivity": "07",
+  "operationIndicator": "130201",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105021110",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105021120",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105021130",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105021210",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105021220",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105021230",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105021310",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105021320",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105021410",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105021420",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105021430",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105021440",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105021451",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105021452",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105021459",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105021490",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105021900",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105022110",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105022120",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105022130",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105022210",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105022220",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105022230",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105022310",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105022320",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105022410",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105022420",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105022430",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105022440",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105022451",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105022452",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105022459",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105022900",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105051000",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105052000",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "16.02",
+  "nbs": "105053000",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.01",
+  "nbs": "106084000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.01",
+  "nbs": "110014000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.01",
+  "nbs": "110015000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.01",
+  "nbs": "110019000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.01",
+  "nbs": "113013000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.01",
+  "nbs": "113031000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.01",
+  "nbs": "113032000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.01",
+  "nbs": "114011100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.01",
+  "nbs": "114011300",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.01",
+  "nbs": "114011400",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.01",
+  "nbs": "114011500",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.01",
+  "nbs": "114011600",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.01",
+  "nbs": "114011700",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.01",
+  "nbs": "114011800",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.01",
+  "nbs": "114011900",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.01",
+  "nbs": "114013900",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.01",
+  "nbs": "114101000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.01",
+  "nbs": "114109000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.01",
+  "nbs": "114120000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.01",
+  "nbs": "114130000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.01",
+  "nbs": "114140000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.01",
+  "nbs": "114070000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.01",
+  "nbs": "118061000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.02",
+  "nbs": "114110000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.02",
+  "nbs": "118063100",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.02",
+  "nbs": "118063900",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.02",
+  "nbs": "118064000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.02",
+  "nbs": "118065200",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.02",
+  "nbs": "118065300",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.02",
+  "nbs": "118065900",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.03",
+  "nbs": "114012900",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.03",
+  "nbs": "114013900",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.04",
+  "nbs": "118011100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.04",
+  "nbs": "118011200",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.05",
+  "nbs": "118012100",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.05",
+  "nbs": "118012200",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.05",
+  "nbs": "118012900",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.06",
+  "nbs": "114061100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.06",
+  "nbs": "114061200",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.06",
+  "nbs": "114061900",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.06",
+  "nbs": "114070000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.08",
+  "nbs": "111100000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.09",
+  "nbs": "114044100",
+  "simplesActivity": "09",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.09",
+  "nbs": "114044100",
+  "simplesActivity": "09",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.09",
+  "nbs": "114044200",
+  "simplesActivity": "09",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.09",
+  "nbs": "114044200",
+  "simplesActivity": "09",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.09",
+  "nbs": "114044300",
+  "simplesActivity": "09",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.09",
+  "nbs": "114044300",
+  "simplesActivity": "09",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.09",
+  "nbs": "114044400",
+  "simplesActivity": "09",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.09",
+  "nbs": "114044400",
+  "simplesActivity": "09",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.09",
+  "nbs": "114044900",
+  "simplesActivity": "09",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.09",
+  "nbs": "114044900",
+  "simplesActivity": "09",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.09",
+  "nbs": "114044900",
+  "simplesActivity": "09",
+  "operationIndicator": "050101",
+  "classCode": "200038"
+ },
+ {
+  "item": "17.09",
+  "nbs": "114044900",
+  "simplesActivity": "09",
+  "operationIndicator": "050102",
+  "classCode": "200038"
+ },
+ {
+  "item": "17.10",
+  "nbs": "118066100",
+  "simplesActivity": "09",
+  "operationIndicator": "040101",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.10",
+  "nbs": "118066200",
+  "simplesActivity": "09",
+  "operationIndicator": "040101",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.10",
+  "nbs": "118066300",
+  "simplesActivity": "09",
+  "operationIndicator": "040101",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.11",
+  "nbs": "118066300",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.11",
+  "nbs": "103011000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.11",
+  "nbs": "103011000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.11",
+  "nbs": "103013100",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.11",
+  "nbs": "103013100",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.11",
+  "nbs": "103013900",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.11",
+  "nbs": "103013900",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.12",
+  "nbs": "110011100",
+  "simplesActivity": "09",
+  "operationIndicator": "020301",
+  "classCode": "200046"
+ },
+ {
+  "item": "17.12",
+  "nbs": "110011290",
+  "simplesActivity": "09",
+  "operationIndicator": "020301",
+  "classCode": "200046"
+ },
+ {
+  "item": "17.12",
+  "nbs": "114012100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.12",
+  "nbs": "114012200",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.13",
+  "nbs": "118069000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.14",
+  "nbs": "113011000",
+  "simplesActivity": "14",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "17.14",
+  "nbs": "113012000",
+  "simplesActivity": "14",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "17.14",
+  "nbs": "113019000",
+  "simplesActivity": "14",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "17.14",
+  "nbs": "113031000",
+  "simplesActivity": "14",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "17.14",
+  "nbs": "113032000",
+  "simplesActivity": "14",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "17.15",
+  "nbs": "113014000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.16",
+  "nbs": "113021100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "17.16",
+  "nbs": "113021900",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.17",
+  "nbs": "118069000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.18",
+  "nbs": "109063000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.19",
+  "nbs": "113022100",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "17.19",
+  "nbs": "113022100",
+  "simplesActivity": "08",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "17.19",
+  "nbs": "113022200",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "17.19",
+  "nbs": "113022200",
+  "simplesActivity": "08",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "17.19",
+  "nbs": "113022300",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "17.19",
+  "nbs": "113022300",
+  "simplesActivity": "08",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "17.20",
+  "nbs": "109055000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "17.20",
+  "nbs": "109057000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "17.20",
+  "nbs": "109058000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "17.20",
+  "nbs": "114011200",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "17.21",
+  "nbs": "114150000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "17.22",
+  "nbs": "118062000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.23",
+  "nbs": "109080000",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.24",
+  "nbs": "122051400",
+  "simplesActivity": "09",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.24",
+  "nbs": "122051400",
+  "simplesActivity": "09",
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.24",
+  "nbs": "122051400",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.25",
+  "nbs": "114063300",
+  "simplesActivity": "09",
+  "operationIndicator": "100101",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.25",
+  "nbs": "114063400",
+  "simplesActivity": "09",
+  "operationIndicator": "100101",
+  "classCode": "000001"
+ },
+ {
+  "item": "17.25",
+  "nbs": "114063900",
+  "simplesActivity": "09",
+  "operationIndicator": "100101",
+  "classCode": "000001"
+ },
+ {
+  "item": "18.01",
+  "nbs": "109062000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "19.01",
+  "nbs": "109051100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.01",
+  "nbs": "104012120",
+  "simplesActivity": "07",
+  "operationIndicator": "050201",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.01",
+  "nbs": "106011000",
+  "simplesActivity": "07",
+  "operationIndicator": "050201",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.01",
+  "nbs": "106019000",
+  "simplesActivity": "07",
+  "operationIndicator": "050201",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.01",
+  "nbs": "106051000",
+  "simplesActivity": "07",
+  "operationIndicator": "050201",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.01",
+  "nbs": "106052000",
+  "simplesActivity": "07",
+  "operationIndicator": "050201",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.01",
+  "nbs": "106053000",
+  "simplesActivity": "07",
+  "operationIndicator": "050201",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.01",
+  "nbs": "106054000",
+  "simplesActivity": "07",
+  "operationIndicator": "050201",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.01",
+  "nbs": "106059000",
+  "simplesActivity": "07",
+  "operationIndicator": "050201",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.01",
+  "nbs": "106021000",
+  "simplesActivity": "07",
+  "operationIndicator": "050201",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.01",
+  "nbs": "106022100",
+  "simplesActivity": "07",
+  "operationIndicator": "050201",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.01",
+  "nbs": "106022200",
+  "simplesActivity": "07",
+  "operationIndicator": "050201",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.01",
+  "nbs": "106022300",
+  "simplesActivity": "07",
+  "operationIndicator": "050201",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.01",
+  "nbs": "106022900",
+  "simplesActivity": "07",
+  "operationIndicator": "050201",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.01",
+  "nbs": "106023100",
+  "simplesActivity": "07",
+  "operationIndicator": "050201",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.01",
+  "nbs": "106023200",
+  "simplesActivity": "07",
+  "operationIndicator": "050201",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.01",
+  "nbs": "106023300",
+  "simplesActivity": "07",
+  "operationIndicator": "050201",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.01",
+  "nbs": "106029000",
+  "simplesActivity": "07",
+  "operationIndicator": "050201",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.02",
+  "nbs": "106019000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.02",
+  "nbs": "106029000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.02",
+  "nbs": "106061100",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.02",
+  "nbs": "106061200",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.02",
+  "nbs": "106061900",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.02",
+  "nbs": "106061900",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.02",
+  "nbs": "106062000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.03",
+  "nbs": "106019000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.03",
+  "nbs": "106030000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.03",
+  "nbs": "106041000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "20.03",
+  "nbs": "106049000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "21.01",
+  "nbs": "113040000",
+  "simplesActivity": null,
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "21.01",
+  "nbs": "113040000",
+  "simplesActivity": null,
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "21.01",
+  "nbs": "113040000",
+  "simplesActivity": null,
+  "operationIndicator": "030102",
+  "classCode": "000001"
+ },
+ {
+  "item": "22.01",
+  "nbs": "106042100",
+  "simplesActivity": "09",
+  "operationIndicator": "080101",
+  "classCode": "820006"
+ },
+ {
+  "item": "22.01",
+  "nbs": "106042200",
+  "simplesActivity": "09",
+  "operationIndicator": "080101",
+  "classCode": "820006"
+ },
+ {
+  "item": "23.01",
+  "nbs": "114092100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "23.01",
+  "nbs": "114092200",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "23.01",
+  "nbs": "114092300",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "23.01",
+  "nbs": "114092400",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "23.01",
+  "nbs": "114092500",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "23.01",
+  "nbs": "114092900",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "23.01",
+  "nbs": "114093000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "23.01",
+  "nbs": "114099000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "24.01",
+  "nbs": "126060000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "24.01",
+  "nbs": "126060000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "24.01",
+  "nbs": "126060000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "25.01",
+  "nbs": "114053000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "25.01",
+  "nbs": "126030000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200029"
+ },
+ {
+  "item": "25.02",
+  "nbs": "114053000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "25.02",
+  "nbs": "126030000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200029"
+ },
+ {
+  "item": "25.03",
+  "nbs": "126030000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "011001"
+ },
+ {
+  "item": "25.03",
+  "nbs": "126030000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "820002"
+ },
+ {
+  "item": "25.04",
+  "nbs": "126030000",
+  "simplesActivity": "07",
+  "operationIndicator": "020201",
+  "classCode": "000001"
+ },
+ {
+  "item": "25.05",
+  "nbs": "126030000",
+  "simplesActivity": "07",
+  "operationIndicator": "020101",
+  "classCode": "000001"
+ },
+ {
+  "item": "26.01",
+  "nbs": "105011500",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "26.01",
+  "nbs": "106081000",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "26.01",
+  "nbs": "107010000",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "26.01",
+  "nbs": "107020000",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "26.01",
+  "nbs": "107030000",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "26.01",
+  "nbs": "118024000",
+  "simplesActivity": "07",
+  "operationIndicator": "070101",
+  "classCode": "000001"
+ },
+ {
+  "item": "27.01",
+  "nbs": "123041100",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200052"
+ },
+ {
+  "item": "27.01",
+  "nbs": "123041100",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "200052"
+ },
+ {
+  "item": "27.01",
+  "nbs": "123041200",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200052"
+ },
+ {
+  "item": "27.01",
+  "nbs": "123041200",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "200052"
+ },
+ {
+  "item": "27.01",
+  "nbs": "123041900",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200052"
+ },
+ {
+  "item": "27.01",
+  "nbs": "123041900",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "200052"
+ },
+ {
+  "item": "27.01",
+  "nbs": "123042000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200052"
+ },
+ {
+  "item": "27.01",
+  "nbs": "123042000",
+  "simplesActivity": "07",
+  "operationIndicator": "030102",
+  "classCode": "200052"
+ },
+ {
+  "item": "27.01",
+  "nbs": "123049000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "28.01",
+  "nbs": "114041400",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "28.01",
+  "nbs": "110013000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "28.01",
+  "nbs": "109021000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "29.01",
+  "nbs": "117051000",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "29.01",
+  "nbs": "117051000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "29.01",
+  "nbs": "117052000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "29.01",
+  "nbs": "114150000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "30.01",
+  "nbs": "114150000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "30.01",
+  "nbs": "114150000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200038"
+ },
+ {
+  "item": "31.01",
+  "nbs": "114150000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "32.01",
+  "nbs": "114099000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "33.01",
+  "nbs": "102040000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "33.01",
+  "nbs": "126060000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "34.01",
+  "nbs": "118021000",
+  "simplesActivity": "07",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "35.01",
+  "nbs": "114013100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "35.01",
+  "nbs": "114013100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200040"
+ },
+ {
+  "item": "35.01",
+  "nbs": "114013200",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "35.01",
+  "nbs": "114013200",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200040"
+ },
+ {
+  "item": "35.01",
+  "nbs": "117041000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "35.01",
+  "nbs": "117042000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "36.01",
+  "nbs": "114043000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "37.01",
+  "nbs": "118068100",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "37.01",
+  "nbs": "118068200",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "37.01",
+  "nbs": "118068300",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "37.01",
+  "nbs": "125060000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "37.01",
+  "nbs": "125031000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "37.01",
+  "nbs": "125031000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200039"
+ },
+ {
+  "item": "38.01",
+  "nbs": "125041100",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "200039"
+ },
+ {
+  "item": "38.01",
+  "nbs": "125041100",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "38.01",
+  "nbs": "125041200",
+  "simplesActivity": "07",
+  "operationIndicator": "030101",
+  "classCode": "000001"
+ },
+ {
+  "item": "38.01",
+  "nbs": "125041200",
+  "simplesActivity": "09",
+  "operationIndicator": "020201",
+  "classCode": "000001"
+ },
+ {
+  "item": "38.01",
+  "nbs": "114150000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "200052"
+ },
+ {
+  "item": "39.01",
+  "nbs": "120022000",
+  "simplesActivity": "07",
+  "operationIndicator": "050101",
+  "classCode": "000001"
+ },
+ {
+  "item": "39.01",
+  "nbs": "120022000",
+  "simplesActivity": "07",
+  "operationIndicator": "050102",
+  "classCode": "000001"
+ },
+ {
+  "item": "40.01",
+  "nbs": "111099000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ },
+ {
+  "item": "40.01",
+  "nbs": "125032000",
+  "simplesActivity": "09",
+  "operationIndicator": "100301",
+  "classCode": "000001"
+ }
+]

@@ -11,7 +11,7 @@ export const FIELD_LABELS: Record<string, string> = {
   stateCode: 'UF', countryCode: 'País', foreignTaxId: 'Documento estrangeiro',
   noForeignTaxIdReason: 'Motivo sem documento estrangeiro', foreignPostalCode: 'CEP estrangeiro', foreignStateProvince: 'Estado/província estrangeiro',
   internalCode: 'Código interno', description: 'Descrição', unitLabel: 'Unidade', suggestedUnitPrice: 'Preço sugerido', nationalTaxCode: 'Código de tributação nacional',
-  nbsCode: 'Código NBS', simplesActivityCode: 'Categoria da atividade no Simples Nacional',
+  nbsCode: 'Código NBS', operationIndicatorCode: 'Código indicador da operação', ibsCbsClassCode: 'Classificação do IBS/CBS', simplesActivityCode: 'Categoria da atividade no Simples Nacional',
 };
 
 const PRICE_FIELDS = new Set(['suggestedUnitPrice']);

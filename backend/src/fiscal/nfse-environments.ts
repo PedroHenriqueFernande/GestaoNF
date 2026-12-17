@@ -15,21 +15,26 @@ export type EnvironmentDefinition = {
   allowedHost: string | null;
   urlVariable: string;
   enabledVariable: string;
+  /** Liga o grupo IBSCBS e a emissão de competência a partir de 2027 neste ambiente (Spec IBS/CBS 13). Desligar e reiniciar API e worker reverte. */
+  ibsCbsVariable: string;
 };
 
 // Só os testes alteram este objeto (tests/nfse-fixtures.ts). O código da aplicação apenas lê.
 export const NFSE_ENVIRONMENTS: Record<NfseEnvironment, EnvironmentDefinition> = {
   // A Produção Restrita só aceita 1.02: em 07/12/2026 só "1.02" passou no esquema (1.00, 1.01, 1.10 e 2.00 voltaram E1235),
   // embora o pacote XSD publicado (20261124) ainda liste 1.00|1.01 (o 1.02 foi acrescentado localmente, comentado no XSD).
-  HOMOLOGATION: { label: 'homologação', tpAmb: '2', layoutVersion: '1.02', contractId: 'national-homologation-20261124', schemaDir: 'homologation-20261124', allowedHost: 'sefin.producaorestrita.nfse.gov.br', urlVariable: 'NFSE_SEFIN_HOMOLOGATION_URL', enabledVariable: 'NFSE_HOMOLOGATION_ENABLED' },
+  HOMOLOGATION: { label: 'homologação', tpAmb: '2', layoutVersion: '1.02', contractId: 'national-homologation-20261124', schemaDir: 'homologation-20261124', allowedHost: 'sefin.producaorestrita.nfse.gov.br', urlVariable: 'NFSE_SEFIN_HOMOLOGATION_URL', enabledVariable: 'NFSE_HOMOLOGATION_ENABLED', ibsCbsVariable: 'NFSE_IBSCBS_HOMOLOGATION_ENABLED' },
   // D16 (08/12/2026): produção no leiaute 1.01 (NT 004) até a SEFIN publicar os endpoints e o pacote 1.02. Troca: docs/operations/nfse-producao.md, "Troca do leiaute de produção".
-  PRODUCTION: { label: 'produção', tpAmb: '1', layoutVersion: '1.01', contractId: 'national-production-20260209', schemaDir: 'production-20260209', allowedHost: 'sefin.nfse.gov.br', urlVariable: 'NFSE_SEFIN_PRODUCTION_URL', enabledVariable: 'NFSE_PRODUCTION_ENABLED' },
+  PRODUCTION: { label: 'produção', tpAmb: '1', layoutVersion: '1.01', contractId: 'national-production-20260209', schemaDir: 'production-20260209', allowedHost: 'sefin.nfse.gov.br', urlVariable: 'NFSE_SEFIN_PRODUCTION_URL', enabledVariable: 'NFSE_PRODUCTION_ENABLED', ibsCbsVariable: 'NFSE_IBSCBS_PRODUCTION_ENABLED' },
 };
 
 export function asNfseEnvironment(value: string | null | undefined): NfseEnvironment {
   if (value === 'HOMOLOGATION' || value === 'PRODUCTION') return value;
   throw new Error('Ambiente fiscal desconhecido.');
 }
+
+/** Flag do IBS/CBS do ambiente: com ela desligada, competência a partir de 2027 continua bloqueada na prévia (D10). */
+export const ibsCbsEnabled = (environment: NfseEnvironment) => process.env[NFSE_ENVIRONMENTS[environment].ibsCbsVariable] === 'true';
 
 export type EnvironmentUnavailableReason = 'PACKAGE_MISSING' | 'DISABLED' | 'URL_INVALID';
 

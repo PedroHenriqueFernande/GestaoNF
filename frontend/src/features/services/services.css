@@ -1,0 +1,19 @@
+/* Abas e fieldset IBS/CBS do cadastro de serviço (Spec IBS/CBS 11.1). Visual das abas do CRM, com cantos moderados e sem animação de layout. */
+.service-tabs{display:flex;flex:none;gap:22px;padding:0 28px;border-bottom:1px solid var(--border)}
+.service-tabs button{position:relative;display:inline-flex;align-items:center;gap:6px;height:43px;padding:0 2px;border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;color:#768790;font-size:12px;font-weight:700}
+.service-tabs button:hover:not(.is-active){color:var(--primary-dark)}
+.service-tabs button.is-active{border-bottom-color:var(--primary);color:var(--text)}
+.service-tabs__mark{display:inline-block;width:7px;height:7px;border-radius:50%;background:#d98e04}
+.service-tabs__mark--error{background:var(--danger)}
+.service-form__panel{display:grid;gap:14px;align-content:start}
+.service-form__panel[hidden]{display:none}
+.service-form__notice{margin:0;padding:9px 11px;border:1px solid #f0dfb3;border-left:3px solid #d98e04;border-radius:4px;background:#fff9e8;color:#6b4a00;font-size:11px;line-height:1.5}
+.service-ibs{display:grid;gap:12px;margin:0;padding:14px 14px 16px;border:1px solid var(--border);border-radius:6px;min-width:0}
+.service-ibs>legend{padding:0 6px;color:#344650;font-size:12px;font-weight:700}
+.service-ibs[aria-busy="true"]{opacity:.75}
+.service-ibs__status{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:0;color:var(--muted);font-size:11px;line-height:1.5}
+.service-ibs__status--error{color:#9f2f29}
+.service-ibs__status .button{min-height:32px;padding:0 12px;font-size:11px}
+.service-ibs__cst{margin:0;color:#344650;font-size:11px;font-weight:650}
+.field select[aria-invalid=true]{border-color:#d45952}
+@media(max-width:480px){.service-tabs{padding:0 17px}}

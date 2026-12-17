@@ -3,8 +3,10 @@ import { serviceMunicipalTaxCodes, services } from '@gestaonf/database/schema';
 import { and, count, eq, ilike, inArray, or, type SQL } from 'drizzle-orm';
 import type { z } from 'zod';
 import { isUniqueViolation } from '../common/validate.js';
+import { cstOf } from '../fiscal/ibs-cbs-tables.js';
 import { DatabaseService } from '../database/database.module.js';
 import { requirePermission, type Actor } from '../permissions/actor.js';
+import { resolveServiceIbsCbs } from './service-ibs-cbs.js';
 import { createServiceSchema, listServicesSchema, updateServiceSchema } from './services.schemas.js';
 
 type CreateService = z.output<typeof createServiceSchema>;
@@ -26,9 +28,10 @@ function requireServiceChange(actor: Actor, before: { status: string; suggestedU
 export class ServicesService {
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService) {}
 
-  private withFiscalClassification<T extends { nationalTaxCode: string | null }>(service: T) {
+  private withFiscalClassification<T extends { nationalTaxCode: string | null; ibsCbsClassCode: string | null }>(service: T) {
     return {
       ...service,
+      ibsCbsCst: service.ibsCbsClassCode ? cstOf(service.ibsCbsClassCode) : null,
       fiscalClassificationStatus: service.nationalTaxCode ? 'NATIONAL_CODE_PROVIDED' : 'PENDING_NATIONAL_CODE',
     };
   }
@@ -44,7 +47,7 @@ export class ServicesService {
 
   async createInTx(db: DatabaseService['db'] | Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0], companyId: string, userId: string, input: CreateService) {
     try {
-      const [service] = await db.insert(services).values({ ...input, companyId, createdByUserId: userId }).returning();
+      const [service] = await db.insert(services).values({ ...input, ...resolveServiceIbsCbs(null, input), companyId, createdByUserId: userId }).returning();
       return this.withFiscalClassification(service);
     } catch (error) {
       // Dentro de uma transação Postgres o erro a aborta; quem chama deve relançar e não reutilizar o tx.
@@ -96,7 +99,7 @@ export class ServicesService {
     if (!existing) throw new NotFoundException('Serviço não encontrado');
     requireServiceChange(actor, existing, input, entry);
     try {
-      const [service] = await db.update(services).set({ ...input, updatedAt: new Date() })
+      const [service] = await db.update(services).set({ ...input, ...resolveServiceIbsCbs(existing, input), updatedAt: new Date() })
         .where(and(eq(services.companyId, companyId), eq(services.id, id))).returning();
       return { before: this.withFiscalClassification(existing), after: this.withFiscalClassification(service) };
     } catch (error) {

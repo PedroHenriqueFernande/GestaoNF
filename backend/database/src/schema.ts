@@ -626,6 +626,10 @@ export const services = pgTable(
     nationalTaxCode: varchar('national_tax_code', { length: 6 }),
     nbsCode: varchar('nbs_code', { length: 9 }),
     simplesActivityCode: varchar('simples_activity_code', { length: 2 }),
+    // IBS/CBS (Spec IBS/CBS do Simples D1/D3): cIndOp + cClassTrib juntos, com a origem (AUTO = Anexo VIII, MANUAL = escolha do usuário). O CST é derivado.
+    operationIndicatorCode: varchar('operation_indicator_code', { length: 6 }),
+    ibsCbsClassCode: varchar('ibs_cbs_class_code', { length: 6 }),
+    ibsCbsSource: varchar('ibs_cbs_source', { length: 8 }).$type<'AUTO' | 'MANUAL'>(),
     status: varchar('status', { length: 16 }).default('ACTIVE').notNull(),
     createdByUserId: uuid('created_by_user_id'),
     ...timestamps,
@@ -651,6 +655,11 @@ export const services = pgTable(
     check('services_national_tax_code_chk', sql`${table.nationalTaxCode} IS NULL OR ${table.nationalTaxCode} ~ '^[0-9]{6}$'`),
     check('services_nbs_code_chk', sql`${table.nbsCode} IS NULL OR ${table.nbsCode} ~ '^[0-9]{9}$'`),
     check('services_status_chk', sql`${table.status} IN ('ACTIVE', 'INACTIVE')`),
+    check('services_operation_indicator_code_chk', sql`${table.operationIndicatorCode} IS NULL OR ${table.operationIndicatorCode} ~ '^[0-9]{6}$'`),
+    check('services_ibs_cbs_class_code_chk', sql`${table.ibsCbsClassCode} IS NULL OR ${table.ibsCbsClassCode} ~ '^[0-9]{6}$'`),
+    check('services_ibs_cbs_source_chk', sql`${table.ibsCbsSource} IS NULL OR ${table.ibsCbsSource} IN ('AUTO', 'MANUAL')`),
+    check('services_ibs_cbs_pair_chk', sql`(${table.operationIndicatorCode} IS NULL AND ${table.ibsCbsClassCode} IS NULL AND ${table.ibsCbsSource} IS NULL)
+      OR (${table.operationIndicatorCode} IS NOT NULL AND ${table.ibsCbsClassCode} IS NOT NULL AND ${table.ibsCbsSource} IS NOT NULL)`),
   ],
 );
 
@@ -782,6 +791,9 @@ export const saleItems = pgTable(
     unitLabelSnapshot: varchar('unit_label_snapshot', { length: 16 }).notNull(),
     nationalTaxCodeSnapshot: varchar('national_tax_code_snapshot', { length: 6 }),
     nbsCodeSnapshot: varchar('nbs_code_snapshot', { length: 9 }),
+    // Cópia da classificação IBS/CBS do serviço, renovada a cada salvamento do item (Spec IBS/CBS D2).
+    operationIndicatorCodeSnapshot: varchar('operation_indicator_code_snapshot', { length: 6 }),
+    ibsCbsClassCodeSnapshot: varchar('ibs_cbs_class_code_snapshot', { length: 6 }),
     taxProfileRevisionId: uuid('tax_profile_revision_id'),
     taxSnapshot: jsonb('tax_snapshot').$type<{ profileId?: string; profileName: string; effectiveFrom: string; issRatePercent: string | null; inssRatePercent: string | null; issWithholdingSuggestion: boolean | null }>(),
     quantity: numeric('quantity', { precision: 15, scale: 4 }).notNull(),
@@ -811,6 +823,9 @@ export const saleItems = pgTable(
     check('sale_items_description_chk', sql`${table.descriptionSnapshot} IS NULL OR char_length(${table.descriptionSnapshot}) <= 2000`),
     check('sale_items_national_tax_code_chk', sql`${table.nationalTaxCodeSnapshot} IS NULL OR ${table.nationalTaxCodeSnapshot} ~ '^[0-9]{6}$'`),
     check('sale_items_nbs_code_chk', sql`${table.nbsCodeSnapshot} IS NULL OR ${table.nbsCodeSnapshot} ~ '^[0-9]{9}$'`),
+    check('sale_items_operation_indicator_code_snapshot_chk', sql`${table.operationIndicatorCodeSnapshot} IS NULL OR ${table.operationIndicatorCodeSnapshot} ~ '^[0-9]{6}$'`),
+    check('sale_items_ibs_cbs_class_code_snapshot_chk', sql`${table.ibsCbsClassCodeSnapshot} IS NULL OR ${table.ibsCbsClassCodeSnapshot} ~ '^[0-9]{6}$'`),
+    check('sale_items_ibs_cbs_pair_chk', sql`(${table.operationIndicatorCodeSnapshot} IS NULL) = (${table.ibsCbsClassCodeSnapshot} IS NULL)`),
     check('sale_items_amounts_chk', sql`${table.quantity} > 0 AND ${table.unitPrice} >= 0 AND ${table.grossAmount} = round(${table.quantity} * ${table.unitPrice}, 2) AND ${table.discountAmount} >= 0 AND ${table.discountAmount} <= ${table.grossAmount} AND ${table.totalAmount} = ${table.grossAmount} - ${table.discountAmount}`),
   ],
 );

@@ -142,6 +142,26 @@ describe('consultar_empresa', () => {
     for (const personal of ['11.222.333/0001-81', '11222333000181', 'contato@empresa-fiscal.test']) expect(result.memory).not.toContain(personal);
   });
 
+  it('observacaoIbsCbs: só ME/EPP com apuração diferente de "Ambos pelo Simples Nacional" (Spec IBS/CBS 12)', async () => {
+    const ctx = await createNeroContext(db, { userId: seed.ownerId, companyId: seed.companyId, companyName: 'Empresa Fiscal' });
+    const companyOf = eq(s.companies.id, seed.companyId);
+    const observation = async () => (await companyTool().run(ctx, {})).output.empresa as Record<string, unknown>;
+    try {
+      await db.update(s.companies).set({ simplesNationalOption: '3', simplesIbsCbsRegime: null }).where(companyOf);
+      expect(await observation()).toMatchObject({ observacaoIbsCbs: 'Necessário informar Ambos pelo Simples Nacional para notas a partir de 01/01/2027', apuracaoIbsCbs: null });
+      for (const regime of ['2', '3']) {
+        await db.update(s.companies).set({ simplesIbsCbsRegime: regime }).where(companyOf);
+        expect(await observation()).toMatchObject({ observacaoIbsCbs: 'Apuração não atendida pelo GestãoNF' });
+      }
+      await db.update(s.companies).set({ simplesIbsCbsRegime: '1' }).where(companyOf);
+      expect(await observation()).not.toHaveProperty('observacaoIbsCbs');
+      await db.update(s.companies).set({ simplesNationalOption: '2', simplesIbsCbsRegime: null }).where(companyOf);
+      expect(await observation()).not.toHaveProperty('observacaoIbsCbs');
+    } finally {
+      await db.update(s.companies).set({ simplesNationalOption: '3', simplesIbsCbsRegime: '1' }).where(companyOf);
+    }
+  });
+
   it('omite a prontidão de quem só tem company.access e mostra para quem tem fiscal.series', async () => {
     const onlyAccess = await seedMember(db, seed, 'COLLABORATOR', ['company.access']);
     const ctxAccess = await createNeroContext(db, { userId: onlyAccess, companyId: seed.companyId, companyName: 'Empresa Fiscal' });

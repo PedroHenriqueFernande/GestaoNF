@@ -79,10 +79,28 @@ describe('emitir_nfse: ensaio (T2)', () => {
     expect(refused(await nero.actions.propose(ctx, [emit(sale.orderCode)])).message).toContain('Nota travada, aguarde.');
     await env.db.update(s.nfseDps).set({ status: 'REJECTED' }).where(eq(s.nfseDps.id, pending.dps.id));
     await env.db.update(s.saleItems).set({ performedOn: '2027-01-04' }).where(eq(s.saleItems.saleId, sale.id));
+    // Flag do IBS/CBS desligada (D13): a competência de 2027 segue recusada pelo texto antigo.
+    delete process.env.NFSE_IBSCBS_HOMOLOGATION_ENABLED;
+    delete process.env.NFSE_IBSCBS_PRODUCTION_ENABLED;
     expect(refused(await nero.actions.propose(ctx, [emit(sale.orderCode)])).message).toContain(NFSE_MESSAGES.COMPETENCE_2027_UNSUPPORTED);
     const done = await createConfirmedSale(env.db, world);
     await seedEmission(env.db, world, done, { dpsStatus: 'AUTHORIZED', number: 51 });
     expect(refused(await nero.actions.propose(ctx, [emit(done.orderCode)])).message).toContain('já possuem NFS-e autorizada');
+  });
+});
+
+describe('emitir_nfse: IBS/CBS a partir de 2027 (Spec IBS/CBS 12, D17)', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('com a flag de homologação ligada, o serviço sem classificação é recusado com a mensagem da prévia', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-01-15T12:00:00Z'));
+    process.env.NFSE_IBSCBS_HOMOLOGATION_ENABLED = 'true';
+    const { sale, nero, ctx } = await setup();
+    await env.db.update(s.saleItems).set({ performedOn: '2027-01-04' }).where(eq(s.saleItems.saleId, sale.id));
+    const message = refused(await nero.actions.propose(ctx, [emit(sale.orderCode)])).message;
+    expect(message).toContain('Informe o código indicador da operação e a classificação do IBS/CBS de Consultoria na aba Fiscal do serviço.');
+    expect(message).not.toContain(NFSE_MESSAGES.COMPETENCE_2027_UNSUPPORTED);
   });
 });
 

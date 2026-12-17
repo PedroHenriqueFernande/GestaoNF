@@ -14,14 +14,14 @@ import { type OperatorAlert } from '../src/jobs/nfse-worker.service.js';
 import { emissionDocuments, saleNoteFiles } from '../src/fiscal/nfse-sale-notes.js';
 import { NfseRejectionsService } from '../src/fiscal/nfse-rejections.service.js';
 import { NationalNfseClient, NationalTransportError, classifyTransportFailure, nationalErrorCodes, transmit } from '../src/fiscal/nfse-national.client.js';
-import { ACCESS_KEY_PATTERN, SIMPLES_TOTAL_TAX_CONTRACT_ERROR, SUPPORTED_COMPETENCE_UNTIL, buildDps, competenceSupported, signXml, validateFiscalXml } from '../src/fiscal/nfse-contract.js';
+import { ACCESS_KEY_PATTERN, SIMPLES_TOTAL_TAX_CONTRACT_ERROR, buildDps, requiresIbsCbs, signXml, validateFiscalXml } from '../src/fiscal/nfse-contract.js';
 import { nfsePreviewSchema } from '../src/fiscal/nfse.schemas.js';
 import { buildCancellationRequest, signEvent, validateEventXml } from '../src/fiscal/nfse-event-contract.js';
 import { PDFDocument as PdfLib } from 'pdf-lib';
 import { danfseContent, danfseFlow, danfseMeasure, nfseDocumentPdf } from '../src/fiscal/nfse-pdf.js';
 import { DANFSE, DANFSE_BLOCKS, DANFSE_HEADER } from '../src/fiscal/danfse-layout.js';
 import { NFSE_MESSAGES, withSefinDetail } from '../src/fiscal/nfse-messages.js';
-import { NFSE_ENVIRONMENTS, asNfseEnvironment, environmentConfig } from '../src/fiscal/nfse-environments.js';
+import { NFSE_ENVIRONMENTS, asNfseEnvironment, environmentConfig, ibsCbsEnabled } from '../src/fiscal/nfse-environments.js';
 import { ALT_SCHEMA_DIR, CITY, enableHomologation, HOMOLOGATION_BASE_URL, PRODUCTION_BASE_URL, TEST_PRODUCTION_HOST, COMPETENCE, emitAndAuthorize, officialNfseResponse, sefinStub, type SefinRequest, inJob, legacyAdminSalesService, accessKey, addSeries, createConfirmedSale, createIsolatedDatabase, createWorld, enableProduction, lookupStub, salesService, seedCancellationEvent, type NationalCall, testCredential, testPfx, fiscalServices, newCnpj, type World, type Sale, previewAndEmit, allowLegacyMultipleServices, seedEmission, setCompanyEnvironment, setMeEpp, preserveFiscalEnv, nfseWorkerOf, saleCancellationService, restoreProduction, withoutProductionPackage, holdCompanyLock, waitForLockWait, saleRowIsFree, type TestDb } from './nfse-fixtures.js';
 
 let database: Awaited<ReturnType<typeof createIsolatedDatabase>>;
@@ -141,10 +141,20 @@ describe('contrato por ambiente', () => {
     expect((await validateFiscalXml(xml, 'DPS', 'HOMOLOGATION')).valid).toBe(false);
     expect((await validateFiscalXml(xml, 'DPS', 'PRODUCTION')).valid).toBe(true);
   });
-  it('competência suportada até 2026-12-31 (D1)', () => {
-    expect(SUPPORTED_COMPETENCE_UNTIL).toBe('2026-12-31');
-    expect(competenceSupported('2026-12-31')).toBe(true);
-    expect(competenceSupported('2027-01-01')).toBe(false);
+  it('IBS/CBS: início em 2027 e flag por ambiente', () => {
+    const restore = preserveFiscalEnv();
+    try {
+      expect(requiresIbsCbs('2026-12-31')).toBe(false);
+      expect(requiresIbsCbs('2027-01-01')).toBe(true);
+      delete process.env.NFSE_IBSCBS_HOMOLOGATION_ENABLED;
+      expect(ibsCbsEnabled('HOMOLOGATION')).toBe(false);
+      process.env.NFSE_IBSCBS_HOMOLOGATION_ENABLED = 'true';
+      expect(ibsCbsEnabled('HOMOLOGATION')).toBe(true);
+      delete process.env.NFSE_IBSCBS_PRODUCTION_ENABLED;
+      expect(ibsCbsEnabled('PRODUCTION')).toBe(false);
+      process.env.NFSE_IBSCBS_PRODUCTION_ENABLED = 'true';
+      expect(ibsCbsEnabled('PRODUCTION')).toBe(true);
+    } finally { restore(); }
   });
   it('pedido de evento leva tpAmb do ambiente (teste 3)', () => {
     const taxId = newCnpj();
@@ -171,9 +181,11 @@ describe('prévia por ambiente', () => {
     expect(series.nextNumber).toBe(1n);
   });
 
-  it('competência de 2027 bloqueia a prévia nos dois ambientes (teste 6)', async () => {
+  it('flag desligada: competência de 2027 bloqueia a prévia nos dois ambientes (teste 6)', async () => {
     for (const environment of ['HOMOLOGATION', 'PRODUCTION'] as const) {
       enableProduction();
+      delete process.env.NFSE_IBSCBS_HOMOLOGATION_ENABLED;
+      delete process.env.NFSE_IBSCBS_PRODUCTION_ENABLED;
       const world = await createWorld(db, environment);
       const sale = await createConfirmedSale(db, world);
       const services = fiscalServices(db, world);
@@ -836,11 +848,13 @@ describe('migração 0069 (Spec §10)', () => {
     const t = await createTestDatabase('nfse_migration');
     try {
       await t.migrate(69); // para na 0068 (as 69 primeiras, 0000 a 0068; contagem absoluta não muda quando entram migrações novas)
-      // createWorld usa o schema atual (colunas da 0072, da 0074 e da 0077, permissão da 0072). Para semear no estado da 0068, cria as colunas e afrouxa o CHECK de permissões.
+      // createWorld usa o schema atual (colunas da 0072, da 0074, da 0077 e da 0093, permissão da 0072). Para semear no estado da 0068, cria as colunas e afrouxa o CHECK de permissões.
       // As colunas saem antes de migrar e o CHECK é recriado pela 0072 com o nome original.
       await t.db.execute(sql`ALTER TABLE companies ADD COLUMN accounting_email varchar(254)`);
       await t.db.execute(sql`ALTER TABLE companies ADD COLUMN simples_total_tax_percent numeric(4,2)`);
       await t.db.execute(sql`ALTER TABLE users ADD COLUMN auth_version integer DEFAULT 1 NOT NULL`);
+      await t.db.execute(sql`ALTER TABLE services ADD COLUMN operation_indicator_code varchar(6), ADD COLUMN ibs_cbs_class_code varchar(6), ADD COLUMN ibs_cbs_source varchar(8)`);
+      await t.db.execute(sql`ALTER TABLE sale_items ADD COLUMN operation_indicator_code_snapshot varchar(6), ADD COLUMN ibs_cbs_class_code_snapshot varchar(6)`);
       await t.db.execute(sql`ALTER TABLE account_members DROP CONSTRAINT account_members_permissions_chk`);
       await t.db.execute(sql`ALTER TABLE account_members ADD CONSTRAINT account_members_permissions_chk CHECK (true)`);
       // O resolvedor lê company_plans (0084), que não existe na 0068: versão mínima provisória, removida antes de migrar (Spec Planos 16).
@@ -851,6 +865,8 @@ describe('migração 0069 (Spec §10)', () => {
       await t.db.execute(sql`ALTER TABLE companies DROP COLUMN accounting_email`);
       await t.db.execute(sql`ALTER TABLE companies DROP COLUMN simples_total_tax_percent`);
       await t.db.execute(sql`ALTER TABLE users DROP COLUMN auth_version`);
+      await t.db.execute(sql`ALTER TABLE services DROP COLUMN operation_indicator_code, DROP COLUMN ibs_cbs_class_code, DROP COLUMN ibs_cbs_source`);
+      await t.db.execute(sql`ALTER TABLE sale_items DROP COLUMN operation_indicator_code_snapshot, DROP COLUMN ibs_cbs_class_code_snapshot`);
       await t.db.execute(sql`DROP TABLE company_plans`);
       await t.migrate();
       const [row] = await t.db.select({ fiscalSeriesId: s.sales.fiscalSeriesId }).from(s.sales).where(eq(s.sales.id, sale.id));

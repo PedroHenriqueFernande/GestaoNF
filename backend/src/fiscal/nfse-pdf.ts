@@ -208,6 +208,8 @@ const fmt = {
   taxCode: (v: string | null) => v ? v.replace(/^(\d{2})(\d{2})(\d{2})$/, '$1.$2.$3') : null,
   nbs: (v: string | null) => v ? v.replace(/^(\d)(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3.$4') : null,
 };
+/** Primeiro valor não nulo: cada leiaute guarda o mesmo dado num caminho (D21). */
+const first = (...values: Array<string | null>) => values.find(value => value !== null) ?? null;
 const join = (parts: Array<string | null>, separator = ' / ') => parts.some(Boolean) ? parts.map(p => p ?? DASH).join(separator) : null;
 const truncate = (text: string, max?: number) => max && text.length > max ? `${text.slice(0, max - 3)}...` : text;
 
@@ -239,12 +241,14 @@ export function danfseContent(document: AuthorizedNfse): DanfseContent {
   const prest = at(dps, 'prest'), toma = at(dps, 'toma'), interm = at(dps, 'interm'), dest = at(dps, 'IBSCBS', 'dest');
   const serv = at(dps, 'serv'), dpsValues = at(dps, 'valores'), tribMun = at(dpsValues, 'trib', 'tribMun'), tribFed = at(dpsValues, 'trib', 'tribFed');
   const pisCofins = at(tribFed, 'piscofins'), totals = at(inf, 'valores'), ibs = at(inf, 'IBSCBS'), ibsValues = at(ibs, 'valores'), ibsTotals = at(ibs, 'totCIBS');
+  // D21: 1.02 (NT 009) tem CST e cClassTrib em trib e finNFSe em infDPS; 1.01 (NT 004) em trib/gIBSCBS e IBSCBS/finNFSe. Vale o caminho que existe no XML.
+  const ibsTrib = at(dps, 'IBSCBS', 'valores', 'trib');
   const pisCofinsWithheld = read(pisCofins, 'tpRetPisCofins') === '1';
   const sum = (...v: Array<string | null>) => v.some(Boolean) ? v.reduce((t, x) => t + Number(x ?? 0), 0).toFixed(2) : null;
   const raw: Record<string, string | null> = {
     accessKey, number: read(inf, 'nNFSe'), competence: fmt.date(read(dps, 'dCompet')), processedAt: fmt.dateTime(read(inf, 'dhProc')),
     dpsNumber: read(dps, 'nDPS'), dpsSeries: read(dps, 'serie'), dpsIssuedAt: fmt.dateTime(read(dps, 'dhEmi')),
-    issuerRole: describe('tpEmit', read(dps, 'tpEmit')), status: describe('cStat', read(inf, 'cStat')), purpose: describe('finNFSe', read(dps, 'IBSCBS', 'finNFSe')),
+    issuerRole: describe('tpEmit', read(dps, 'tpEmit')), status: describe('cStat', read(inf, 'cStat')), purpose: describe('finNFSe', first(read(dps, 'finNFSe'), read(dps, 'IBSCBS', 'finNFSe'))),
     ...party('provider', prest, emit),
     'provider.simples': describe('opSimpNac', read(prest, 'regTrib', 'opSimpNac')), 'provider.simplesRegime': describe('regApTribSN', read(prest, 'regTrib', 'regApTribSN')),
     ...party('customer', toma), ...party('recipient', dest), ...party('intermediary', interm),
@@ -267,7 +271,7 @@ export function danfseContent(document: AuthorizedNfse): DanfseContent {
     'federal.social': fmt.money(pisCofinsWithheld ? sum(read(tribFed, 'vRetCSLL'), read(pisCofins, 'vPis'), read(pisCofins, 'vCofins')) : read(tribFed, 'vRetCSLL')),
     'federal.pis': fmt.money(pisCofinsWithheld ? '0' : read(pisCofins, 'vPis')), 'federal.cofins': fmt.money(pisCofinsWithheld ? '0' : read(pisCofins, 'vCofins')),
     'federal.socialDescription': read(pisCofins, 'tpRetPisCofins'),
-    'ibsCbs.cst': join([read(dps, 'IBSCBS', 'valores', 'trib', 'gIBSCBS', 'CST'), read(dps, 'IBSCBS', 'valores', 'trib', 'gIBSCBS', 'cClassTrib')]),
+    'ibsCbs.cst': join([first(read(ibsTrib, 'CST'), read(ibsTrib, 'gIBSCBS', 'CST')), first(read(ibsTrib, 'cClassTrib'), read(ibsTrib, 'gIBSCBS', 'cClassTrib'))]),
     'ibsCbs.operation': join([read(dps, 'IBSCBS', 'cIndOp'), read(ibs, 'cLocalidadeIncid'), read(ibs, 'xLocalidadeIncid')]),
     'ibsCbs.exclusions': fmt.money(sum(read(dpsValues, 'vDescCondIncond', 'vDescIncond'), read(ibsValues, 'vCalcReeRepRes'), read(totals, 'vISSQN'), read(pisCofins, 'vPis'), read(pisCofins, 'vCofins'))),
     'ibsCbs.base': fmt.money(read(ibsValues, 'vBC')),

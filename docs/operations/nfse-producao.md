@@ -2,7 +2,7 @@
 
 ## Quando usar
 Ativação da emissão real (tpAmb 1), reversão, chave dos certificados e resposta aos alertas `nfse_operator_alert`.
-Escopo: competências até 12/2026 (a partir de 01/01/2027 a emissão é bloqueada até a adequação ao IBS/CBS).
+Escopo: competências até 12/2026 sempre; a partir de 01/01/2027 a emissão depende das flags do IBS/CBS (seção "IBS/CBS (competência 2027)"). Com as flags desligadas, a prévia bloqueia competência de 2027.
 
 ## Ativação
 > **Estado atual (D16, 08/12/2026):** produção no leiaute **1.01 (NT 004)**, com o pacote oficial `esquemas-xsd-v1.01-20260209` em `contracts/production-20260209/` (fonte: https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/esquemas-xsd-v1.01-20260209.zip). Correções locais comentadas: série sem âncoras e chave alfanumérica. A homologação segue em 1.02. Limitação: CNPJ alfanumérico não emite em produção até a troca. Handshake com `sefin.nfse.gov.br:443`: TLS 1.2 conclui; TLS 1.3 é recusado (reset).
@@ -61,6 +61,49 @@ A classificação de falhas de transporte (certificado recusado × falha de cone
    | `ECONNRESET` depois do handshake (TLS 1.3) | Resultado incerto: DPS em UNKNOWN, empresa com "Nota travada, aguarde." até esgotar as consultas e gerar `DPS_UNKNOWN_EXHAUSTED` | Aceito: não é possível provar que o pedido não foi lido; **não reclassificar**. Seguir o procedimento abaixo |
 4. Procedimento quando houver `DPS_UNKNOWN_EXHAUSTED` ou falhas de conexão repetidas numa empresa: executar o teste de conexão da empresa. Se ele falhar no transporte e outra empresa funcionar no mesmo ambiente, tratar como certificado recusado: pedir ao cliente um A1 válido, enviá-lo, repetir o teste de conexão e só então `POST /fiscal/nfse/dps/:id/reconcile` (a consulta com o certificado válido resolve a DPS como autorizada ou a mantém para análise no Portal Nacional).
 5. Registrar data, ambiente, versão TLS e o resultado de cada linha observada neste documento.
+
+## IBS/CBS (competência 2027)
+Para o Simples (MEI e ME/EPP, Anexo III), o grupo IBSCBS passa a ser obrigatório na DPS com competência a partir de 01/01/2027. Spec: "GestãoNF - IBS CBS do Simples - Spec" (seção 13). A classificação (cIndOp e cClassTrib) fica no cadastro do serviço, aba Fiscal.
+
+**Variáveis (uma por ambiente, lidas no início do processo):**
+- `NFSE_IBSCBS_HOMOLOGATION_ENABLED` e `NFSE_IBSCBS_PRODUCTION_ENABLED`, com `true` para ligar. Qualquer outro valor, ou ausente, é desligada. `.env.example` traz as duas com `false`.
+- Desligada: competência a partir de 2027 gera `COMPETENCE_2027_UNSUPPORTED` na prévia (as demais pendências do IBS/CBS continuam aparecendo) e nada muda para 2026, exceto o bloqueio das categorias 13 e 14 (Anexo IV, D12) e os dois avisos novos da prontidão (`IBS_CBS_REGIME`, `SERVICES_IBS_CBS`).
+- Ligada: a prévia aplica as regras do IBS/CBS e a DPS leva o grupo, no leiaute do ambiente (1.02 na homologação, 1.01 na produção).
+- Ligar ou desligar exige reiniciar API e worker.
+
+**Sequência:**
+1. Antes do deploy, contar na produção os serviços ativos com `simples_activity_code in ('13','14')`; a leitura no Neon só com pedido do Pedro.
+2. Deploy com as duas flags desligadas (para 2026 o comportamento atual se mantém, exceto o bloqueio das categorias 13 e 14 e os avisos novos da prontidão). A migration `0093_ibs_cbs_classification` só acrescenta colunas e checks.
+3. Ligar a flag de homologação, reiniciar API e worker e emitir notas de teste com competência 2027.
+4. Backfill em produção (preenche a classificação AUTO dos serviços de combinação única), **somente com pedido explícito do Pedro**:
+   - simulação: `npm run ibs-cbs:backfill -w @gestaonf/api` (usa `SYSTEM_DATABASE_URL`, imprime host e banco sem credenciais, o modo, os totais e uma linha por empresa);
+   - gravação: o mesmo comando com `-- --apply`. É idempotente: só toca serviço sem classificação e nunca altera serviço MANUAL.
+   - Serviço pendente (sem combinação única) precisa de escolha manual na aba Fiscal.
+5. Ativação em produção a partir de 01/01/2027, conforme combinado com o Pedro (Etapa G do Plan). Como a prévia já recusa competência futura, ligar a flag de produção antes de 01/01 não altera nenhuma nota de 2026; a exigência passa a valer sozinha na virada do ano. O custo é ligar sem ter feito os testes T0.4 e T0.5 do dia 01/01.
+
+**Reversão:** `NFSE_IBSCBS_PRODUCTION_ENABLED=false` e reiniciar API e worker. Volta o bloqueio de competência 2027; notas de 2026 não são afetadas. Notas de 2027 já autorizadas continuam válidas (cancelamento e consulta seguem funcionando).
+
+**Tabelas oficiais:**
+- Ficam em `backend/src/fiscal/contracts/rtc-20261216/` (`operation-indicators.json`, `correlation.json`, `class-codes.json` e `manifest.json` com origem e SHA-256). O módulo único é `backend/src/fiscal/ibs-cbs-tables.ts`.
+- Atualização: gerar uma pasta nova com `backend/scripts/rtc-tables/gen_rtc.py` (o cabeçalho do script traz o uso e a forma de reproduzir a versão atual), apontar `IBS_CBS_TABLES_VERSION` para ela e rodar `tests/ibs-cbs-tables.test.ts` (teste de carga). Não editar os JSON à mão.
+- NBS aceito = Anexo B do pacote nacional (`homologation-20261124/nbs-codes.json`) ou Anexo VIII. Nova versão do Anexo B entra como pasta nova; conferir de tempos em tempos a biblioteca técnica do gov.br/nfse (risco R10 da Spec). Anexo B vigente no gov.br: v1.01 de 22/01/2026, anterior ao pacote 20261124; sem versão mais nova em 16/12/2026.
+
+**Resultado da Etapa 0 (homologação, 16/12/2026, Produção Restrita, leiaute 1.02, série 900, empresa MEI de Brasília):**
+
+| Teste | Envio | Resultado |
+|---|---|---|
+| T0.1 | 010701/115013000, 100301/000001, cliente com endereço | autorizada |
+| T0.2 | igual, cliente sem endereço | recusa E0239 (tomador sem endereço nacional quando o cIndOp aponta o adquirente) |
+| T0.2b | cliente sem endereço, 050101/000001 | autorizada |
+| T0.3 | sem 200xxx para 01.07; extra 040101/123012200 com 100301/200029 | autorizada, redução de 60% aplicada |
+| T0.6 | 010701/120012000 (par fora do Anexo VIII) | autorizada: a SEFIN não valida a correlação (aviso, não erro) |
+
+Retorno do MEI: `vTotNF = vLiq`; `gTribSN`, `pIBSSN`, `pCBSSN` e `regApIBSCBSSN` ausentes; IBS e CBS calculados pela SEFIN. `cLocalidadeIncid` = município do emitente (5300108). NBS só do Anexo VIII foi aceito pela SEFIN.
+Chaves de acesso das notas de homologação arquivadas (conferência no Portal Nacional): `5300108227046684900013000000000000142612009005PCQ9` (T0.6, nota 14, nDPS 1), `530010822704668490001300000000000015261200900MVIM2` (T0.1), `530010822704668490001300000000000016261200900J1Z19` (T0.2b) e `530010822704668490001300000000000017261200900EX2T9` (T0.3).
+
+**Ainda por fazer (a partir de 01/01/2027):** T0.4 (competência 01/2027 sem o grupo, recusa esperada) e T0.5 (competência 01/2027 com o grupo, autorizada, DANFSe conferido). ME/EPP não foi testado (sem CNPJ e certificado ME/EPP): o comportamento continua inferido.
+
+**DANFSe:** lê CST, cClassTrib e finalidade pelo caminho de cada leiaute (1.02 em `trib/CST` e `infDPS/finNFSe`; 1.01 em `trib/gIBSCBS` e `IBSCBS/finNFSe`). "Valor líquido + IBS/CBS" é o `vTotNF` do XML e "Total do IBS/CBS" é `vIBSTot + vCBS` do XML, também para MEI (decisão do Pedro, 16/12). O documento não leva aviso.
 
 ## Chave dos certificados
 - O que protege: `FISCAL_CERTIFICATE_ENCRYPTION_KEY` (32 bytes em base64) cifra os certificados A1 das empresas no banco. `FISCAL_CERTIFICATE_ENCRYPTION_KEY_ID` identifica a chave em uso (padrão `v1`).
