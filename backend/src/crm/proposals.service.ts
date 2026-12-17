@@ -19,6 +19,7 @@ import { activeProposalSale, recordProposalEventInTx, type ProposalEventActor } 
 import { createProposalSchema, updateProposalSchema, proposalCommandSchema, declineProposalSchema, proposalSettingsSchema, type CreateProposal, type UpdateProposal, type ProposalItemInput } from './proposal.schemas.js';
 import { parseInput } from '../common/validate.js';
 import type { ProposalSnapshot } from './proposal.types.js';
+import { formatAddress } from './proposal-format.js';
 
 type Proposal = typeof crmProposals.$inferSelect;
 type Contact = typeof crmContacts.$inferSelect;
@@ -210,17 +211,39 @@ export class ProposalsService {
     const [company] = await db.select().from(companies).where(eq(companies.id, a.companyId)).limit(1);
     const [customer] = await db.select().from(customers).where(and(eq(customers.companyId, a.companyId), eq(customers.id, p.customerId))).limit(1);
     const items = await db.select().from(crmProposalItems).where(and(eq(crmProposalItems.companyId, a.companyId), eq(crmProposalItems.proposalId, p.id))).orderBy(asc(crmProposalItems.position));
-    return { templateVersion: 2, proposalId: p.id, proposalCode: proposalCode(p.proposalNumber), currency: 'BRL', issuedAt: now.toISOString(),
-      issuer: { name: company.tradeName, legalName: company.legalName, taxId: company.taxId },
-      recipient: { customerId: p.customerId, name: p.recipientName, kind: customer.kind, organization: p.recipientOrganization, email: p.recipientEmail, taxId: p.recipientTaxId },
+    return { templateVersion: 3, proposalId: p.id, proposalCode: proposalCode(p.proposalNumber), currency: 'BRL', issuedAt: now.toISOString(),
+      issuer: { name: company.tradeName, legalName: company.legalName, taxId: company.taxId, phone: company.phone, email: company.email, address: formatAddress(company) },
+      recipient: { customerId: p.customerId, name: p.recipientName, kind: customer.kind, organization: p.recipientOrganization, email: p.recipientEmail, taxId: p.recipientTaxId, phone: customer.phone },
       subtotalAmount: p.subtotalAmount, discountAmount: p.discountAmount, totalAmount: p.totalAmount,
       items: items.map(({ id: _id, proposalId: _p, companyId: _c, position: _n, ...i }) => i) };
   }
-  async preview(ctx: CrmContext, id: string, mode: 'read' | 'download') {
+  private async loadPreview(ctx: CrmContext, id: string, mode: 'read' | 'download') {
     const a = await this.policy.access(ctx, mode), p = await this.row(a, id);
     const { templateVersion, proposalId, proposalCode, currency, issuedAt, issuer, recipient, subtotalAmount, discountAmount, totalAmount, items } =
       p.issuedSnapshot ? p.issuedSnapshot as unknown as ProposalSnapshot : await this.snapshot(a, p, this.database.db, new Date());
-    return { draft: p.status === 'DRAFT', snapshot: { templateVersion, proposalId, proposalCode, currency, issuedAt, issuer, recipient, subtotalAmount, discountAmount, totalAmount, items } };
+    return { a, p, draft: p.status === 'DRAFT', snapshot: { templateVersion, proposalId, proposalCode, currency, issuedAt, issuer, recipient, subtotalAmount, discountAmount, totalAmount, items } };
+  }
+  async preview(ctx: CrmContext, id: string, mode: 'read' | 'download') {
+    const { draft, snapshot } = await this.loadPreview(ctx, id, mode);
+    return { draft, snapshot };
+  }
+  /**
+   * Dados do PDF: o documento congelado e, à parte, o que não faz parte dele. Snapshots anteriores à versão 3 não têm o
+   * contato do emitente nem o telefone do cliente; para eles vale o cadastro atual. A OS é a da venda ativa gerada pela proposta.
+   */
+  async document(ctx: CrmContext, id: string) {
+    const { a, p, draft, snapshot } = await this.loadPreview(ctx, id, 'download');
+    const db = this.database.db;
+    const [[company], [customer], [sale]] = await Promise.all([
+      db.select().from(companies).where(eq(companies.id, a.companyId)).limit(1),
+      db.select({ phone: customers.phone }).from(customers).where(and(eq(customers.companyId, a.companyId), eq(customers.id, p.customerId))).limit(1),
+      db.select({ workOrderNumber: sales.workOrderNumber }).from(sales).where(activeProposalSale(a.companyId, id)).limit(1),
+    ]);
+    const frozen = snapshot.templateVersion >= 3;
+    const issuer = frozen ? snapshot.issuer : { ...snapshot.issuer, phone: company.phone, email: company.email, address: formatAddress(company) };
+    const recipient = frozen ? snapshot.recipient : { ...snapshot.recipient, phone: customer?.phone ?? null };
+    return { draft, companyId: a.companyId, hasLogo: company.logoId !== null, timezone: company.timezone, workOrderNumber: sale?.workOrderNumber?.trim() || null,
+      snapshot: { ...snapshot, issuer, recipient } };
   }
   transition(ctx: ProposalContext, id: string, action: 'send' | 'accept' | 'decline', raw: { expectedVersion: number; reason?: string | null }, key: string) {
     const input = parseInput(action === 'decline' ? declineProposalSchema : proposalCommandSchema, raw);

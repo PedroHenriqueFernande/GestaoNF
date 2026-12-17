@@ -22,6 +22,7 @@ const ACCESS_TTL_SECONDS = 120;
 const PREVIEW_LOGO_TTL_SECONDS = 3600;
 const PUBLIC_THUMBNAIL_LIMIT = 128 * 1024;
 const PUBLIC_THUMBNAIL_TIMEOUT_MS = 2_000;
+const DOCUMENT_LOGO_TIMEOUT_MS = 4_000;
 const MAX_PENDING = 3;
 const MAX_PER_MINUTE = 5;
 const EXPIRED_READY = 'Foto pronta expirada. Selecione a imagem novamente.';
@@ -205,6 +206,25 @@ export class CompanyLogoService {
       return await this.storage.signDownload(row.bucket, row.key, 'logo-128.webp', 'image/webp', false, PREVIEW_LOGO_TTL_SECONDS);
     } catch (error) {
       this.logger.warn({ event: 'company_logo_preview_url_failed', companyId, errorType: error instanceof Error ? error.name : 'Unknown' });
+      return null;
+    }
+  }
+
+  /**
+   * Imagem principal do logo ativo (WebP, até 1080 px) para documentos gerados no servidor, como o PDF da proposta.
+   * Sem logo, sem armazenamento ou com falha na leitura devolve null: o documento sai sem a imagem.
+   */
+  async readDocumentLogo(companyId: string): Promise<Buffer | null> {
+    try {
+      const [row] = await this.database.db.select({ bucket: companyLogoFiles.bucket, key: companyLogoFiles.objectKey, sizeBytes: companyLogoFiles.sizeBytes })
+        .from(companies)
+        .innerJoin(companyLogoFiles, and(eq(companyLogoFiles.id, companies.logoId), eq(companyLogoFiles.companyId, companies.id)))
+        .where(and(eq(companies.id, companyId), eq(companyLogoFiles.status, 'ACTIVE'), isNull(companyLogoFiles.objectDeletedAt), eq(companyLogoFiles.mimeType, 'image/webp')))
+        .limit(1);
+      if (!row?.sizeBytes || !this.storage.config) return null;
+      return await this.storage.readFinalObject(row.bucket, row.key, row.sizeBytes, 'image/webp', DOCUMENT_LOGO_TIMEOUT_MS);
+    } catch (error) {
+      this.logger.warn({ event: 'company_logo_document_read_failed', companyId, errorType: error instanceof Error ? error.name : 'Unknown' });
       return null;
     }
   }
