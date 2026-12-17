@@ -247,10 +247,11 @@ export function WorkspaceLayout({ user, companies, operationCompanyId, supportCo
           onSubmitCapture={event => { if (contextRevoked) { event.preventDefault(); event.stopPropagation(); } }}>{children}</div>
       </WorkspaceAccessRevoked.Provider>
       </HeaderNoticeSlot.Provider>
+      {/* Os três abaixo são irmãos: cada key precisa de prefixo próprio. Com a mesma key o React duplica os componentes na tela. */}
       {/* A ajuda fica acessível em qualquer escopo; a empresa da conversa só é informada quando o contexto da tela a identifica. */}
-      {!onboarding && <SupportWidget key={user.id} userId={user.id} companyId={supportCompanyId} />}
-      {!onboarding && <NfseRejectionNotices key={user.id} userId={user.id} />}
-      {!onboarding && companies && <BillingNotices key={user.id} companies={companies} slot={noticeSlot} compactSlot={billingSlot} />}
+      {!onboarding && <SupportWidget key={`support-${user.id}`} userId={user.id} companyId={supportCompanyId} />}
+      {!onboarding && <NfseRejectionNotices key={`nfse-${user.id}`} userId={user.id} />}
+      {!onboarding && companies && <BillingNotices key={`billing-${user.id}`} companies={companies} slot={noticeSlot} compactSlot={billingSlot} />}
     </div>
     {shortcutChoice && <RegistrationDialog eyebrow="AÇÃO RÁPIDA" title="Escolha a empresa" description="Selecione o destino deste cadastro." panelClassName="shortcut-company-choice" initialFocus="button[data-company-choice]" onClose={() => setShortcutChoice(null)}>
       {() => <>{quickActionCompanies(companies ?? [], shortcutChoice.screen, shortcutChoice.requires).map(target => <button key={target.id} data-company-choice type="button" className="button button--secondary" onClick={() => { navigate(shortcutPath(shortcutChoice, target.id)); setShortcutChoice(null); }}>{target.tradeName}</button>)}</>}

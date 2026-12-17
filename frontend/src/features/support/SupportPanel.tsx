@@ -91,7 +91,7 @@ export function SupportPanel({ companyId, userId, closing, onClose }: { companyI
   return <aside id="support-panel" ref={panelRef} tabIndex={-1} onKeyDown={onKeyDown} className="support-panel" data-state={closing ? 'closed' : 'open'} role="dialog" aria-label="Ajuda do GestãoNF">
     <header className="support-panel__header">
       <span className="support-panel__mark" aria-hidden="true"><LifeBuoy size={20} /></span>
-      <div className="support-panel__title"><strong ref={titleRef} tabIndex={-1}>Ajuda do GestãoNF</strong><span>{!assistant ? 'Tópicos de ajuda' : aiEnabled ? 'Assistente de suporte' : 'Atalhos de ajuda'}</span></div>
+      <div className="support-panel__title"><strong ref={titleRef} tabIndex={-1}>Ajuda do GestãoNF</strong><span>{!assistant ? 'Tópicos de ajuda' : aiEnabled ? 'Nina, assistente virtual' : 'Atalhos de ajuda'}</span></div>
       <div className="support-panel__tools">
         {assistant && <button type="button" className="support-tool" aria-label="Nova conversa" title="Nova conversa" disabled={reset.isPending || send.isPending || !messages.length} onClick={() => reset.mutate()}><RotateCcw size={16} /></button>}
         <button type="button" className="support-tool" aria-label="Fechar ajuda" title="Fechar" onClick={onClose}><X size={18} /></button>
@@ -126,7 +126,7 @@ export function SupportPanel({ companyId, userId, closing, onClose }: { companyI
           </div>)}
           {send.isPending && <>
             <div className="support-message support-message--user"><SupportText text={send.variables ?? ''} /></div>
-            <div className="support-message support-message--assistant support-typing" role="status" aria-label="Assistente digitando"><span /><span /><span /></div>
+            <div className="support-message support-message--assistant support-typing" role="status" aria-label="Nina digitando"><span /><span /><span /></div>
           </>}
           {send.isError && <p className="support-notice support-notice--error" role="alert">{send.error.message}</p>}
           {reset.isError && <p className="support-notice support-notice--error" role="alert">{reset.error.message}</p>}

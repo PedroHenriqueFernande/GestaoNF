@@ -8,50 +8,85 @@
   --support-shadow: 0 24px 56px -16px rgba(16, 52, 68, .38), 0 6px 18px -6px rgba(16, 32, 42, .18);
 }
 
-/* Botão flutuante: quadrado arredondado */
+/* Botão flutuante: a Nina, assistente virtual. Em repouso fica parada no 1º quadro; ao abrir a ajuda acena e o balão
+   cresce na mão dela; ao fechar, a animação volta. Sprite de 24 quadros (200x216 px cada) renderizado do modelo 3D.
+   A sprite é uma imagem deslizada por transform dentro de uma janela com overflow oculto: o navegador só move a camada,
+   sem repintar a cada quadro. A largura
+   é inteira para cada quadro cair em pixel exato, sem vazar borda do vizinho. */
 .support-fab {
+  --nina-w: 84px;
   position: fixed;
-  right: 24px;
-  bottom: 24px;
+  right: 18px;
+  bottom: 14px;
   z-index: 22;
-  display: grid;
-  place-items: center;
-  width: 54px;
-  height: 54px;
+  display: block;
+  width: var(--nina-w);
+  height: calc(var(--nina-w) * 216 / 200);
   padding: 0;
   border: 0;
-  border-radius: 12px;
-  color: #fff;
-  background: linear-gradient(150deg, #2089ab 0%, var(--primary) 46%, var(--primary-dark) 100%);
-  box-shadow: 0 12px 24px -8px rgba(16, 78, 100, .6), 0 2px 6px rgba(16, 32, 42, .22), inset 0 1px 0 rgba(255, 255, 255, .24);
-  transition: transform .2s var(--support-ease), box-shadow .2s var(--support-ease);
+  border-radius: 14px;
+  background: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
-.support-fab:hover { transform: translateY(-2px); box-shadow: 0 16px 28px -8px rgba(16, 78, 100, .66), 0 3px 8px rgba(16, 32, 42, .24), inset 0 1px 0 rgba(255, 255, 255, .28); }
-.support-fab:active { transform: translateY(0) scale(.97); }
-.support-fab:focus-visible { outline: 3px solid #93c5d5; outline-offset: 3px; }
-.support-fab__icon { grid-area: 1 / 1; transition: opacity .2s ease, transform .26s var(--support-ease); }
-.support-fab__icon--close { opacity: 0; transform: rotate(-70deg) scale(.6); }
-.support-fab[data-open='true'] .support-fab__icon--open { opacity: 0; transform: rotate(70deg) scale(.6); }
-.support-fab[data-open='true'] .support-fab__icon--close { opacity: 1; transform: none; }
+/* sombra no chão, sob os pés */
+.support-fab::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 1px;
+  width: 58%;
+  height: 9px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(22, 30, 70, .28), rgba(22, 30, 70, 0));
+  transform: translateX(-50%);
+  transition: transform .22s var(--support-ease), opacity .22s ease;
+}
+.support-fab__nina {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  transform-origin: 50% 100%;
+  transition: transform .22s var(--support-ease);
+}
+.support-fab__nina img {
+  display: block;
+  width: 2400%;
+  max-width: none;
+  height: 100%;
+  transform: translateX(0);
+  will-change: transform;
+  user-select: none;
+  pointer-events: none;
+}
+.support-fab:hover .support-fab__nina { transform: translateY(-3px); }
+.support-fab:hover::before { transform: translateX(-50%) scale(.88); opacity: .8; }
+.support-fab:active .support-fab__nina { transform: translateY(0) scale(.96); }
+.support-fab:focus-visible { outline: 3px solid #93c5d5; outline-offset: 2px; }
+/* 24 quadros: o quadro k fica em -k/24 da largura da sprite; o último em -23/24 = -95.8333% */
+.support-fab[data-nina='open'] .support-fab__nina img { animation: support-nina-in .8s steps(24, jump-none) forwards; }
+.support-fab[data-nina='closing'] .support-fab__nina img { animation: support-nina-out .45s steps(24, jump-none) forwards; }
+@keyframes support-nina-in { from { transform: translateX(0); } to { transform: translateX(-95.8333%); } }
+@keyframes support-nina-out { from { transform: translateX(-95.8333%); } to { transform: translateX(0); } }
 
 /* Painel */
 .support-panel {
   position: fixed;
   right: 24px;
-  bottom: 90px;
+  bottom: 114px;
   z-index: 22;
   display: flex;
   flex-direction: column;
   width: 392px;
   max-width: calc(100vw - 32px);
-  height: min(640px, calc(100dvh - 120px));
+  height: min(640px, calc(100dvh - 140px));
   overflow: hidden;
   color: var(--text);
   background: var(--support-soft);
   border: 1px solid #cfdbe1;
   border-radius: 10px;
   box-shadow: var(--support-shadow);
-  transform-origin: calc(100% - 28px) 100%;
+  transform-origin: calc(100% - 40px) 100%;
   animation: support-pop .26s var(--support-ease) both;
 }
 .support-panel[data-state='closed'] { pointer-events: none; animation: support-out .17s ease-in both; }
@@ -331,7 +366,7 @@
 .support-back:hover { color: var(--primary); background: #e9f1f4; }
 
 @media (max-width: 640px) {
-  .support-fab { right: 16px; bottom: 16px; }
+  .support-fab { --nina-w: 74px; right: 10px; bottom: 10px; }
   .support-fab[data-open='true'] { display: none; }
   .support-panel { inset: 0; width: auto; max-width: none; height: 100dvh; border: 0; border-radius: 0; transform-origin: 50% 100%; }
   .support-panel__header { padding-top: max(13px, env(safe-area-inset-top)); }
@@ -341,8 +376,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .support-fab, .support-fab__icon, .support-panel, .support-message, .support-empty, .support-shortcut, .support-form, .support-help, .support-typing span { animation: none !important; transition: none !important; }
+  .support-fab, .support-fab::before, .support-fab__nina, .support-fab__nina img, .support-panel, .support-message, .support-empty, .support-shortcut, .support-form, .support-help, .support-typing span { animation: none !important; transition: none !important; }
   .support-panel[data-state='closed'] { opacity: 0; }
+  .support-fab[data-nina='open'] .support-fab__nina img { transform: translateX(-95.8333%); }
 }
 .support-target { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 16px; border-bottom: 1px solid #e3edf1; font-size: 12px; color: var(--muted); }
 .support-target strong { color: #163743; }
