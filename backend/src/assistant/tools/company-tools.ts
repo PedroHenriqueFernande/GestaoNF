@@ -4,7 +4,6 @@ import type { PermissionKey } from '@gestaonf/permissions';
 import type { CompaniesService } from '../../companies/companies.service.js';
 import type { CertificateService } from '../../fiscal/certificate.service.js';
 import type { NfseReadinessService } from '../../fiscal/nfse-readiness.service.js';
-import { formatSimplesTotalTax, normalizeSimplesTotalTax } from '../../fiscal/simples-regime.js';
 import { can } from '../../permissions/actor.js';
 import { brDateIn, NFSE_ENVIRONMENT_LABEL } from '../nero-format.js';
 import { parseToolArgs } from './read-support.js';
@@ -36,7 +35,7 @@ const formatPostalCode = (value: string | null) => (value && /^\d{8}$/.test(valu
 export function createCompanyTool(companies: CompaniesService, certificates: CertificateService, readiness: NfseReadinessService): ReadTool {
   return {
     kind: 'READ', name: 'consultar_empresa', permission: 'company.access',
-    description: 'Dados cadastrais e fiscais da empresa desta conversa (inclusive o Tipo de emissão e, para ME/EPP, a alíquota do Simples Nacional usada nos tributos aproximados da nota), o certificado digital A1 (situação e validade) e, quando disponível, se a empresa está pronta para emitir NFS-e no ambiente do Tipo de emissão. Em Homologação as notas são de teste, sem validade jurídica. Só leitura.',
+    description: 'Dados cadastrais e fiscais da empresa desta conversa (inclusive o Tipo de emissão), o certificado digital A1 (situação e validade) e, quando disponível, se a empresa está pronta para emitir NFS-e no ambiente do Tipo de emissão. Em Homologação as notas são de teste, sem validade jurídica. Só leitura.',
     parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
     async run(ctx, raw) {
       parseToolArgs(noArgs, raw ?? {});
@@ -50,7 +49,6 @@ export function createCompanyTool(companies: CompaniesService, certificates: Cer
         : { situacao: 'Não cadastrado', validoAte: null, diasParaVencer: null };
       // D3: só para quem já vê a prontidão no site; o check confere a política de novo. O teste de conexão nunca é chamado.
       const check = READINESS_KEYS.some((key) => can(ctx.actor, key)) ? await readiness.check(ctx.companyId, ctx.userId) : null;
-      const totalTax = normalizeSimplesTotalTax(company.simplesTotalTaxPercent);
       const ibsCbsObservation = ibsCbsNote(company.simplesNationalOption, company.simplesIbsCbsRegime);
       const empresa = {
         nomeFantasia: company.tradeName, razaoSocial: company.legalName, cnpj: formatCnpj(company.taxId), inscricaoMunicipal: company.municipalRegistration,
@@ -60,8 +58,6 @@ export function createCompanyTool(companies: CompaniesService, certificates: Cer
           cep: formatPostalCode(company.postalCode), municipio: company.cityName, uf: company.stateCode,
         },
         opcaoSimples: company.simplesNationalOption ? SIMPLES_OPTION[company.simplesNationalOption] ?? company.simplesNationalOption : null,
-        // Spec Alíquota D13: só leitura (alterar continua só no site). Fora da ME/EPP o valor guardado é ignorado (D8).
-        aliquotaSimples: company.simplesNationalOption === '3' ? (totalTax ? formatSimplesTotalTax(totalTax) : 'não informada') : null,
         // Spec Anexo IV D10/D15: só leitura e só da ME/EPP; MEI não tem Fator R, então a chave some.
         ...(company.simplesNationalOption === '3' ? { anexoFatorR: company.fatorRAnnex ? `Anexo ${company.fatorRAnnex}` : 'não informado' } : {}),
         apuracaoIbsCbs: company.simplesIbsCbsRegime ? IBS_CBS_REGIME[company.simplesIbsCbsRegime] ?? company.simplesIbsCbsRegime : null,

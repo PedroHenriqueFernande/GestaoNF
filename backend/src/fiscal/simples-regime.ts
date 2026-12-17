@@ -13,10 +13,15 @@ export const SPECIAL_TAX_REGIME = '0';
 
 /**
  * Alíquota do Simples Nacional (tributos aproximados, Lei 12.741/2012), só da ME/EPP (Spec Alíquota D1, D15).
- * Fonte única: cadastro da empresa, input da prévia, contrato, prontidão e Nero usam estas funções.
+ * Fonte única: controle tributário, input da prévia, contrato, prontidão e Nero usam estas funções. A alíquota mora só no
+ * controle tributário (Spec Anexo IV D9); a coluna da empresa não é mais escrita.
  * O CHECK companies_simples_total_tax_chk (backend/database/src/schema.ts) repete o limite 33.
  */
 export const SIMPLES_TOTAL_TAX_MAX = 33;
+/** Revisão de controle de ME/EPP sem a alíquota (Spec Anexo IV §7). */
+export const SIMPLES_TOTAL_TAX_REQUIRED_MESSAGE = 'Informe a Alíquota do Simples Nacional (tributos aproximados). Ela é obrigatória para ME/EPP.';
+/** Prévia de venda de ME/EPP sem alíquota em nenhum controle nem reserva legada (Spec Anexo IV §8). */
+export const SIMPLES_TOTAL_TAX_SALE_MESSAGE = 'Escolha na venda um controle tributário com a Alíquota do Simples Nacional (tributos aproximados). Cadastre em Fiscal › Controle de tributação.';
 export const SIMPLES_TOTAL_TAX_MESSAGE = 'Informe a alíquota do Simples Nacional com até duas casas decimais, maior que zero e até 33,00%.';
 const SIMPLES_TOTAL_TAX_PATTERN = /^\d{1,2}(?:\.\d{1,2})?$/;
 
@@ -42,7 +47,7 @@ export function formatSimplesTotalTax(value: string): string {
 }
 
 /**
- * D16: o primeiro candidato válido, na ordem recebida (input da API, nota substituída, cadastro).
+ * D16/D9: o primeiro candidato válido, na ordem recebida (input da API, nota substituída, controle do item, reserva legada do item).
  * Só a ME/EPP (opção 3) informa pTotTribSN; nos demais regimes o resultado é null.
  */
 export function resolveSimplesTotalTax(simplesNationalOption: string | null | undefined, candidates: unknown[]): string | null {

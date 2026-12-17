@@ -22,7 +22,7 @@ Com menos de 12 meses, a calculadora anualiza a receita (média mensal vezes 12)
 ## Gravar o resultado na empresa
 Para empresas **ME/EPP**, a tela oferece dois botões, cada um com uma janela de confirmação. Nada é gravado sem você clicar em **Confirmar**:
 - **Gravar Anexo X como anexo atual dos serviços do Fator R da empresa**: preenche o campo informativo do cadastro da empresa. Ele não vai na nota.
-- **Usar X% como alíquota do Simples da empresa**: troca a **Alíquota do Simples Nacional (tributos aproximados)** da empresa. Ela vale nas próximas notas, exceto nas vendas que usam uma regra de tributação com alíquota própria.
+- **Use X% na Alíquota do Simples do controle tributário** (só para ME/EPP): a calculadora mostra o percentual do resultado, mas não grava nada. Copie o valor para o campo **Alíquota do Simples (tributos aproximados)** da regra, em **Fiscal › Controle de tributação**.
 
 Esses botões só aparecem para quem tem a permissão **Alterar dados da empresa**. Sem ela, a tela mostra "Você não tem permissão para realizar essa ação.". Para MEI, eles não aparecem.
 

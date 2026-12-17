@@ -143,6 +143,45 @@ O resultado (quantidade por empresa, em ids) vai para o Pedro antes do deploy, e
 
 **07.10 (limpeza e conservação).** Emite com competência até 31/12/2026. A partir de 01/01/2027 a prévia barra com `IBS_CBS_ITEM_PENDING` até o teste em homologação (pendência P-5 da Spec): depois dele, tirar `'07.10'` de `IBS_CBS_PENDING_SERVICE_ITEMS` em `backend/src/fiscal/nfse-ibs-cbs-rules.ts` e atualizar a ajuda (`servicos.md` e `emitir-nfse.md`).
 
+## Alíquota do Simples só no controle
+Spec: "GestãoNF - Anexo IV e Fator R - Spec" (D9 revisada, RN12, seções 6 a 8). A Alíquota do Simples (tributos aproximados) sai do cadastro da empresa e passa a ser obrigatória, só para ME/EPP, na revisão do controle tributário. A prévia da nota usa, em ordem: o valor informado na prévia, o valor congelado da nota substituída, a alíquota do controle do item e a **reserva legada** do item. A empresa não entra mais. A coluna `companies.simples_total_tax_percent` continua no banco e no GET, sem tela e sem escrita pela API (a remoção é uma limpeza futura).
+
+**Sem flag e sem variável de ambiente.** A migration `0097_simples_tax_legacy_item` só acrescenta a coluna `sale_items.legacy_simples_total_tax_percent` e seu check (journal idx 95; 0094 e 0095 ficam reservadas à RLS do CRM). Reversão: deploy anterior do backend e do frontend; a coluna nova fica sem uso e as notas já emitidas não mudam.
+
+**Ordem do deploy (migration e preenchimento no Neon só com pedido explícito do Pedro):**
+1. Migration `0097` no Neon.
+2. Simulação do preenchimento, com `SYSTEM_DATABASE_URL` (papel `gestaonf_system`) de produção informada só na execução: `npm run simples-tax:backfill -w @gestaonf/api -- --items-before=<agora, em ISO 8601>`. Imprime host e banco sem credenciais, o modo, o corte e uma linha por empresa só com o id e as contagens (`revisões`, `controles`, `itens`). O corte é obrigatório e vale também na simulação.
+3. Gravação, logo antes do deploy do backend, com o mesmo corte: o mesmo comando com `--apply`. Para empresas ME/EPP com a alíquota guardada na empresa, ele copia a alíquota para as revisões de controle que não têm alíquota, cria o controle "Padrão" (empresa inteira, padrão, ativo, vigente desde 2000-01-01) quando não existe um padrão ativo de empresa inteira, e grava a reserva legada nos itens de venda criados antes do corte cujo `tax_snapshot` não tem a alíquota. Não altera `tax_snapshot` nem a tabela de empresas. Repetir é seguro (a segunda execução devolve zero).
+4. Entre o passo 3 e o deploy do backend novo, ninguém edita a alíquota na empresa (o backend antigo ainda grava nela) **nem edita vendas confirmadas**: o backend antigo reinsere os itens sem a reserva legada, e repetir o `--apply` não corrige, porque o item novo tem `created_at` depois do corte.
+5. Deploy do backend (revisão obrigatória, prévia, prontidão, empresa que descarta a chave, Nero e ajuda) e, depois, do frontend (campo no controle, empresa sem o campo, calculadora sem a oferta de gravar).
+
+**Conferência depois do deploy (só leitura, sem nomes nem CNPJs).** Com o papel `gestaonf_system` (as tabelas têm RLS forçado; um papel sem acesso devolve 0 linhas sem erro, então rode antes o `SELECT count(*) FROM nfse_tax_profiles` de sanidade, que precisa dar mais que zero):
+```sql
+BEGIN TRANSACTION READ ONLY;
+SELECT count(*) AS controles_visiveis FROM nfse_tax_profiles;
+-- 1) Revisões de empresas ME/EPP com alíquota na empresa que ainda estão sem alíquota (esperado: 0).
+SELECT c.id AS company_id, count(*) AS revisoes_sem_aliquota
+FROM companies c JOIN nfse_tax_profile_revisions r ON r.company_id = c.id
+WHERE c.simples_national_option = '3' AND c.simples_total_tax_percent IS NOT NULL AND r.simples_total_tax_percent IS NULL
+GROUP BY c.id;
+-- 2) Essas empresas sem controle padrão ativo de empresa inteira (esperado: 0).
+SELECT c.id AS company_id
+FROM companies c
+WHERE c.simples_national_option = '3' AND c.simples_total_tax_percent IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM nfse_tax_profiles p WHERE p.company_id = c.id AND p.scope = 'COMPANY' AND p.is_default AND p.status = 'ACTIVE');
+-- 3) Itens de vendas anteriores ao corte, sem alíquota no snapshot e sem reserva, de empresas ME/EPP com alíquota na empresa (esperado: 0).
+--    Troque <corte> pelo mesmo --items-before do passo 2. Pega os itens antigos que o preenchimento não marcou e os reinseridos por uma edição de venda
+--    confirmada na janela do passo 4 (o item novo tem created_at depois do corte, mas a venda continua anterior a ele).
+SELECT i.company_id, count(*) AS itens_sem_reserva
+FROM sale_items i JOIN sales v ON v.company_id = i.company_id AND v.id = i.sale_id JOIN companies c ON c.id = i.company_id
+WHERE c.simples_national_option = '3' AND c.simples_total_tax_percent IS NOT NULL
+  AND v.created_at < '<corte>'::timestamptz AND i.legacy_simples_total_tax_percent IS NULL
+  AND (i.tax_snapshot IS NULL OR i.tax_snapshot->>'simplesTotalTaxPercent' IS NULL)
+GROUP BY i.company_id;
+ROLLBACK;
+```
+Qualquer linha nos itens 1, 2 e 3 vai para o Pedro com os ids. O resultado das vendas ME/EPP novas sem controle com alíquota é a recusa `TOTAL_TAX_REQUIRED` na prévia ("Escolha na venda um controle tributário com a Alíquota do Simples Nacional (tributos aproximados). Cadastre em Fiscal › Controle de tributação."), e a prontidão avisa quando nenhum controle padrão da empresa inteira tem a alíquota.
+
 ## Chave dos certificados
 - O que protege: `FISCAL_CERTIFICATE_ENCRYPTION_KEY` (32 bytes em base64) cifra os certificados A1 das empresas no banco. `FISCAL_CERTIFICATE_ENCRYPTION_KEY_ID` identifica a chave em uso (padrão `v1`).
 - Rotação: definir uma nova `FISCAL_CERTIFICATE_ENCRYPTION_KEY` com um novo `FISCAL_CERTIFICATE_ENCRYPTION_KEY_ID` e manter as chaves anteriores em `FISCAL_CERTIFICATE_PREVIOUS_KEYS` (JSON `{"<id anterior>": "<chave em base64>"}`); as chaves anteriores continuam válidas para leitura.

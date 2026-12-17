@@ -31,6 +31,15 @@ function fatorRAnnexFor(simplesNationalOption: string | null | undefined) {
   return simplesNationalOption === '3' ? {} : { fatorRAnnex: null };
 }
 
+/**
+ * Transição D9 (Spec Anexo IV): a tela antiga envia a chave; não grava mais. A Alíquota do Simples mora só no controle tributário;
+ * a coluna da empresa fica como está (remoção em limpeza futura) e o GET continua a devolvendo.
+ */
+function withoutSimplesTotalTax<T extends { simplesTotalTaxPercent?: unknown }>(input: T): Omit<T, 'simplesTotalTaxPercent'> {
+  const { simplesTotalTaxPercent: _legacy, ...values } = input;
+  return values;
+}
+
 @Injectable()
 export class CompaniesService {
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService, @Inject(AccountsService) private readonly accounts: AccountsService) {}
@@ -73,7 +82,7 @@ export class CompaniesService {
     const company = await runWithContext({ kind: 'user', userId, companyIds: [], accountIds: [accountId] }, () => this.database.db.transaction(async (tx) => {
       await this.accounts.owner(accountId, userId, tx, true, true);
       await assertCompanyLimit(tx, userId, 'create', [], 1);
-      const [created] = await tx.insert(companies).values({ ...input, ...fixedTaxRegimes(input.simplesNationalOption), ...fatorRAnnexFor(input.simplesNationalOption), accountId, kind: COMPANY_KIND }).returning();
+      const [created] = await tx.insert(companies).values({ ...withoutSimplesTotalTax(input), ...fixedTaxRegimes(input.simplesNationalOption), ...fatorRAnnexFor(input.simplesNationalOption), accountId, kind: COMPANY_KIND }).returning();
       // RN-05, Spec Planos 14: consumo atômico da vaga, na mesma transação do INSERT; SKIP LOCKED faz o concorrente cair em PLAN_REQUIRED.
       // A vaga do CNPJ informado (tax_id = NULL nunca casa); o taxId já vem normalizado por companies.schemas, como em company_plans.tax_id.
       const [slot] = await tx.execute<{ id: string }>(sql`UPDATE company_plans SET company_id = ${created.id}, version = version + 1, updated_at = now()
@@ -149,7 +158,7 @@ export class CompaniesService {
       if (certificate) throw new ConflictException('Desative o certificado antes de alterar o CNPJ ou o país da empresa.');
     }
     const nextSimplesOption = input.simplesNationalOption === undefined ? before.simplesNationalOption : input.simplesNationalOption;
-    const [after] = await tx.update(companies).set({ ...input, ...fixedTaxRegimes(nextSimplesOption), ...fatorRAnnexFor(nextSimplesOption), kind: COMPANY_KIND, caepfCode: null, updatedAt: new Date() })
+    const [after] = await tx.update(companies).set({ ...withoutSimplesTotalTax(input), ...fixedTaxRegimes(nextSimplesOption), ...fatorRAnnexFor(nextSimplesOption), kind: COMPANY_KIND, caepfCode: null, updatedAt: new Date() })
       .where(and(eq(companies.id, companyId), eq(companies.status, 'ACTIVE'))).returning();
     if (!after) throw new NotFoundException('Empresa não encontrada');
     return { before, after, membership };

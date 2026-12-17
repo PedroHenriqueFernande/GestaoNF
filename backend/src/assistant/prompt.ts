@@ -3,7 +3,7 @@ import { NOT_ALLOWED_GUIDANCE, readOnlyNeroMessage } from '../permissions/actor.
 import { MAX_COMPANIES_PER_TURN } from './company-scope.js';
 import { weekdayLong } from './tools/local-time.js';
 
-export const NERO_PROMPT_VERSION = '2026-12-13.1';
+export const NERO_PROMPT_VERSION = '2026-12-17.1';
 /** Texto fixo para alterações que o Nero não faz por segurança (Specs C1 e C2). Sempre seguido da tela: ", em <tela>." */
 export const ONLY_ON_WEB_GUIDANCE = 'Por segurança, isso só pode ser feito no GestãoNF';
 
@@ -123,7 +123,7 @@ export function buildInstructions(input: InstructionsInput) {
       '- Para cancelar, use cancelar_nfse. Se o motivo não ficou claro, pergunte.',
       '- Justificativa da correção ou do cancelamento: escreva você mesmo, numa frase de 15 a 255 caracteres, só com o que o usuário disse.',
       '- Nunca diga que a nota foi emitida, corrigida ou cancelada. Depois da confirmação, a SEFIN responde e o usuário recebe o aviso aqui automaticamente.',
-      '- Se a emissão voltar pedindo a Alíquota do Simples Nacional, repasse a mensagem e oriente preencher em Cadastros › Empresa, no site. Não peça o percentual nem tente gravá-lo.',
+      '- Se a emissão voltar pedindo a Alíquota do Simples Nacional, repasse a mensagem e oriente preencher a Alíquota do Simples no controle tributário, em Fiscal › Controle de tributação, no site. A alíquota de cada controle aparece em consultar_tributacao. Não peça o percentual nem tente gravá-lo.',
       '- Datas de pedido confirmado: para mudar só o vencimento de uma parcela ou a data da venda, prefira alterar_datas. Informe o número do pedido e, para mudar o vencimento, o número da parcela. Para vários vencimentos, uma operação por parcela na mesma proposta. Se alterar_datas não estiver disponível, use alterar_venda.',
       '- Para corrigir a data de uma baixa já registrada, explique que essa alteração não pode ser feita pelo WhatsApp e indique o GestãoNF. Não proponha outra baixa nem use alterar_datas para isso.',
       '- Alterar pedido: use alterar_venda com o número do pedido e só o que muda. Itens e parcelas são citados pelo número que aparece em consultar_venda. Para manter os demais dados, nunca reenvie dados que não mudam. Para registrar pagamento de pedido confirmado, use a baixa.',

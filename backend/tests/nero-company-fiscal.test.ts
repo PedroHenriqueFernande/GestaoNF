@@ -198,30 +198,38 @@ describe('consultar_empresa', () => {
   });
 });
 
-describe('consultar_empresa: alíquota do Simples (Spec Alíquota D13)', () => {
-  it('mostra a alíquota da ME/EPP, herda a pendência da prontidão e some fora da ME/EPP', async () => {
+describe('consultar_empresa: a alíquota do Simples mora no controle (Spec Anexo IV D9, §12)', () => {
+  it('a empresa não mostra mais a alíquota e a prontidão herda a pendência do controle', async () => {
     const ctx = await createNeroContext(db, { userId: seed.ownerId, companyId: seed.companyId, companyName: 'Empresa Fiscal' });
     const companyOf = eq(s.companies.id, seed.companyId);
     const itens = (output: Record<string, unknown>) => (output.prontidao as { itens: unknown[] }).itens;
-    let result = await companyTool().run(ctx, {});
-    expect(result.output.empresa).toMatchObject({ aliquotaSimples: 'não informada' });
-    expect(itens(result.output)).toContainEqual({ item: 'Alíquota do Simples Nacional', situacao: 'Pendente',
-      mensagem: 'Informe a Alíquota do Simples Nacional (tributos aproximados) no cadastro da empresa, em Cadastros › Empresa.' });
+    await db.update(s.companies).set({ simplesTotalTaxPercent: '6.00' }).where(companyOf); // valor antigo guardado: nunca aparece
+    let extraProfileId: string | null = null;
     try {
-      await db.update(s.companies).set({ simplesTotalTaxPercent: '6.00' }).where(companyOf);
+      let result = await companyTool().run(ctx, {});
+      expect(result.output.empresa).not.toHaveProperty('aliquotaSimples');
+      expect(JSON.stringify(result.output.empresa)).not.toContain('6,00%');
+      expect(itens(result.output)).toContainEqual({ item: 'Alíquota do Simples Nacional', situacao: 'Pendente',
+        mensagem: 'Cadastre a Alíquota do Simples Nacional (tributos aproximados) num controle tributário, em Fiscal › Controle de tributação.' });
+      const [extra] = await db.insert(s.nfseTaxProfiles).values({ companyId: seed.companyId, name: 'Padrão da empresa', scope: 'COMPANY', isDefault: true, createdByUserId: seed.ownerId }).returning();
+      extraProfileId = extra.id;
+      await db.insert(s.nfseTaxProfileRevisions).values({ companyId: seed.companyId, profileId: extra.id, revision: 1, effectiveFrom: '2026-01-01', simplesTotalTaxPercent: '6.00', createdByUserId: seed.ownerId });
       result = await companyTool().run(ctx, {});
-      expect(result.output.empresa).toMatchObject({ aliquotaSimples: '6,00%' });
-      expect(itens(result.output)).toContainEqual({ item: 'Alíquota do Simples Nacional', situacao: 'OK', mensagem: 'Informada: 6,00%.' });
+      expect(itens(result.output)).toContainEqual({ item: 'Alíquota do Simples Nacional', situacao: 'OK', mensagem: 'Cadastrada no controle padrão da empresa inteira: 6,00%.' });
       await db.update(s.companies).set({ simplesNationalOption: '2' }).where(companyOf);
-      expect((await companyTool().run(ctx, {})).output.empresa).toMatchObject({ aliquotaSimples: null });
+      expect((await companyTool().run(ctx, {})).output.empresa).not.toHaveProperty('aliquotaSimples');
     } finally {
+      if (extraProfileId) {
+        await db.delete(s.nfseTaxProfileRevisions).where(eq(s.nfseTaxProfileRevisions.profileId, extraProfileId));
+        await db.delete(s.nfseTaxProfiles).where(eq(s.nfseTaxProfiles.id, extraProfileId));
+      }
       await db.update(s.companies).set({ simplesTotalTaxPercent: null, simplesNationalOption: '3' }).where(companyOf);
     }
   });
 
-  it('a descrição cita a alíquota da ME/EPP e a versão do prompt subiu (D24)', () => {
-    expect(companyTool().description).toContain('para ME/EPP, a alíquota do Simples Nacional usada nos tributos aproximados da nota');
-    expect(NERO_PROMPT_VERSION).not.toBe('2026-12-08.4');
+  it('a descrição da empresa não fala da alíquota do Simples e a versão do prompt subiu (D24)', () => {
+    expect(companyTool().description).not.toMatch(/al[ií]quota/i);
+    expect(NERO_PROMPT_VERSION).not.toBe('2026-12-13.1');
   });
 });
 

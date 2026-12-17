@@ -16,7 +16,7 @@ A tela fica em **Fiscal › Controle de tributação**. A tela está disponível
 4. Marque **Aplicar automaticamente como padrão** se quiser que a regra seja sugerida sozinha.
 5. Em **Válida a partir de**, informe a data de início.
 6. Preencha os percentuais que quiser sugerir: **ISS (%)** e **INSS (%)**. Os campos em branco ficam como "Não sugerir". O **INSS (%)** só se aplica a serviços do Anexo IV (categoria 14): numa regra de um serviço de outra categoria, o campo fica desabilitado. O INSS vai de 0 a 11% e pode ser mudado na venda, em cada item da categoria 14. Em **Retenção do ISS**, escolha **Sugerir ISS retido** ou **Sugerir sem retenção**: com ISS retido, o **ISS (%)** da regra vai na nota como alíquota do ISS retido (entre 0,01% e 5,00%, com duas casas), e isso só vale para empresa ME/EPP.
-7. Se quiser, preencha a **Alíquota do Simples (tributos aproximados)** da regra. Ela é opcional: quando preenchida, vale no lugar da alíquota cadastrada na empresa nas vendas que usam esta regra. Em branco, vale a da empresa.
+7. Para ME/EPP, preencha a **Alíquota do Simples (tributos aproximados)** da regra. Ela é obrigatória para ME/EPP, vai na nota por exigência da Lei 12.741/2012 e não é a alíquota do ISS. Confirme com seu contador se ele usa a alíquota nominal ou a efetiva do último PGDAS-D. O MEI não vê esse campo.
 8. Clique em **Cadastrar regra**.
 9. Em **Regras cadastradas**, use **Nova revisão** para mudar percentuais (a regra antiga fica no histórico), **Tornar padrão** para definir a regra automática e **Inativar** ou **Ativar** para mudar a situação.
 
@@ -26,7 +26,7 @@ Para usar a regra, abra uma venda no **Portal de Serviços** e escolha em **Regr
 - A regra não aparece na venda: ela precisa estar ativa e se aplicar a todos os serviços do pedido. Regras de um serviço só aparecem quando todos os itens usam aquele serviço.
 - Quero mudar a alíquota sem afetar vendas antigas: use **Nova revisão**. Vendas já feitas guardam os valores usados na época.
 - Não vejo a tela: seu usuário precisa da permissão **Controle de tributação**. As opções "Um serviço" e "Um serviço em um município" ficam desativadas sem **Acessar Serviços**.
-- Quero uma alíquota do Simples diferente para um serviço: crie uma regra para esse serviço e preencha a **Alíquota do Simples (tributos aproximados)** dela. Nas vendas que usam a regra, essa alíquota vale no lugar da da empresa. A alíquota da empresa continua valendo nas demais.
+- Quero uma alíquota do Simples diferente para um serviço: crie uma regra para esse serviço e preencha a **Alíquota do Simples (tributos aproximados)** dela. Ela vale nas vendas que usam a regra. Toda venda de ME/EPP precisa de uma regra com a alíquota; a regra padrão da empresa inteira cobre as vendas sem regra própria.
 - Dúvida sobre qual percentual usar: confirme com seu contador. O sistema apenas guarda as sugestões que você informa.
 - Não encontro PIS, COFINS, CSLL e IRRF: no Simples Nacional esses tributos são pagos no DAS e não vão na nota, por isso não fazem parte das regras.
 - A emissão avisa sobre a retenção de ISS ou de INSS: veja a seção **Retenções de ISS e INSS** do artigo sobre emitir NFS-e. O INSS só vale para a categoria 14, e ISS retido ou INSS exigem empresa ME/EPP e cliente pessoa jurídica com endereço completo.

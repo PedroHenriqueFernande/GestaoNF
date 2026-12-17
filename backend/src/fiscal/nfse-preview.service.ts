@@ -14,7 +14,7 @@ import type { NfseGroup, NfseIbsCbs, NfseIssue, NfseParty, NfsePreview, NfseSnap
 import { CertificateService } from './certificate.service.js';
 import { saleFiscalState } from './sale-fiscal-state.js';
 import { brl, checkWithholding, inssDescriptionLine, isCustomerAddressComplete } from './nfse-withholding.js';
-import { SPECIAL_TAX_REGIME, resolveSimplesTotalTax, simplesTaxationRegimeFor } from './simples-regime.js';
+import { SIMPLES_TOTAL_TAX_SALE_MESSAGE, SPECIAL_TAX_REGIME, resolveSimplesTotalTax, simplesTaxationRegimeFor } from './simples-regime.js';
 
 type Db = DatabaseService['db'] | Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
 export function snapshotHash(snapshot: NfseSnapshot) {
@@ -174,11 +174,12 @@ export class NfsePreviewService {
       if (cents(g.totalAmount) <= 0n) add('VALUE_REQUIRED', 'O valor dos serviços da nota deve ser maior que zero.', 'totalAmount', 'sale');
     }
     // D16 e Spec Anexo IV D9: input da API > nota substituída (valor congelado ou, em DPS antiga, o input dela) > controle do item
-    // (uma nota tem um único serviço) > cadastro da empresa. Só ME/EPP.
+    // (uma nota tem um único serviço) > reserva legada do item (copiada do cadastro da empresa pelo preenchimento de transição).
+    // A empresa não entra mais: a alíquota mora só no controle tributário. Só ME/EPP.
     const simplesTotalTaxPercent = resolveSimplesTotalTax(company.simplesNationalOption,
       [input.simplesTotalTaxPercent, before?.simplesTotalTaxPercent, before?.input?.simplesTotalTaxPercent,
-        ...included.map(({ item }) => item.taxSnapshot?.simplesTotalTaxPercent), company.simplesTotalTaxPercent]);
-    if (company.simplesNationalOption === '3' && !simplesTotalTaxPercent) add('TOTAL_TAX_REQUIRED', 'Informe a Alíquota do Simples Nacional (tributos aproximados) no cadastro da empresa, em Cadastros › Empresa. Ela é diferente da alíquota do ISS.', 'simplesTotalTaxPercent', 'company');
+        ...included.map(({ item }) => item.taxSnapshot?.simplesTotalTaxPercent), ...included.map(({ item }) => item.legacySimplesTotalTaxPercent)]);
+    if (company.simplesNationalOption === '3' && !simplesTotalTaxPercent) add('TOTAL_TAX_REQUIRED', SIMPLES_TOTAL_TAX_SALE_MESSAGE, 'items', 'sale');
     if (!cert) add('CERTIFICATE_MISSING', 'Cadastre o certificado A1 da empresa para poder emitir. A prévia pode ser consultada.', 'certificate', 'company', 'WARNING');
     const snapshot: NfseSnapshot = { schemaVersion: 1, saleId, saleVersion: sale.version, orderCode: sale.orderCode, generatedAt: new Date().toISOString(), contractVersion: definition.contractId ?? '',
       environment, series: selected ? { id: selected.id, number: selected.seriesNumber, nextNumber: selected.nextNumber.toString(), version: selected.version } : null,

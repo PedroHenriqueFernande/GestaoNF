@@ -75,6 +75,17 @@ test.describe('empresa: anexo do Fator R', () => {
     expect(writes[0].body).toMatchObject({ fatorRAnnex: null });
   });
 
+  test('ME/EPP não vê o campo da alíquota do Simples na empresa e salvar não envia a chave', async ({ page }) => {
+    const writes = await openCompany(page, { profile: { simplesNationalOption: '3', simplesTotalTaxPercent: '6.00' } });
+    await expect(annex(page)).toBeVisible();
+    await expect(page.getByLabel(/Alíquota do Simples/)).toHaveCount(0);
+    await expect(page.getByText('Aparece na nota por exigência da Lei 12.741/2012.')).toHaveCount(0);
+    await annex(page).selectOption('III');
+    await page.getByRole('button', { name: 'Salvar alterações' }).click();
+    await expect.poll(() => writes.length).toBe(1);
+    expect(Object.keys(writes[0].body ?? {})).not.toContain('simplesTotalTaxPercent');
+  });
+
   test('MEI não vê o select', async ({ page }) => {
     await openCompany(page, { profile: { simplesNationalOption: '2' } });
     await expect(page.getByLabel('Opção pelo Simples Nacional')).toHaveValue('2');
@@ -168,11 +179,11 @@ test.describe('calculadora do Fator R: tela', () => {
     await expect(fieldRevenue(page)).toHaveAttribute('aria-describedby', new RegExp(id as string));
   });
 
-  test('acima de R$ 3,6 milhões avisa e não oferece a alíquota', async ({ page }) => {
+  test('acima de R$ 3,6 milhões avisa e não mostra a alíquota para o controle', async ({ page }) => {
     await open(page);
     await calculate(page, '4.000.000,00', '1.000.000,00');
     await expect(result(page)).toContainText('Acima de R$ 3,6 milhões o ISS sai do Simples e a tabela muda em 2027. Confira com o seu contador.');
-    await expect(page.getByRole('button', { name: /Usar .* como alíquota do Simples da empresa/ })).toHaveCount(0);
+    await expect(page.getByText(/Use .* na Alíquota do Simples do controle tributário/)).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Gravar Anexo V como anexo atual/ })).toBeVisible();
   });
 
@@ -181,7 +192,8 @@ test.describe('calculadora do Fator R: tela', () => {
     await calculate(page, '300.000,00', '90.000,00');
     const annexOffer = page.getByRole('button', { name: 'Gravar Anexo III como anexo atual dos serviços do Fator R da empresa' });
     await expect(annexOffer).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Usar 8,08% como alíquota do Simples da empresa' })).toBeVisible();
+    await expect(page.getByText('Use 8,08% na Alíquota do Simples do controle tributário.')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Usar .* como alíquota do Simples/ })).toHaveCount(0);
 
     await annexOffer.click();
     const dialog = page.getByRole('dialog');
@@ -198,19 +210,20 @@ test.describe('calculadora do Fator R: tela', () => {
     await expect(page.getByText('Dados da empresa atualizados.')).toBeVisible();
   });
 
-  test('ofertas: confirmar a alíquota envia só simplesTotalTaxPercent', async ({ page }) => {
+  test('não existe oferta para gravar a alíquota: nenhuma escrita leva simplesTotalTaxPercent', async ({ page }) => {
     const writes = await open(page);
     await calculate(page, '300.000,00', '90.000,00');
-    await page.getByRole('button', { name: 'Usar 8,08% como alíquota do Simples da empresa' }).click();
+    await expect(page.getByRole('button', { name: /Usar .* como alíquota do Simples/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Gravar Anexo III como anexo atual dos serviços do Fator R da empresa' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Confirmar' }).click();
     await expect.poll(() => writes.length).toBe(1);
-    expect(writes[0].body).toEqual({ simplesTotalTaxPercent: '8.08' });
+    expect(writes.every(write => !Object.keys(write.body ?? {}).includes('simplesTotalTaxPercent'))).toBe(true);
   });
 
   test('duplo clique em Confirmar envia uma única escrita', async ({ page }) => {
     const writes = await open(page, { patchDelayMs: 400 });
     await calculate(page, '300.000,00', '90.000,00');
-    await page.getByRole('button', { name: 'Usar 8,08% como alíquota do Simples da empresa' }).click();
+    await page.getByRole('button', { name: 'Gravar Anexo III como anexo atual dos serviços do Fator R da empresa' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Confirmar' }).dblclick();
     await expect(page.getByText('Dados da empresa atualizados.')).toBeVisible();
     expect(writes).toHaveLength(1);
@@ -219,11 +232,11 @@ test.describe('calculadora do Fator R: tela', () => {
   test('falha ao gravar mostra o erro e mantém a oferta', async ({ page }) => {
     const writes = await open(page, { patchStatus: 500 });
     await calculate(page, '300.000,00', '90.000,00');
-    await page.getByRole('button', { name: 'Usar 8,08% como alíquota do Simples da empresa' }).click();
+    await page.getByRole('button', { name: 'Gravar Anexo III como anexo atual dos serviços do Fator R da empresa' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Confirmar' }).click();
     await expect.poll(() => writes.length).toBe(1);
     await expect(page.getByRole('alert').filter({ hasText: /Erro|Não foi possível/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Usar 8,08% como alíquota do Simples da empresa' })).toBeVisible();
+    await expect(page.getByRole('dialog')).toBeVisible();
   });
 
   test('sem company.edit as ofertas somem e aparece o texto de permissão negada', async ({ page }) => {
@@ -232,6 +245,7 @@ test.describe('calculadora do Fator R: tela', () => {
     await expect(result(page)).toContainText('Fator R: 30,00%');
     await expect(page.getByRole('button', { name: /Gravar Anexo|Usar .* como alíquota/ })).toHaveCount(0);
     await expect(page.getByText('Você não tem permissão para realizar essa ação.')).toBeVisible();
+    await expect(page.getByText('Use 8,08% na Alíquota do Simples do controle tributário.')).toBeVisible();
   });
 
   test('MEI não vê as ofertas', async ({ page }) => {
@@ -239,6 +253,7 @@ test.describe('calculadora do Fator R: tela', () => {
     await calculate(page, '300.000,00', '90.000,00');
     await expect(result(page)).toContainText('Fator R: 30,00%');
     await expect(page.getByRole('button', { name: /Gravar Anexo|Usar .* como alíquota/ })).toHaveCount(0);
+    await expect(page.getByText(/na Alíquota do Simples do controle tributário/)).toHaveCount(0);
   });
 
   test('o formulário não grava nada sozinho e os campos são limpos ao voltar', async ({ page }) => {

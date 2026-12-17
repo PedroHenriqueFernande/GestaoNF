@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Building2, ChevronRight, FileBadge, Plus, Save, X } from 'lucide-react';
 import { PERMISSION_DENIED_MESSAGE } from '@gestaonf/permissions';
-import { ApiError, api, type Company, type CompanyInput, type CompanyProfile, type User } from '../../api/client';
+import { api, type Company, type CompanyInput, type CompanyProfile, type User } from '../../api/client';
 import { WorkspaceLayout } from '../../components/WorkspaceLayout';
 import { ActionToast } from '../../components/ActionToast';
 import { CountryOptions } from '../../components/CountryOptions';
@@ -19,22 +19,18 @@ import { CERTIFICATE_MUTATION_KEY, CompanyCertificateControl } from './CompanyCe
 type FormState = Record<keyof CompanyInput, string>;
 type FormKey = keyof FormState;
 type Modal = { mode: 'create' } | { mode: 'edit'; companyId: string } | null;
-const SIMPLES_TOTAL_TAX_HINT = 'Aparece na nota por exigência da Lei 12.741/2012. Não é a alíquota do ISS. Confirme com seu contador se ele usa a alíquota nominal ou a efetiva do último PGDAS-D.';
 const emptyForm: FormState = {
   tradeName: '', legalName: '', taxId: '', email: '', accountingEmail: '', phone: '',
   street: '', number: '', complement: '', district: '', postalCode: '', cityName: '',
   cityIbgeCode: '', stateCode: '', countryCode: 'BR', municipalRegistration: '',
   simplesNationalOption: '',
   simplesIbsCbsRegime: '',
-  simplesTotalTaxPercent: '',
   fatorRAnnex: '',
   nfseEnvironment: 'HOMOLOGATION',
 };
 
 function toForm(company: CompanyProfile): FormState {
-  const form = Object.fromEntries(Object.keys(emptyForm).map((key) => [key, String(company[key as FormKey] ?? '')])) as FormState;
-  // Exibe com vírgula (Spec Alíquota D23); o servidor aceita vírgula ou ponto e normaliza.
-  return { ...form, simplesTotalTaxPercent: company.simplesTotalTaxPercent?.replace('.', ',') ?? '' };
+  return Object.fromEntries(Object.keys(emptyForm).map((key) => [key, String(company[key as FormKey] ?? '')])) as FormState;
 }
 
 function toInput(form: FormState): CompanyInput {
@@ -49,9 +45,9 @@ function toInput(form: FormState): CompanyInput {
     countryCode: form.countryCode, municipalRegistration: optional('municipalRegistration'),
     simplesNationalOption: optional('simplesNationalOption') as CompanyInput['simplesNationalOption'],
     simplesIbsCbsRegime: optional('simplesIbsCbsRegime') as CompanyInput['simplesIbsCbsRegime'],
-    // Só a ME/EPP envia a alíquota; fora dela o PATCH parcial preserva o valor guardado (Spec Alíquota D8, RN8).
-    // O anexo do Fator R também é só da ME/EPP e informativo (Spec Anexo IV D10); o servidor o zera fora dela.
-    ...(form.simplesNationalOption === '3' ? { simplesTotalTaxPercent: optional('simplesTotalTaxPercent'), fatorRAnnex: optional('fatorRAnnex') as CompanyInput['fatorRAnnex'] } : {}),
+    // A Alíquota do Simples não é mais da empresa: mora no controle tributário (Spec Anexo IV D9).
+    // O anexo do Fator R é só da ME/EPP e informativo (Spec Anexo IV D10); o servidor o zera fora dela.
+    ...(form.simplesNationalOption === '3' ? { fatorRAnnex: optional('fatorRAnnex') as CompanyInput['fatorRAnnex'] } : {}),
     nfseEnvironment: form.nfseEnvironment === 'PRODUCTION' ? 'PRODUCTION' : 'HOMOLOGATION',
   };
 }
@@ -218,10 +214,7 @@ export function CompanyPage({ user }: { user: User }) {
   // O erro fica no topo do formulário; a cada falha nova, rola até ele para não passar despercebido.
   useEffect(() => { if (save.error) saveErrorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [save.error]);
 
-  // A validação da alíquota é do servidor (fonte única); a tela mostra a mensagem do próprio campo (M3).
-  const saveError = save.error instanceof ApiError
-    ? save.error.issues.find((issue) => issue.path === 'simplesTotalTaxPercent')?.message ?? save.error.message
-    : save.error instanceof Error ? save.error.message : 'Não foi possível salvar a empresa.';
+  const saveError = save.error instanceof Error ? save.error.message : 'Não foi possível salvar a empresa.';
   return <WorkspaceLayout user={user} companies={companies.data} operationCompanyId={editingId} onboarding={companies.data?.length === 0} supportCompanyId={editingId || undefined} onLogout={() => logout.mutate()} loggingOut={logout.isPending}>
     <main id="workspace-main" className="client-workspace__main company-main" tabIndex={-1}>
       <section className="client-panel company-list-panel" aria-labelledby="company-panel-title">
@@ -266,7 +259,6 @@ export function CompanyPage({ user }: { user: User }) {
             <label className="field"><span>CNPJ</span><input value={form.taxId} onChange={(event) => set('taxId', event.target.value)} placeholder="00.000.000/0000-00" disabled={!editable || save.isPending || !!certificate.data} />{certificate.data && <small className="field-hint">Para alterar, desative primeiro o certificado.</small>}</label>
             {field('legalName', 'Razão social', { placeholder: 'Nome legal da empresa', wide: true })}
             {select('simplesNationalOption', 'Opção pelo Simples Nacional', [['1', '1 - Não optante'], ['2', '2 - MEI'], ['3', '3 - ME/EPP'], ['4', '4 - Optante pendente']])}
-            {form.simplesNationalOption === '3' && field('simplesTotalTaxPercent', 'Alíquota do Simples Nacional (tributos aproximados)', { placeholder: '0,00', inputMode: 'decimal', hint: SIMPLES_TOTAL_TAX_HINT, wide: true })}
             {form.simplesNationalOption === '3' && select('fatorRAnnex', 'Anexo atual dos serviços do Fator R', [['III', 'Anexo III'], ['V', 'Anexo V']], 'Use a calculadora do Fator R em Fiscal para conferir.')}
             {field('email', 'E-mail', { type: 'email', placeholder: 'contato@empresa.com.br' })}
             {field('accountingEmail', 'E-mail contabilidade', { type: 'email', placeholder: 'contabilidade@escritorio.com.br' })}

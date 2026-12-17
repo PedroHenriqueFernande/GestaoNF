@@ -5,6 +5,7 @@ import * as s from '@gestaonf/database/schema';
 import { buildDps, hash, validateFiscalXml } from '../src/fiscal/nfse-contract.js';
 import { readFileSync } from 'node:fs';
 import { nfsePreviewSchema } from '../src/fiscal/nfse.schemas.js';
+import { SIMPLES_TOTAL_TAX_SALE_MESSAGE } from '../src/fiscal/simples-regime.js';
 import { CITY, COMPETENCE, createConfirmedSale, createIsolatedDatabase, createWorld, enableProduction, fiscalServices, newCnpj, preserveFiscalEnv, restoreProduction, sefinStub, seedEmission, setItemsTax, setMeEpp, previewAndEmit, inJob, type SefinRequest, type TestDb, type World } from './nfse-fixtures.js';
 
 let db: TestDb; let drop: () => Promise<void>;
@@ -15,7 +16,7 @@ beforeEach(() => { restoreEnv = preserveFiscalEnv(); });
 afterEach(() => { restoreProduction(); restoreEnv(); });
 
 const SNAPSHOT = { profileName: 'Controle', effectiveFrom: '2026-01-01', issRatePercent: null, inssRatePercent: null, issWithholdingSuggestion: null };
-/** Venda confirmada com o controle do item simulado no `tax_snapshot` (o fixture de venda não resolve controle tributário). */
+/** Venda confirmada com o controle do item simulado no `tax_snapshot` (sobrescreve o que o fixture resolveria, para testar cada combinação). */
 async function saleWithControl(world: World, simplesTotalTaxPercent?: string) {
   const sale = await createConfirmedSale(db, world);
   const snapshot = { ...SNAPSHOT, ...(simplesTotalTaxPercent ? { simplesTotalTaxPercent } : {}) };
@@ -25,18 +26,35 @@ async function saleWithControl(world: World, simplesTotalTaxPercent?: string) {
 const build = (world: World, saleId: string, input: Record<string, unknown> = {}) => fiscalServices(db, world).previews.build(world.company, saleId, input);
 const tag = (snapshot: Awaited<ReturnType<typeof build>>) => buildDps(snapshot, snapshot.groups[0], '1', snapshot.generatedAt).xml;
 
-describe('alíquota do Simples: precedência input > nota substituída > controle do item > empresa (Spec Anexo IV D9, RN12)', () => {
-  it('controle do item vale no lugar da empresa e vai na DPS', async () => {
+describe('alíquota do Simples: precedência input > nota substituída > controle do item > reserva legada (Spec Anexo IV D9, RN12)', () => {
+  it('controle do item vale e vai na DPS', async () => {
     const world = await createWorld(db);
     await setMeEpp(db, world, '6.00');
     const snapshot = await build(world, (await saleWithControl(world, '8.50')).id);
     expect(snapshot.simplesTotalTaxPercent).toBe('8.50');
     expect(tag(snapshot)).toContain('<pTotTribSN>8.50</pTotTribSN>');
   });
-  it('sem controle (ou sem o campo), vale a da empresa', async () => {
+  it('controle sem o campo: vale a reserva legada do item, que só o preenchimento grava', async () => {
     const world = await createWorld(db);
     await setMeEpp(db, world, '6.00');
-    expect((await build(world, (await saleWithControl(world)).id)).simplesTotalTaxPercent).toBe('6.00');
+    const sale = await saleWithControl(world);
+    await db.update(s.saleItems).set({ legacySimplesTotalTaxPercent: '5.00' }).where(eq(s.saleItems.saleId, sale.id));
+    expect((await build(world, sale.id)).simplesTotalTaxPercent).toBe('5.00');
+  });
+  it('controle com o campo vence a reserva legada do item', async () => {
+    const world = await createWorld(db);
+    await setMeEpp(db, world, '6.00');
+    const sale = await saleWithControl(world, '8.50');
+    await db.update(s.saleItems).set({ legacySimplesTotalTaxPercent: '5.00' }).where(eq(s.saleItems.saleId, sale.id));
+    expect((await build(world, sale.id)).simplesTotalTaxPercent).toBe('8.50');
+  });
+  it('controle sem o campo e sem reserva: TOTAL_TAX_REQUIRED, mesmo com a alíquota guardada na empresa', async () => {
+    const world = await createWorld(db);
+    await setMeEpp(db, world, null);
+    await db.update(s.companies).set({ simplesTotalTaxPercent: '6.00' }).where(eq(s.companies.id, world.company));
+    const snapshot = await build(world, (await saleWithControl(world)).id);
+    expect(snapshot.simplesTotalTaxPercent).toBeNull();
+    expect(snapshot.issues).toContainEqual({ code: 'TOTAL_TAX_REQUIRED', message: SIMPLES_TOTAL_TAX_SALE_MESSAGE, field: 'items', target: 'sale', severity: 'ERROR' });
   });
   it('o input da prévia vence o controle', async () => {
     const world = await createWorld(db);
@@ -138,7 +156,8 @@ describe('buildDps com retenção (Task 6.5, RN11, Spec 9)', () => {
 
 describe('retenções na prévia (Task 6.6, RN2 a RN10, D2, D8)', () => {
   const FULL_ADDRESS = { street: 'Rua das Flores', number: '10', district: 'Centro', postalCode: '20040020', cityIbgeCode: CITY, cityName: 'Rio de Janeiro', stateCode: 'RJ' };
-  const TAX = { profileName: 'Retenção', effectiveFrom: '2026-01-01', issRatePercent: '2.5000', inssRatePercent: '11.0000', issWithholdingSuggestion: true };
+  // O controle do item leva a Alíquota do Simples (Spec Anexo IV D9): sem ela a prévia de ME/EPP pede um controle com a alíquota.
+  const TAX = { profileName: 'Retenção', effectiveFrom: '2026-01-01', issRatePercent: '2.5000', inssRatePercent: '11.0000', issWithholdingSuggestion: true, simplesTotalTaxPercent: '6.00' };
   /** ME/EPP, cliente PJ com endereço completo, serviço de vigilância (110201, categoria 14) e controle com ISS 2,50 retido e INSS 11. */
   async function retention(opts: { tax?: Record<string, unknown>; service?: Partial<typeof s.services.$inferInsert>; customer?: Partial<typeof s.customers.$inferInsert> } = {}) {
     const world = await createWorld(db);

@@ -24,7 +24,10 @@ const INSS_ACTIVITY_CODE = '14';
 const FIELD_ISSUE_KEYS = ['issRatePercent', 'inssRatePercent', 'simplesTotalTaxPercent'] as const;
 type FieldIssueKey = (typeof FIELD_ISSUE_KEYS)[number];
 const ISS_WITHHOLDING_HINT = 'O ISS (%) deste controle vai na nota como alíquota do ISS retido.';
-const SIMPLES_TAX_HINT = 'Opcional. Se preenchida, vale no lugar da alíquota da empresa nas vendas que usam este controle.';
+const SIMPLES_TAX_HINT = 'Obrigatória para ME/EPP. Vai na nota como tributos aproximados e é diferente da alíquota do ISS. Confirme o percentual com seu contador.';
+/** Vírgula ou ponto: o servidor recebe sempre o ponto e valida faixa e casas decimais (a tela só mostra a mensagem dele). */
+const decimalFromInput = (text: string) => text.trim().replace(',', '.') || null;
+const decimalToInput = (value: string | null) => value?.replace('.', ',') ?? '';
 const INSS_HINT = 'Retenção de 11% só para serviços do Anexo IV (categoria 14).';
 const INSS_BLOCKED_NOTE = 'A retenção de INSS só se aplica a serviços do Anexo IV.';
 
@@ -87,7 +90,11 @@ export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' 
   const inssError = fieldIssue('inssRatePercent');
   const simplesError = fieldIssue('simplesTotalTaxPercent');
   const issError = fieldIssue('issRatePercent');
-  const onlyFieldIssues = (list: ApiIssue[]) => list.length > 0 && list.every(issue => FIELD_ISSUE_KEYS.includes(issueField(issue) as FieldIssueKey));
+  /** Só a ME/EPP informa a Alíquota do Simples, e só no controle tributário (Spec Anexo IV D9). */
+  const meEpp = profile.data?.simplesNationalOption === '3';
+  /** Só conta como erro de campo o que tem campo na tela: a alíquota do Simples só existe para ME/EPP. Sem o campo, o alerta geral mostra a mensagem. */
+  const fieldVisible = (key: FieldIssueKey) => key !== 'simplesTotalTaxPercent' || meEpp;
+  const onlyFieldIssues = (list: ApiIssue[]) => list.length > 0 && list.every(issue => { const key = issueField(issue) as FieldIssueKey; return FIELD_ISSUE_KEYS.includes(key) && fieldVisible(key); });
   const inssBlocked = !!chosenService && chosenService.simplesActivityCode !== INSS_ACTIVITY_CODE;
   const logout = useMutation({ mutationFn: api.logout, onSuccess: () => { queryClient.clear(); window.location.assign('/Clientes'); } });
   const accessError = [profile.error, series.error, rules.error].find(cause => cause instanceof ApiError && cause.status === 403);
@@ -110,6 +117,8 @@ export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' 
       const causeIssues = cause instanceof ApiError ? cause.issues : [];
       setIssues(causeIssues);
       setFieldOnly(onlyFieldIssues(causeIssues));
+      // A empresa pode ter mudado de enquadramento em outra aba: o servidor exigiu a alíquota que a tela não mostrava. Recarrega a empresa.
+      if (!meEpp && causeIssues.some(issue => issueField(issue) === 'simplesTotalTaxPercent')) void queryClient.invalidateQueries({ queryKey: ['company', companyId] });
       setError(cause instanceof Error ? cause.message : 'Não foi possível salvar. Tente novamente.');
     }
     finally { setBusy(false); }
@@ -137,8 +146,9 @@ export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' 
 
   function saveRule(event: FormEvent) {
     event.preventDefault();
-    // O INSS bloqueado vai como null mesmo que o campo já tenha sido digitado antes de trocar o serviço.
-    const revisionToSend: TaxRevisionInput = { ...revision, inssRatePercent: inssBlocked ? null : revision.inssRatePercent };
+    // O INSS bloqueado vai como null mesmo que o campo já tenha sido digitado antes de trocar o serviço; a alíquota do Simples só vai para ME/EPP.
+    const revisionToSend: TaxRevisionInput = { ...revision, inssRatePercent: inssBlocked ? null : revision.inssRatePercent,
+      simplesTotalTaxPercent: meEpp ? revision.simplesTotalTaxPercent : null };
     void run(async () => {
       if (editingProfile) {
         await api.addTaxRevision(companyId, editingProfile.id, { ...revisionToSend, expectedVersion: editingProfile.version });
@@ -226,24 +236,31 @@ export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' 
             </>}
             <label>Válida a partir de<input type="date" required value={revision.effectiveFrom} onChange={event => setRevision(value => ({ ...value, effectiveFrom: event.target.value }))} /></label>
             <div className="fiscal-form__rates">
-              <label>ISS (%)<input type="number" min="0" max="5" step="0.0001" aria-invalid={issError ? true : undefined} aria-describedby={issError ? `${formId}-iss-error` : undefined}
-                value={revision.issRatePercent ?? ''} onChange={event => { clearIssue('issRatePercent'); setRevision(value => ({ ...value, issRatePercent: event.target.value || null })); }} placeholder="Não sugerir" />
-                {issError && <small id={`${formId}-iss-error`} className="field-error" role="alert">{issError}</small>}</label>
-              <label>INSS (%)<input type="number" min="0" max="11" step="0.0001" disabled={inssBlocked} aria-invalid={inssError ? true : undefined}
-                aria-describedby={[`${formId}-inss-hint`, inssBlocked ? `${formId}-inss-blocked` : null, inssError ? `${formId}-inss-error` : null].filter(Boolean).join(' ')}
-                value={inssBlocked ? '' : revision.inssRatePercent ?? ''} onChange={event => { clearIssue('inssRatePercent'); setRevision(value => ({ ...value, inssRatePercent: event.target.value || null })); }} placeholder="Não sugerir" />
+              <div className="fiscal-field">
+                <label>ISS (%)<input type="text" inputMode="decimal" aria-invalid={issError ? true : undefined} aria-describedby={issError ? `${formId}-iss-error` : undefined}
+                  value={decimalToInput(revision.issRatePercent)} onChange={event => { clearIssue('issRatePercent'); setRevision(value => ({ ...value, issRatePercent: decimalFromInput(event.target.value) })); }} placeholder="Não sugerir" /></label>
+                {issError && <small id={`${formId}-iss-error`} className="field-error" role="alert">{issError}</small>}
+              </div>
+              <div className="fiscal-field">
+                <label>INSS (%)<input type="text" inputMode="decimal" disabled={inssBlocked} aria-invalid={inssError ? true : undefined}
+                  aria-describedby={[`${formId}-inss-hint`, inssBlocked ? `${formId}-inss-blocked` : null, inssError ? `${formId}-inss-error` : null].filter(Boolean).join(' ')}
+                  value={inssBlocked ? '' : decimalToInput(revision.inssRatePercent)} onChange={event => { clearIssue('inssRatePercent'); setRevision(value => ({ ...value, inssRatePercent: decimalFromInput(event.target.value) })); }} placeholder="Não sugerir" /></label>
                 <small id={`${formId}-inss-hint`} className="field-hint">{INSS_HINT}</small>
                 {inssError && <small id={`${formId}-inss-error`} className="field-error" role="alert">{inssError}</small>}
-                {inssBlocked && <small id={`${formId}-inss-blocked`} className="field-hint">{INSS_BLOCKED_NOTE}</small>}</label>
-              <label>Alíquota do Simples (tributos aproximados)<input inputMode="decimal" aria-invalid={simplesError ? true : undefined} aria-describedby={simplesError ? `${formId}-simples-hint ${formId}-simples-error` : `${formId}-simples-hint`} placeholder="Usar a da empresa"
-                value={revision.simplesTotalTaxPercent?.replace('.', ',') ?? ''} onChange={event => { clearIssue('simplesTotalTaxPercent'); setRevision(value => ({ ...value, simplesTotalTaxPercent: event.target.value.trim().replace(',', '.') || null })); }} />
+                {inssBlocked && <small id={`${formId}-inss-blocked`} className="field-hint">{INSS_BLOCKED_NOTE}</small>}
+              </div>
+              {meEpp && <div className="fiscal-field">
+                <label>Alíquota do Simples (tributos aproximados)<input type="text" inputMode="decimal" aria-required="true" aria-invalid={simplesError ? true : undefined}
+                  aria-describedby={simplesError ? `${formId}-simples-hint ${formId}-simples-error` : `${formId}-simples-hint`} placeholder="Ex.: 6,00"
+                  value={decimalToInput(revision.simplesTotalTaxPercent)} onChange={event => { clearIssue('simplesTotalTaxPercent'); setRevision(value => ({ ...value, simplesTotalTaxPercent: decimalFromInput(event.target.value) })); }} /></label>
                 <small id={`${formId}-simples-hint`} className="field-hint">{SIMPLES_TAX_HINT}</small>
-                {simplesError && <small id={`${formId}-simples-error`} className="field-error" role="alert">{simplesError}</small>}</label>
+                {simplesError && <small id={`${formId}-simples-error`} className="field-error" role="alert">{simplesError}</small>}
+              </div>}
             </div>
             <div className="fiscal-field"><label>Retenção do ISS<select aria-describedby={`${formId}-iss-withholding-hint`} value={revision.issWithholdingSuggestion === null ? '' : revision.issWithholdingSuggestion ? 'yes' : 'no'} onChange={event => setRevision(value => ({ ...value, issWithholdingSuggestion: event.target.value === '' ? null : event.target.value === 'yes' }))}><option value="">Não sugerir</option><option value="yes">Sugerir ISS retido</option><option value="no">Sugerir sem retenção</option></select></label>
               <small id={`${formId}-iss-withholding-hint`} className="field-hint">{ISS_WITHHOLDING_HINT}</small></div>
-            <label>Observação<textarea maxLength={2000} rows={2} value={revision.notes ?? ''} onChange={event => setRevision(value => ({ ...value, notes: event.target.value || null }))} /></label>
-            <div className="fiscal-form__actions">{editingProfile && <button type="button" className="button button--secondary" data-workspace-close onClick={cancelRevision}>Cancelar revisão</button>}<button className="button button--primary" disabled={busy}>{editingProfile ? 'Salvar nova revisão' : 'Cadastrar regra'}</button></div>
+            <div className="fiscal-field"><label>Observação<textarea maxLength={2000} rows={2} value={revision.notes ?? ''} onChange={event => setRevision(value => ({ ...value, notes: event.target.value || null }))} /></label></div>
+            <div className="fiscal-form__actions">{editingProfile && <button type="button" className="button button--secondary" data-workspace-close onClick={cancelRevision}>Cancelar revisão</button>}<button className="button button--primary" disabled={busy || profile.isPending}>{editingProfile ? 'Salvar nova revisão' : 'Cadastrar regra'}</button></div>
           </form>
         </section>}
         <section className="fiscal-card"><div className="fiscal-card__head"><h2>Regras cadastradas</h2><button type="button" onClick={() => rules.refetch()} aria-label="Atualizar regras"><RefreshCw size={16} /></button></div>

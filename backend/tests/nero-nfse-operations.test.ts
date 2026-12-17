@@ -60,7 +60,7 @@ describe('emitir_nfse: ensaio (T2)', () => {
     const { world, sale, nero, ctx } = await setup();
     await setMeEpp(env.db, world, null);
     expect(refused(await nero.actions.propose(ctx, [emit(sale.orderCode)]))).toMatchObject({ kind: 'VALIDATION', operation: 'emitir_nfse',
-      message: expect.stringContaining('Informe a Alíquota do Simples Nacional (tributos aproximados) no cadastro da empresa, em Cadastros › Empresa.') });
+      message: expect.stringContaining('Escolha na venda um controle tributário com a Alíquota do Simples Nacional (tributos aproximados).') });
     await setMeEpp(env.db, world, '6.0000');
     proposed(await nero.actions.propose(ctx, [emit(sale.orderCode)]));
   });

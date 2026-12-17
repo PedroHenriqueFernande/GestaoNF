@@ -1,11 +1,12 @@
 import { adminContextDatabaseOf } from './helpers/crm-test-env.js';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as s from '@gestaonf/database/schema';
 import type { DatabaseService } from '../src/database/database.module.js';
 import { addTaxRevisionSchema, createTaxProfileSchema } from '../src/fiscal/fiscal.schemas.js';
 import { SIMPLES_TOTAL_TAX_MESSAGE } from '../src/fiscal/simples-regime.js';
 import { FiscalService } from '../src/fiscal/fiscal.service.js';
-import { COMPETENCE, createIsolatedDatabase, createWorld, type World } from './nfse-fixtures.js';
+import { COMPETENCE, createIsolatedDatabase, createWorld, setMeEpp, type World } from './nfse-fixtures.js';
 
 const REMOVED = ['pisRatePercent', 'cofinsRatePercent', 'csllRatePercent', 'irRatePercent'] as const;
 const revision = { effectiveFrom: '2026-01-01', issRatePercent: '2.0000', inssRatePercent: null, issWithholdingSuggestion: null, notes: null };
@@ -78,6 +79,7 @@ describe('Controle de tributação: alíquota do Simples (Spec Anexo IV D9, 6, 7
   });
   it('resolveTax: o snapshot leva o campo só quando preenchido (a chave de 2026 não muda)', async () => {
     const fiscal = new FiscalService(adminContextDatabaseOf(env.db));
+    await setMeEpp(env.db, world, null); // a alíquota só é gravada para ME/EPP (Spec Anexo IV D9)
     const [service] = (await env.db.insert(s.services).values({ companyId: world.company, name: 'Serviço do controle', nationalTaxCode: '171401' }).returning());
     const withValue = await fiscal.createTaxProfile(world.company, world.owner, createTaxProfileSchema.parse({
       name: 'Com alíquota', scope: 'SERVICE', serviceId: service.id, municipalityIbgeCode: null, isDefault: true, revision: { ...onlySimples, simplesTotalTaxPercent: '8,5', inssRatePercent: '11' } }));
@@ -85,6 +87,7 @@ describe('Controle de tributação: alíquota do Simples (Spec Anexo IV D9, 6, 7
     const resolved = await fiscal.resolveTax(world.company, service.id, COMPETENCE, null);
     expect(resolved?.snapshot).toMatchObject({ profileId: withValue.id, simplesTotalTaxPercent: '8.50' });
     const [other] = (await env.db.insert(s.services).values({ companyId: world.company, name: 'Outro serviço', nationalTaxCode: '171401' }).returning());
+    await env.db.update(s.companies).set({ simplesNationalOption: '2' }).where(eq(s.companies.id, world.company)); // MEI: a revisão sem alíquota é válida
     await fiscal.createTaxProfile(world.company, world.owner, createTaxProfileSchema.parse({
       name: 'Sem alíquota', scope: 'SERVICE', serviceId: other.id, municipalityIbgeCode: null, isDefault: true, revision }));
     const plain = await fiscal.resolveTax(world.company, other.id, COMPETENCE, null);

@@ -861,7 +861,7 @@ describe('migração 0069 (Spec §10)', () => {
     const t = await createTestDatabase('nfse_migration');
     try {
       await t.migrate(69); // para na 0068 (as 69 primeiras, 0000 a 0068; contagem absoluta não muda quando entram migrações novas)
-      // createWorld usa o schema atual (colunas da 0072, da 0074, da 0077, da 0093 e da 0096, permissão da 0072). Para semear no estado da 0068, cria as colunas e afrouxa o CHECK de permissões.
+      // createWorld usa o schema atual (colunas da 0072, da 0074, da 0077, da 0093, da 0096 e da 0097, permissão da 0072). Para semear no estado da 0068, cria as colunas e afrouxa o CHECK de permissões.
       // As colunas saem antes de migrar e o CHECK é recriado pela 0072 com o nome original.
       await t.db.execute(sql`ALTER TABLE companies ADD COLUMN accounting_email varchar(254)`);
       await t.db.execute(sql`ALTER TABLE companies ADD COLUMN simples_total_tax_percent numeric(4,2)`);
@@ -869,7 +869,7 @@ describe('migração 0069 (Spec §10)', () => {
       await t.db.execute(sql`ALTER TABLE services ADD COLUMN operation_indicator_code varchar(6), ADD COLUMN ibs_cbs_class_code varchar(6), ADD COLUMN ibs_cbs_source varchar(8)`);
       await t.db.execute(sql`ALTER TABLE sale_items ADD COLUMN operation_indicator_code_snapshot varchar(6), ADD COLUMN ibs_cbs_class_code_snapshot varchar(6)`);
       await t.db.execute(sql`ALTER TABLE companies ADD COLUMN fator_r_annex varchar(3)`);
-      await t.db.execute(sql`ALTER TABLE sale_items ADD COLUMN inss_rate_percent_override numeric(7,4), ADD COLUMN inss_materials_amount numeric(15,2) DEFAULT '0' NOT NULL, ADD COLUMN inss_equipment_amount numeric(15,2) DEFAULT '0' NOT NULL, ADD COLUMN inss_hospital_cleaning boolean DEFAULT false NOT NULL, ADD COLUMN inss_contract_itemized boolean DEFAULT false NOT NULL`);
+      await t.db.execute(sql`ALTER TABLE sale_items ADD COLUMN inss_rate_percent_override numeric(7,4), ADD COLUMN inss_materials_amount numeric(15,2) DEFAULT '0' NOT NULL, ADD COLUMN inss_equipment_amount numeric(15,2) DEFAULT '0' NOT NULL, ADD COLUMN inss_hospital_cleaning boolean DEFAULT false NOT NULL, ADD COLUMN inss_contract_itemized boolean DEFAULT false NOT NULL, ADD COLUMN legacy_simples_total_tax_percent numeric(4,2)`);
       await t.db.execute(sql`ALTER TABLE account_members DROP CONSTRAINT account_members_permissions_chk`);
       await t.db.execute(sql`ALTER TABLE account_members ADD CONSTRAINT account_members_permissions_chk CHECK (true)`);
       // O resolvedor lê company_plans (0084), que não existe na 0068: versão mínima provisória, removida antes de migrar (Spec Planos 16).
@@ -883,7 +883,7 @@ describe('migração 0069 (Spec §10)', () => {
       await t.db.execute(sql`ALTER TABLE services DROP COLUMN operation_indicator_code, DROP COLUMN ibs_cbs_class_code, DROP COLUMN ibs_cbs_source`);
       await t.db.execute(sql`ALTER TABLE sale_items DROP COLUMN operation_indicator_code_snapshot, DROP COLUMN ibs_cbs_class_code_snapshot`);
       await t.db.execute(sql`ALTER TABLE companies DROP COLUMN fator_r_annex`);
-      await t.db.execute(sql`ALTER TABLE sale_items DROP COLUMN inss_rate_percent_override, DROP COLUMN inss_materials_amount, DROP COLUMN inss_equipment_amount, DROP COLUMN inss_hospital_cleaning, DROP COLUMN inss_contract_itemized`);
+      await t.db.execute(sql`ALTER TABLE sale_items DROP COLUMN inss_rate_percent_override, DROP COLUMN inss_materials_amount, DROP COLUMN inss_equipment_amount, DROP COLUMN inss_hospital_cleaning, DROP COLUMN inss_contract_itemized, DROP COLUMN legacy_simples_total_tax_percent`);
       await t.db.execute(sql`DROP TABLE company_plans`);
       await t.migrate();
       const [row] = await t.db.select({ fiscalSeriesId: s.sales.fiscalSeriesId }).from(s.sales).where(eq(s.sales.id, sale.id));
@@ -1305,14 +1305,14 @@ describe('migração 0074: limpeza do snapshot tributário (Spec Alíquota D25)'
 });
 
 describe('alíquota do Simples na prévia (Spec Alíquota T3)', () => {
-  const M4 = 'Informe a Alíquota do Simples Nacional (tributos aproximados) no cadastro da empresa, em Cadastros › Empresa. Ela é diferente da alíquota do ISS.';
+  const M4 = 'Escolha na venda um controle tributário com a Alíquota do Simples Nacional (tributos aproximados). Cadastre em Fiscal › Controle de tributação.';
 
   it('ME/EPP sem alíquota: TOTAL_TAX_REQUIRED aponta o cadastro (M4, RN5)', async () => {
     const world = await createWorld(db);
     await setMeEpp(db, world, null);
     const sale = await createConfirmedSale(db, world);
     const preview = await fiscalServices(db, world).previews.create(world.company, world.owner, sale.id, randomUUID(), {});
-    expect(preview.issues).toContainEqual({ code: 'TOTAL_TAX_REQUIRED', message: M4, field: 'simplesTotalTaxPercent', target: 'company', severity: 'ERROR' });
+    expect(preview.issues).toContainEqual({ code: 'TOTAL_TAX_REQUIRED', message: M4, field: 'items', target: 'sale', severity: 'ERROR' });
     expect(preview.simplesTotalTaxPercent).toBeNull();
     expect(preview.canEmit).toBe(false);
   });
@@ -1350,14 +1350,14 @@ describe('alíquota do Simples na prévia (Spec Alíquota T3)', () => {
     expect(buildDps(preview, preview.groups[0], '1', preview.generatedAt).xml).toContain('<totTrib><indTotTrib>0</indTotTrib></totTrib>');
   });
 
-  it('mudar o cadastro entre a prévia e a emissão pede outra prévia, sem reserva (RN7, critério 6)', async () => {
+  it('mudar a alíquota do item entre a prévia e a emissão pede outra prévia, sem reserva (RN7, critério 6)', async () => {
     const world = await createWorld(db);
     await setMeEpp(db, world, '6.00');
     const sale = await createConfirmedSale(db, world);
     const services = fiscalServices(db, world);
     const preview = await services.previews.create(world.company, world.owner, sale.id, randomUUID(), {});
     expect(preview.canEmit).toBe(true);
-    await db.update(s.companies).set({ simplesTotalTaxPercent: '7.00' }).where(eq(s.companies.id, world.company));
+    await db.execute(sql`UPDATE sale_items SET tax_snapshot = jsonb_set(tax_snapshot, '{simplesTotalTaxPercent}', '"7.00"') WHERE sale_id = ${sale.id}`);
     await expect(services.issuance.emit(world.company, world.owner, sale.id, preview.id, randomUUID())).rejects.toThrow('Os dados fiscais ou a série mudaram. Gere outra prévia.');
     expect(await db.select().from(s.nfseDps).where(eq(s.nfseDps.companyId, world.company))).toHaveLength(0);
   });
@@ -1405,7 +1405,7 @@ describe('alíquota do Simples no contrato (Spec Alíquota T3, RN10)', () => {
 });
 
 describe('prontidão: alíquota do Simples (Spec Alíquota T5)', () => {
-  const M5 = 'Informe a Alíquota do Simples Nacional (tributos aproximados) no cadastro da empresa, em Cadastros › Empresa.';
+  const M5 = 'Cadastre a Alíquota do Simples Nacional (tributos aproximados) num controle tributário, em Fiscal › Controle de tributação.';
   it('ME/EPP: ERROR sem alíquota e OK com ela; MEI não tem o item', async () => {
     const world = await createWorld(db);
     await setMeEpp(db, world, null);
@@ -1415,7 +1415,7 @@ describe('prontidão: alíquota do Simples (Spec Alíquota T5)', () => {
     expect(result.ready).toBe(false);
     await setMeEpp(db, world, '6.00');
     result = await services.readiness.check(world.company, world.owner);
-    expect(result.checks).toContainEqual({ code: 'TOTAL_TAX', label: 'Alíquota do Simples Nacional', status: 'OK', message: 'Informada: 6,00%.' });
+    expect(result.checks).toContainEqual({ code: 'TOTAL_TAX', label: 'Alíquota do Simples Nacional', status: 'OK', message: 'Cadastrada no controle padrão da empresa inteira: 6,00%.' });
     const mei = await createWorld(db);
     expect((await fiscalServices(db, mei).readiness.check(mei.company, mei.owner)).checks.map(c => c.code)).not.toContain('TOTAL_TAX');
   });
@@ -1738,7 +1738,7 @@ describe('emissão na transação do chamador (Spec Nero NFS-e D12)', () => {
     const services = fiscalServices(db, world);
     await setMeEpp(db, world, null);
     expect(await withRollback(tx => refusal(services.issuance.emitInTx(tx, world.company, world.owner, sale.id, randomUUID()))))
-      .toMatchObject({ status: 422, body: { code: 'NFSE_NOT_READY', message: expect.stringContaining('Informe a Alíquota do Simples Nacional (tributos aproximados) no cadastro da empresa') } });
+      .toMatchObject({ status: 422, body: { code: 'NFSE_NOT_READY', message: expect.stringContaining('Escolha na venda um controle tributário com a Alíquota do Simples Nacional (tributos aproximados)') } });
     await setMeEpp(db, world, '6.0000');
     expect((await withRollback(tx => services.issuance.emitInTx(tx, world.company, world.owner, sale.id, randomUUID()))).kind).toBe('ISSUE');
   });

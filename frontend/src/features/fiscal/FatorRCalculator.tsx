@@ -16,16 +16,15 @@ const MONTHS = Array.from({ length: 12 }, (_, index) => 12 - index);
 
 /** Centésimos de ponto percentual para texto com vírgula: 808 vira "8,08". */
 const percentText = (hundredths: number) => `${Math.floor(hundredths / 100)},${String(hundredths % 100).padStart(2, '0')}`;
-/** O mesmo valor no formato que a API grava: 808 vira "8.08". */
-const percentApi = (hundredths: number) => percentText(hundredths).replace(',', '.');
 const centsText = (cents: bigint) => currency(`${cents / 100n}.${String(cents % 100n).padStart(2, '0')}`);
 
-type Offer = { kind: 'annex'; annex: 'III' | 'V' } | { kind: 'rate'; hundredths: number };
+/** A única oferta de gravação é o anexo; a alíquota do Simples mora no controle tributário e só é mostrada (Spec Anexo IV D9). */
+type Offer = { annex: 'III' | 'V' };
 type Computed = { result: FatorRResult; months: number; rbt12Cents: bigint };
 
 /**
  * Calculadora manual do Fator R (Spec Anexo IV D11, §10). Os dados são digitados; nada é puxado das notas
- * nem gravado sem a confirmação de cada oferta.
+ * nem gravado sem a confirmação da oferta do anexo.
  */
 export function FatorRCalculator({ companyId }: { companyId: string }) {
   const queryClient = useQueryClient();
@@ -112,27 +111,29 @@ export function FatorRCalculator({ companyId }: { companyId: string }) {
         {result?.status === 'NO_REVENUE' && <p>{NO_REVENUE}</p>}
       </div>
       {okResult && computed && <div className="fator-r-result__offers">
-        {company.isSuccess && isMeEpp && (canEdit ? <>
-          <button type="button" className="button button--secondary" onClick={() => setOffer({ kind: 'annex', annex: okResult.annex })}>Gravar Anexo {okResult.annex} como anexo atual dos serviços do Fator R da empresa</button>
-          {rate !== null && <button type="button" className="button button--secondary" onClick={() => setOffer({ kind: 'rate', hundredths: rate })}>Usar {percentText(rate)}% como alíquota do Simples da empresa</button>}
-        </> : <p>{PERMISSION_DENIED_MESSAGE}</p>)}
+        {company.isSuccess && isMeEpp && <>
+          {canEdit
+            ? <button type="button" className="button button--secondary" onClick={() => setOffer({ annex: okResult.annex })}>Gravar Anexo {okResult.annex} como anexo atual dos serviços do Fator R da empresa</button>
+            : <p>{PERMISSION_DENIED_MESSAGE}</p>}
+          {rate !== null && <p>Use {percentText(rate)}% na Alíquota do Simples do controle tributário.</p>}
+        </>}
       </div>}
       {saved && <p className="fiscal-alert fiscal-alert--success" role="status"><ShieldCheck size={17} />{saved}</p>}
       {save.isError && !offer && <p className="fiscal-alert fiscal-alert--error" role="alert"><AlertCircle size={17} />{save.error instanceof Error ? save.error.message : 'Não foi possível salvar. Tente novamente.'}</p>}
     </section>
-    {offer && <OfferDialog offer={offer} currentRate={company.data?.simplesTotalTaxPercent ?? null} currentAnnex={company.data?.fatorRAnnex ?? null}
+    {offer && <OfferDialog offer={offer} currentAnnex={company.data?.fatorRAnnex ?? null}
       busy={save.isPending} error={save.isError ? (save.error instanceof Error ? save.error.message : 'Não foi possível salvar. Tente novamente.') : ''}
       onCancel={() => { if (!save.isPending) { save.reset(); setOffer(null); } }}
       onConfirm={() => {
         if (sending.current) return;
         sending.current = true;
-        save.mutate(offer.kind === 'annex' ? { fatorRAnnex: offer.annex } : { simplesTotalTaxPercent: percentApi(offer.hundredths) });
+        save.mutate({ fatorRAnnex: offer.annex });
       }} />}
   </>;
 }
 
-function OfferDialog({ offer, currentRate, currentAnnex, busy, error, onCancel, onConfirm }: {
-  offer: Offer; currentRate: string | null; currentAnnex: 'III' | 'V' | null; busy: boolean; error: string; onCancel: () => void; onConfirm: () => void;
+function OfferDialog({ offer, currentAnnex, busy, error, onCancel, onConfirm }: {
+  offer: Offer; currentAnnex: 'III' | 'V' | null; busy: boolean; error: string; onCancel: () => void; onConfirm: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -142,10 +143,8 @@ function OfferDialog({ offer, currentRate, currentAnnex, busy, error, onCancel, 
     dialog?.showModal();
     return () => dialog?.close();
   }, []);
-  const title = offer.kind === 'annex' ? `Gravar o Anexo ${offer.annex} na empresa?` : `Usar ${percentText(offer.hundredths)}% como alíquota do Simples?`;
-  const text = offer.kind === 'annex'
-    ? `O anexo atual dos serviços do Fator R da empresa ${currentAnnex ? `passa de Anexo ${currentAnnex} para` : 'passa a ser'} Anexo ${offer.annex}. É um dado informativo: ele não vai na nota.`
-    : `A Alíquota do Simples Nacional (tributos aproximados) da empresa ${currentRate ? `passa de ${currentRate.replace('.', ',')}% para` : 'passa a ser'} ${percentText(offer.hundredths)}%. Ela vale nas próximas notas, exceto nas que usam um controle de tributação com alíquota própria.`;
+  const title = `Gravar o Anexo ${offer.annex} na empresa?`;
+  const text = `O anexo atual dos serviços do Fator R da empresa ${currentAnnex ? `passa de Anexo ${currentAnnex} para` : 'passa a ser'} Anexo ${offer.annex}. É um dado informativo: ele não vai na nota.`;
   return <dialog ref={ref} className="fiscal-series-dialog" aria-labelledby={titleId} aria-describedby={textId} onCancel={event => { event.preventDefault(); onCancel(); }}>
     <h2 id={titleId}>{title}</h2>
     <p id={textId} className="fiscal-series-dialog__hint">{text}</p>

@@ -19,12 +19,14 @@ describe('prompt: notas fiscais', () => {
       expect(text).not.toContain('Ainda não envio o PDF da nota fiscal');
     }
   });
-  it('gravação: lote, justificativa, nunca anunciar o resultado e alíquota no site', () => {
+  it('gravação: lote, justificativa, nunca anunciar o resultado e alíquota do controle no site', () => {
     expect(write).toContain('proponha criar_venda e emitir_nfse com {"$ref": n} no mesmo lote');
     expect(write).toContain('corrigir_nfse, as alterações e emitir_nfse, nessa ordem e no mesmo lote');
     expect(write).toContain('numa frase de 15 a 255 caracteres, só com o que o usuário disse');
     expect(write).toContain('Nunca diga que a nota foi emitida, corrigida ou cancelada.');
-    expect(write).toContain('Cadastros › Empresa');
+    expect(write).toContain('preencher a Alíquota do Simples no controle tributário, em Fiscal › Controle de tributação, no site');
+    expect(write).not.toContain('Cadastros › Empresa, no site');
+    expect(write.split('\n').find(line => line.includes('Alíquota do Simples no controle tributário'))).not.toMatch(/[—–]/);
     expect(readOnly).not.toContain('use cancelar_nfse');
   });
   it('permissão negada cobre a nota; desistir da correção e reconsultar ficam no site', () => {

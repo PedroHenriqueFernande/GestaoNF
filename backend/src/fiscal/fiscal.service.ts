@@ -3,7 +3,8 @@ import { companies, nfseDps, nfseSeries, nfseSeriesAdjustments, nfseTaxProfiles,
 import { and, desc, eq, exists, inArray, lte, ne, or, sql } from 'drizzle-orm';
 import { isForeignKeyViolation, isUniqueViolation } from '../common/validate.js';
 import { DatabaseService } from '../database/database.module.js';
-import type { AddTaxRevisionInput, CreateSeriesInput, CreateTaxProfileInput, EditSeriesInput, SelectSeriesInput, UpdateTaxProfileInput } from './fiscal.schemas.js';
+import { hasTax, type AddTaxRevisionInput, type CreateSeriesInput, type CreateTaxProfileInput, type EditSeriesInput, type SelectSeriesInput, type UpdateTaxProfileInput } from './fiscal.schemas.js';
+import { SIMPLES_TOTAL_TAX_REQUIRED_MESSAGE } from './simples-regime.js';
 import { requireMembershipPermission } from '../permissions/permission-resolver.js';
 
 type Db = DatabaseService['db'] | Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
@@ -207,17 +208,35 @@ export class FiscalService {
         eq(nfseTaxProfiles.isDefault, true)));
   }
 
+  /**
+   * Alíquota do Simples só no controle (Spec Anexo IV D9): obrigatória para ME/EPP (opção 3) e sempre null para as outras opções.
+   * A regra depende da empresa, por isso fica aqui e não no zod. O erro segue o formato de `parseInput`, que a FiscalPage liga ao campo.
+   */
+  private async revisionRates<T extends Parameters<typeof rateValues>[0]>(tx: Db, companyId: string, input: T, simplesPath: string): Promise<T> {
+    const [company] = await tx.select({ option: companies.simplesNationalOption }).from(companies).where(eq(companies.id, companyId)).limit(1);
+    if (company?.option === '3') {
+      if (!input.simplesTotalTaxPercent) {
+        throw new BadRequestException({ message: 'Dados inválidos', errors: [{ path: simplesPath, message: SIMPLES_TOTAL_TAX_REQUIRED_MESSAGE }] });
+      }
+      return input;
+    }
+    const values = { ...input, simplesTotalTaxPercent: null };
+    if (!hasTax(values)) throw new BadRequestException({ message: 'Dados inválidos', errors: [{ path: '', message: 'Informe ao menos uma sugestão tributária' }] });
+    return values;
+  }
+
   async createTaxProfile(companyId: string, userId: string, input: CreateTaxProfileInput) {
     await requireMembershipPermission(this.database.db, userId, companyId, 'fiscal.tax', 'POST /fiscal/tax-profiles', 'write');
     await this.validateService(companyId, input.serviceId);
     try {
       const id = await this.database.db.transaction(async tx => {
+        const revision = await this.revisionRates(tx, companyId, input.revision, 'revision.simplesTotalTaxPercent');
         if (input.isDefault) await this.clearDefault(companyId, input.scope, input.serviceId, input.municipalityIbgeCode, tx);
         const [profile] = await tx.insert(nfseTaxProfiles).values({ companyId, name: input.name, scope: input.scope,
           serviceId: input.serviceId, municipalityIbgeCode: input.municipalityIbgeCode,
           isDefault: input.isDefault, createdByUserId: userId }).returning({ id: nfseTaxProfiles.id });
         await tx.insert(nfseTaxProfileRevisions).values({ companyId, profileId: profile.id,
-          revision: 1, effectiveFrom: input.revision.effectiveFrom, ...rateValues(input.revision), createdByUserId: userId });
+          revision: 1, effectiveFrom: revision.effectiveFrom, ...rateValues(revision), createdByUserId: userId });
         return profile.id;
       });
       return (await this.listTaxProfiles(companyId)).find(profile => profile.id === id)!;
@@ -257,8 +276,9 @@ export class FiscalService {
         const [latest] = await tx.select().from(nfseTaxProfileRevisions).where(and(eq(nfseTaxProfileRevisions.companyId, companyId), eq(nfseTaxProfileRevisions.profileId, id)))
           .orderBy(desc(nfseTaxProfileRevisions.effectiveFrom)).limit(1);
         if (latest && input.effectiveFrom <= latest.effectiveFrom) throw new BadRequestException('A nova vigência deve começar após a última revisão');
+        const rates = await this.revisionRates(tx, companyId, input, 'simplesTotalTaxPercent');
         await tx.insert(nfseTaxProfileRevisions).values({ companyId, profileId: id,
-          revision: (latest?.revision ?? 0) + 1, effectiveFrom: input.effectiveFrom, ...rateValues(input), createdByUserId: userId });
+          revision: (latest?.revision ?? 0) + 1, effectiveFrom: input.effectiveFrom, ...rateValues(rates), createdByUserId: userId });
         await tx.update(nfseTaxProfiles).set({ version: profile.version + 1, updatedAt: new Date() }).where(eq(nfseTaxProfiles.id, id));
       });
       return (await this.listTaxProfiles(companyId)).find(profile => profile.id === id)!;

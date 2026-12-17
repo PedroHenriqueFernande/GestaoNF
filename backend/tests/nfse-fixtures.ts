@@ -6,6 +6,7 @@ import { ALL_PERMISSIONS } from '@gestaonf/permissions';
 import { adminContextDatabaseOf, appDatabaseOf, createTestDatabase, roleClientsOf, type TestDb } from './helpers/crm-test-env.js';
 import { NFSE_ENVIRONMENTS, type NfseEnvironment } from '../src/fiscal/nfse-environments.js';
 import { SalesService } from '../src/sales/sales.service.js';
+import { FiscalService } from '../src/fiscal/fiscal.service.js';
 import type { DatabaseService } from '../src/database/database.module.js';
 import { resolveActor } from '../src/permissions/permission-resolver.js';
 import type { NfseSnapshot } from '../src/fiscal/nfse.types.js';
@@ -56,7 +57,8 @@ export function legacyAdminSalesService(db: TestDb) {
 }
 export function salesService(db: TestDb) {
   const files = { syncSaleInTx: async () => undefined };
-  const fiscal = { resolveTax: async () => null };
+  // Resolve o controle tributário de verdade: a venda criada depois do `setMeEpp` leva a alíquota do controle padrão no tax_snapshot (Spec Anexo IV D9).
+  const fiscal = new FiscalService(appDatabaseOf(db));
   return withActorContext(new SalesService(appDatabaseOf(db), files as never, fiscal as never));
 }
 
@@ -113,12 +115,25 @@ export async function addSeries(db: TestDb, world: World, environment: 'HOMOLOGA
 export async function setCompanyEnvironment(db: TestDb, world: World, environment: 'HOMOLOGATION' | 'PRODUCTION') {
   await db.update(s.companies).set({ nfseEnvironment: environment }).where(eq(s.companies.id, world.company));
 }
-/** Controle tributário do item simulado direto no `tax_snapshot` (o fixture de venda não resolve controle tributário). */
+/** Controle tributário do item simulado direto no `tax_snapshot` (sobrescreve o que o fixture de venda resolveria). */
 export const setItemsTax = (db: TestDb, saleId: string, tax: Record<string, unknown>) =>
   db.execute(sql`UPDATE sale_items SET tax_snapshot = ${JSON.stringify(tax)}::jsonb WHERE sale_id = ${saleId}`);
-/** ME/EPP (opção 3) com a Alíquota do Simples no cadastro (Spec Alíquota D1). */
+/**
+ * ME/EPP (opção 3). Com `simplesTotalTaxPercent`, a Alíquota do Simples fica só no controle tributário (Spec Anexo IV D9): garante um controle
+ * padrão de empresa inteira ativo, vigente desde 2000-01-01, com a alíquota, e grava a reserva legada nos itens que já existem
+ * (o fixture de venda não resolve controle). A empresa não recebe a alíquota; para vendas criadas depois, use `setItemsTax`.
+ */
 export async function setMeEpp(db: TestDb, world: World, simplesTotalTaxPercent: string | null) {
-  await db.update(s.companies).set({ simplesNationalOption: '3', simplesTaxationRegime: '1', simplesTotalTaxPercent }).where(eq(s.companies.id, world.company));
+  await db.update(s.companies).set({ simplesNationalOption: '3', simplesTaxationRegime: '1' }).where(eq(s.companies.id, world.company));
+  if (simplesTotalTaxPercent === null) return;
+  const [existing] = await db.select().from(s.nfseTaxProfiles).where(and(eq(s.nfseTaxProfiles.companyId, world.company), eq(s.nfseTaxProfiles.scope, 'COMPANY'), eq(s.nfseTaxProfiles.isDefault, true), eq(s.nfseTaxProfiles.status, 'ACTIVE')));
+  if (existing) {
+    await db.update(s.nfseTaxProfileRevisions).set({ simplesTotalTaxPercent }).where(eq(s.nfseTaxProfileRevisions.profileId, existing.id));
+  } else {
+    const [profile] = await db.insert(s.nfseTaxProfiles).values({ companyId: world.company, name: 'Padrão', scope: 'COMPANY', isDefault: true, createdByUserId: world.owner }).returning();
+    await db.insert(s.nfseTaxProfileRevisions).values({ companyId: world.company, profileId: profile.id, revision: 1, effectiveFrom: '2000-01-01', simplesTotalTaxPercent, createdByUserId: world.owner });
+  }
+  await db.update(s.saleItems).set({ legacySimplesTotalTaxPercent: simplesTotalTaxPercent }).where(eq(s.saleItems.companyId, world.company));
 }
 const hex = (n: number) => String(n).padStart(64, '0').replace(/0/g, 'a').slice(0, 64);
 

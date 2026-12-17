@@ -34,4 +34,14 @@ describe('ajuda das retenções', () => {
     for (const part of ['Anexo IV', 'alíquota do ISS retido', '0,01% e 5,00%', '0 a 11%']) expect(text, part).toContain(part);
     expect(text).not.toContain('ainda não é emitido');
   });
+  it('a Alíquota do Simples mora só na regra de tributação (Spec Anexo IV D9)', () => {
+    expect(article('empresa')).not.toContain('preencha a **Alíquota do Simples Nacional');
+    expect(article('empresa')).toContain('não fica mais no cadastro da empresa');
+    expect(article('tributacao')).toContain('obrigatória para ME/EPP');
+    expect(article('tributacao')).toContain('não é a alíquota do ISS');
+    expect(article('fator-r')).not.toContain('Usar X% como alíquota');
+    expect(article('fator-r')).toContain('não grava nada');
+    expect(article('emitir-nfse')).toContain('Escolha na venda um controle tributário com a Alíquota do Simples Nacional (tributos aproximados). Cadastre em Fiscal › Controle de tributação.');
+    expect(article('emitir-nfse')).not.toContain('no cadastro da empresa, em Cadastros › Empresa. Ela é diferente');
+  });
 });

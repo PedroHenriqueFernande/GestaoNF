@@ -2,14 +2,15 @@ import { z } from 'zod';
 import { simplesTotalTaxPercentSchema } from './simples-regime.js';
 
 const date = z.iso.date();
-const rate = (max: number) => z.string().regex(/^(?:0|[1-9]\d{0,2})(?:\.\d{1,4})?$/).refine(value => Number(value) <= max).nullable();
+// A tela envia o texto digitado (vírgula já trocada por ponto) e só mostra a mensagem daqui, no campo.
+const rate = (max: number, message: string) => z.string().regex(/^(?:0|[1-9]\d{0,2})(?:\.\d{1,4})?$/, message).refine(value => Number(value) <= max, message).nullable();
 /** O INSS do controle vai de 0 a 11 (IN 2110, art. 110; Spec Anexo IV RN5a). O CHECK do banco continua 0 a 100: revisões antigas seguem legíveis. */
 const inssRate = z.string().regex(/^(?:0|[1-9]\d{0,2})(?:\.\d{1,4})?$/).refine(value => Number(value) <= 11, 'O percentual de INSS vai de 0 a 11.').nullable();
 const numberString = z.string().regex(/^[1-9]\d{0,14}$/);
 const seriesNumber = z.number().int().min(1).max(49999);
 // PIS, COFINS, CSLL e IR não existem no GestãoNF (Spec Alíquota D10): no Simples vão no DAS e não vão na nota.
 const taxFields = {
-  issRatePercent: rate(5),
+  issRatePercent: rate(5, 'O percentual de ISS vai de 0 a 5, com até 4 casas decimais.'),
   inssRatePercent: inssRate,
   issWithholdingSuggestion: z.boolean().nullable(),
   // Alíquota do Simples (tributos aproximados) deste controle (Spec Anexo IV D9): mesma regra e mensagem da empresa.
@@ -17,7 +18,7 @@ const taxFields = {
   simplesTotalTaxPercent: simplesTotalTaxPercentSchema.nullable().default(null),
   notes: z.string().trim().max(2000).nullable(),
 };
-const hasTax = (value: Record<string, unknown>) =>
+export const hasTax = (value: Record<string, unknown>) =>
   Object.keys(taxFields).some(key => key !== 'notes' && value[key] !== null);
 const taxRevision = z.strictObject({ effectiveFrom: date, ...taxFields }).refine(hasTax, 'Informe ao menos uma sugestão tributária');
 

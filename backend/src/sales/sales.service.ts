@@ -150,6 +150,8 @@ export class SalesService {
         ibsCbsClassCodeSnapshot: service.ibsCbsClassCode,
         taxProfileRevisionId: original && item.taxProfileId === undefined ? original.taxProfileRevisionId : tax?.revisionId ?? null,
         taxSnapshot: original && item.taxProfileId === undefined ? original.taxSnapshot : tax?.snapshot ?? null,
+        // Reserva legada (Spec Anexo IV D9): só o preenchimento de transição grava; o app só a copia junto do controle congelado.
+        legacySimplesTotalTaxPercent: original && item.taxProfileId === undefined ? original.legacySimplesTotalTaxPercent : null,
         quantity: item.quantity, unitPrice: item.unitPrice, grossAmount: calculated.grossAmount,
         discountAmount: item.discountAmount, totalAmount: calculated.totalAmount,
         performedOn: item.performedOn === undefined ? original?.performedOn ?? null : item.performedOn,
@@ -535,7 +537,8 @@ export class SalesService {
     }
 
     const keepItems = current.items.length === prepared.itemRows.length && prepared.itemRows.every((row, index) => {
-      const { id: currentId, saleId: _saleId, createdAt: _createdAt, updatedAt: _updatedAt, ...saved } = current.items[index];
+      // `withholdingEstimate` é derivado do detalhe (readDetail), não é coluna: fora da comparação com a linha preparada.
+      const { id: currentId, saleId: _saleId, createdAt: _createdAt, updatedAt: _updatedAt, withholdingEstimate: _estimate, ...saved } = current.items[index];
       return input.items[index].id === currentId && isDeepStrictEqual(row, saved);
     });
     if (!keepItems) {

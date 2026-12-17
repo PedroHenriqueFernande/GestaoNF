@@ -65,16 +65,22 @@ describe('cadastro da empresa (Spec Alíquota T2)', () => {
   const save = (input: unknown) => service.update(world.company, world.owner, updateCompanySchema.parse(input));
   const current = async () => (await service.get(world.company, world.owner)).simplesTotalTaxPercent;
 
-  it('grava com vírgula, devolve normalizado, preserva quando ausente e limpa com null', async () => {
-    await save({ simplesNationalOption: '3', simplesTotalTaxPercent: '6,5' });
-    expect(await current()).toBe('6.50');
-    await save({ phone: '(21) 99999-0000' });
-    expect(await current()).toBe('6.50');
-    await save({ simplesTotalTaxPercent: null });
-    expect(await current()).toBeNull();
+  // Spec Anexo IV D9: a alíquota mora só no controle tributário. A coluna da empresa continua legível (GET) e a tela antiga ainda envia a chave.
+  const setColumn = (value: string | null) => env.db.execute(sql`UPDATE companies SET simples_total_tax_percent = ${value}::numeric WHERE id = ${world.company}`);
+
+  it('descarta a chave enviada pela tela antiga e preserva o valor guardado, que o GET continua devolvendo', async () => {
+    await setColumn('6.00');
+    await save({ simplesNationalOption: '3', simplesTotalTaxPercent: '7,5', phone: '(21) 99999-0000' });
+    expect(await current()).toBe('6.00');
+    expect((await service.get(world.company, world.owner)).phone).toBeTruthy();
+    await save({ simplesTotalTaxPercent: '7,00' }); // só a chave: 200 e nada muda
+    expect(await current()).toBe('6.00');
+    await save({ simplesTotalTaxPercent: null }); // nem limpa
+    expect(await current()).toBe('6.00');
   });
   it('mantém o valor ao trocar de regime (D8, RN8)', async () => {
-    await save({ simplesNationalOption: '3', simplesTotalTaxPercent: '6' });
+    await setColumn('6.00');
+    await save({ simplesNationalOption: '3' });
     await save({ simplesNationalOption: '2' });
     expect(await current()).toBe('6.00');
     await save({ simplesNationalOption: '3' });
@@ -88,7 +94,7 @@ describe('cadastro da empresa (Spec Alíquota T2)', () => {
     }
   });
   it('exige company.edit (D6)', async () => {
-    await save({ simplesTotalTaxPercent: '6.00' });
+    await setColumn('6.00');
     const member = await seedMember(env.db, { accountId: world.actor.accountId, companyId: world.company }, 'COLLABORATOR', ['company.access']);
     await expect(env.db.transaction((tx) => service.updateInTx(tx, world.company, member, { simplesTotalTaxPercent: '7.00' }, 'tool:teste'))).rejects.toBeInstanceOf(ForbiddenException);
     expect(await current()).toBe('6.00');

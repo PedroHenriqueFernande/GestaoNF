@@ -19,7 +19,8 @@
     "r2:check": "tsx scripts/check-r2.ts",
     "email:check": "tsx scripts/check-resend.ts",
     "users:preflight": "tsx scripts/users-preflight.ts",
-    "ibs-cbs:backfill": "tsx scripts/ibs-cbs-backfill.ts"
+    "ibs-cbs:backfill": "tsx scripts/ibs-cbs-backfill.ts",
+    "simples-tax:backfill": "tsx scripts/simples-tax-backfill.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1150.0",

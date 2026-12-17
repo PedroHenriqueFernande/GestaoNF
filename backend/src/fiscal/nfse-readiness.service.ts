@@ -1,6 +1,6 @@
 import { Inject, Injectable, UnprocessableEntityException } from '@nestjs/common';
-import { and, count, eq, isNull } from 'drizzle-orm';
-import { companies, companyFiscalCertificates, nfseSeries, services } from '@gestaonf/database/schema';
+import { and, count, desc, eq, isNull, lte } from 'drizzle-orm';
+import { companies, companyFiscalCertificates, nfseSeries, nfseTaxProfileRevisions, nfseTaxProfiles, services } from '@gestaonf/database/schema';
 import { isValidCnpj } from '../customers/tax-id.js';
 import { DatabaseService } from '../database/database.module.js';
 import { CertificateService } from './certificate.service.js';
@@ -18,6 +18,26 @@ export type ConnectionResult = { ok: boolean; outcome: 'ACCEPTED' | 'REFUSED' | 
 export class NfseReadinessService {
   constructor(@Inject(DatabaseService) private readonly database: DatabaseService,
     @Inject(CertificateService) private readonly certificates: CertificateService, @Inject(NationalNfseClient) private readonly client: NationalNfseClient) {}
+
+  /**
+   * Alíquota do Simples só no controle tributário (Spec Anexo IV D9, §8): olha a revisão vigente hoje dos controles ativos.
+   * Mesma regra de vigência de `FiscalService.taxProfilesOverview` e `resolveTax` (maior effective_from <= hoje); a consulta fica aqui
+   * para a prontidão não depender do FiscalService.
+   */
+  private async checkSimplesTotalTax(company: typeof companies.$inferSelect, add: (code: string, label: string, status: ReadinessCheck['status'], message: string) => void) {
+    const today = new Intl.DateTimeFormat('sv-SE', { timeZone: company.timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const rows = await this.database.db.select({ profileId: nfseTaxProfiles.id, scope: nfseTaxProfiles.scope, isDefault: nfseTaxProfiles.isDefault, simples: nfseTaxProfileRevisions.simplesTotalTaxPercent })
+      .from(nfseTaxProfiles).innerJoin(nfseTaxProfileRevisions, eq(nfseTaxProfileRevisions.profileId, nfseTaxProfiles.id))
+      .where(and(eq(nfseTaxProfiles.companyId, company.id), eq(nfseTaxProfiles.status, 'ACTIVE'), lte(nfseTaxProfileRevisions.effectiveFrom, today)))
+      .orderBy(desc(nfseTaxProfileRevisions.effectiveFrom), desc(nfseTaxProfileRevisions.revision));
+    const current = new Map<string, (typeof rows)[number]>();
+    for (const row of rows) if (!current.has(row.profileId)) current.set(row.profileId, row); // a primeira de cada controle é a vigente
+    const withRate = [...current.values()].flatMap(row => { const rate = normalizeSimplesTotalTax(row.simples); return rate ? [{ ...row, rate }] : []; });
+    const companyDefault = withRate.find(row => row.isDefault && row.scope === 'COMPANY');
+    if (companyDefault) add('TOTAL_TAX', 'Alíquota do Simples Nacional', 'OK', `Cadastrada no controle padrão da empresa inteira: ${formatSimplesTotalTax(companyDefault.rate)}.`);
+    else if (withRate.length) add('TOTAL_TAX', 'Alíquota do Simples Nacional', 'WARNING', 'Nenhum controle padrão da empresa inteira tem a Alíquota do Simples Nacional. Vendas sem um controle com a alíquota não poderão ser emitidas. Confira em Fiscal › Controle de tributação.');
+    else add('TOTAL_TAX', 'Alíquota do Simples Nacional', 'ERROR', 'Cadastre a Alíquota do Simples Nacional (tributos aproximados) num controle tributário, em Fiscal › Controle de tributação.');
+  }
 
   async check(companyId: string, userId: string) {
     await requireMembershipPolicy(this.database.db, userId, companyId, { kind: 'any', keys: ['sales.nfse_issue', 'sales.nfse_edit', 'fiscal.series'] }, 'GET /fiscal/nfse/readiness', 'read');
@@ -48,9 +68,7 @@ export class NfseReadinessService {
     if (company.simplesNationalOption === '3') {
       company.municipalRegistration ? add('COMPANY_IM', 'Inscrição municipal', 'OK', `Informada (${company.municipalRegistration}).`)
         : add('COMPANY_IM', 'Inscrição municipal', 'WARNING', 'Se a empresa possui inscrição municipal, informe o número no cadastro da empresa.');
-      const totalTax = normalizeSimplesTotalTax(company.simplesTotalTaxPercent);
-      totalTax ? add('TOTAL_TAX', 'Alíquota do Simples Nacional', 'OK', `Informada: ${formatSimplesTotalTax(totalTax)}.`)
-        : add('TOTAL_TAX', 'Alíquota do Simples Nacional', 'ERROR', 'Informe a Alíquota do Simples Nacional (tributos aproximados) no cadastro da empresa, em Cadastros › Empresa.');
+      await this.checkSimplesTotalTax(company, add);
       // Spec IBS/CBS 8.4: só aviso. A exigência de verdade está na prévia, para competência a partir de 2027.
       if (company.simplesIbsCbsRegime !== '1') add('IBS_CBS_REGIME', 'Apuração do IBS e da CBS', 'WARNING', 'Informe como a empresa apura o IBS e a CBS em Cadastros › Empresa. É necessário para notas com competência a partir de 01/01/2027.');
     }

@@ -812,6 +812,8 @@ export const saleItems = pgTable(
     inssHospitalCleaning: boolean('inss_hospital_cleaning').default(false).notNull(),
     // Valores de materiais e equipamentos discriminados no contrato (IN RFB 2110, art. 116): com true não há base mínima; com false vale o piso do art. 117.
     inssContractItemized: boolean('inss_contract_itemized').default(false).notNull(),
+    // Reserva legada (Spec Anexo IV D9): só o preenchimento grava; o app só a copia junto do tax_snapshot congelado.
+    legacySimplesTotalTaxPercent: numeric('legacy_simples_total_tax_percent', { precision: 4, scale: 2 }),
     ...timestamps,
   },
   (table) => [
@@ -836,6 +838,7 @@ export const saleItems = pgTable(
     check('sale_items_operation_indicator_code_snapshot_chk', sql`${table.operationIndicatorCodeSnapshot} IS NULL OR ${table.operationIndicatorCodeSnapshot} ~ '^[0-9]{6}$'`),
     check('sale_items_ibs_cbs_class_code_snapshot_chk', sql`${table.ibsCbsClassCodeSnapshot} IS NULL OR ${table.ibsCbsClassCodeSnapshot} ~ '^[0-9]{6}$'`),
     check('sale_items_ibs_cbs_pair_chk', sql`(${table.operationIndicatorCodeSnapshot} IS NULL) = (${table.ibsCbsClassCodeSnapshot} IS NULL)`),
+    check('sale_items_legacy_simples_total_tax_chk', sql`${table.legacySimplesTotalTaxPercent} IS NULL OR (${table.legacySimplesTotalTaxPercent} > 0 AND ${table.legacySimplesTotalTaxPercent} <= 33)`),
     check('sale_items_inss_rate_chk', sql`${table.inssRatePercentOverride} IS NULL OR ${table.inssRatePercentOverride} BETWEEN 0 AND 11`),
     check('sale_items_inss_deductions_chk', sql`${table.inssMaterialsAmount} >= 0 AND ${table.inssEquipmentAmount} >= 0 AND ${table.inssMaterialsAmount} + ${table.inssEquipmentAmount} <= ${table.totalAmount}`),
     check('sale_items_amounts_chk', sql`${table.quantity} > 0 AND ${table.unitPrice} >= 0 AND ${table.grossAmount} = round(${table.quantity} * ${table.unitPrice}, 2) AND ${table.discountAmount} >= 0 AND ${table.discountAmount} <= ${table.grossAmount} AND ${table.totalAmount} = ${table.grossAmount} - ${table.discountAmount}`),

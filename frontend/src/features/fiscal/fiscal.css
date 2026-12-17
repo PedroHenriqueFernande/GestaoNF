@@ -20,13 +20,14 @@
 .fiscal-card__head{display:flex;justify-content:space-between;align-items:center;margin-bottom:13px}
 .fiscal-card__head button{display:grid;place-items:center;width:32px;height:32px;border:1px solid #d4e2e8;border-radius:5px;background:#fff;color:#23566d;cursor:pointer}
 .fiscal-form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px;align-items:end}
-.fiscal-form label{display:grid;gap:6px;color:#294453;font-size:12px;font-weight:650}
+.fiscal-form label{display:grid;gap:6px;align-content:start;color:#294453;font-size:12px;font-weight:650}
 .fiscal-form input:not([type=checkbox]),.fiscal-form select,.fiscal-form textarea{width:100%;min-height:38px;padding:8px 10px;border:1px solid #cbdce4;border-radius:5px;background:#fff;color:#173242;font:inherit;font-weight:450}
 .fiscal-form textarea{resize:vertical}.fiscal-form input:focus-visible,.fiscal-form select:focus-visible,.fiscal-form textarea:focus-visible{outline:2px solid #2c91aa;outline-offset:1px}
 .fiscal-form .fiscal-check{display:flex;align-items:center;gap:8px;min-height:38px}.fiscal-check input{width:16px;height:16px;accent-color:#0a718c}
 .fiscal-form .button{min-height:38px}.fiscal-hint{margin-top:14px!important}.fiscal-hint a{color:#0a6884}
-.fiscal-field{display:grid;gap:6px}
-.fiscal-form--tax{grid-template-columns:repeat(2,minmax(0,1fr))}.fiscal-form__rates{display:grid;grid-column:1/-1;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;padding:16px;border-radius:6px;background:#f3f8fa}
+.fiscal-field{display:grid;gap:6px;align-content:start}
+.fiscal-form--tax{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.fiscal-form--tax .fiscal-check{align-self:end}
+.fiscal-form__rates{display:grid;grid-column:1/-1;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:14px;padding:16px;border-radius:6px;background:#f3f8fa}
 .fiscal-form__actions{display:flex;justify-content:flex-end;gap:9px;grid-column:1/-1}
 .fiscal-list{display:grid;gap:10px}.fiscal-row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;padding:16px;border:1px solid #e2ebef;border-radius:6px;background:#fbfdfd}
 .fiscal-row>div:first-child{display:grid;gap:5px}.fiscal-row strong{font-size:14px}.fiscal-row span,.fiscal-row small{color:#638092;font-size:12px}.fiscal-row__actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px}

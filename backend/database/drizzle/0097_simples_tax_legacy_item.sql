@@ -1,0 +1,3 @@
+-- Spec Anexo IV D9 (revisão de 17/12/2026). Aditiva, sem dados: o preenchimento é um script com gestaonf_system (desvio 11).
+ALTER TABLE "sale_items" ADD COLUMN "legacy_simples_total_tax_percent" numeric(4, 2);--> statement-breakpoint
+ALTER TABLE "sale_items" ADD CONSTRAINT "sale_items_legacy_simples_total_tax_chk" CHECK ("sale_items"."legacy_simples_total_tax_percent" IS NULL OR ("sale_items"."legacy_simples_total_tax_percent" > 0 AND "sale_items"."legacy_simples_total_tax_percent" <= 33));
