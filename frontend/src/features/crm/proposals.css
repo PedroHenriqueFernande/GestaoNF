@@ -21,7 +21,7 @@
 .proposal-filter__title h2,.proposal-ledger h2{color:var(--proposal-ink);font-size:16px;margin:0}
 .proposal-filter form{display:grid;grid-template-columns:minmax(220px,1.5fr) repeat(3,minmax(135px,1fr)) auto;gap:10px;align-items:end}
 .proposal-filter label,.proposal-fields label{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:650;color:var(--proposal-ink)}
-.proposal-filter input,.proposal-filter select,.proposal-fields input,.proposal-fields select{width:100%;height:39px;padding:9px 11px;border:1px solid #c8dae3;border-radius:5px;background:#fff;color:var(--proposal-ink);font:inherit;font-size:13px;outline:0}
+.proposal-filter input,.proposal-filter select,.proposal-fields input,.proposal-fields select{width:100%;height:39px;padding:0 11px;border:1px solid #c8dae3;border-radius:5px;background:#fff;color:var(--proposal-ink);font:inherit;font-size:13px;outline:0}
 .proposal-filter input:focus,.proposal-filter select:focus,.proposal-fields input:focus{border-color:var(--proposal-blue);box-shadow:0 0 0 3px #127ca821}
 .proposal-filter__actions{display:flex;gap:8px;align-items:center}
 .proposal-filter__actions>button:first-child{background:none;border:0;color:var(--proposal-muted);font-size:12px;font-weight:700;cursor:pointer;padding:10px}
