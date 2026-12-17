@@ -150,7 +150,7 @@ export function nfsePreviewPdf(preview: NfsePreview): Promise<Buffer> {
       fields([['Código de tributação nacional / municipal', [group.nationalTaxCode, group.municipalTaxCode].filter(Boolean).join(' / ')], ['Código NBS', group.nbsCode], ['Local da prestação · IBGE', group.municipalityIbgeCode]]);
       note(`Descrição do serviço\n${group.description || '—'}`, 40);
       section('Tributação municipal (ISSQN)');
-      fields([['Tributação prevista', 'Operação sujeita ao ISSQN'], ['Retenção do ISSQN', group.issWithholding ? 'Revisão necessária' : 'Não retido'], ['ISSQN apurado', 'Apurado na autorização']]);
+      fields([['Tributação prevista', 'Operação sujeita ao ISSQN'], ['Retenção do ISSQN', group.issWithholding ? 'Retido pelo tomador' : 'Não retido'], ['ISSQN apurado', 'Apurado na autorização']]);
       section('Tributação federal e IBS/CBS');
       note('Campos calculados e autorizados pelo ambiente nacional serão apresentados no documento fiscal emitido.');
       section('Valor total da NFS-e · prévia');

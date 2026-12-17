@@ -7,6 +7,7 @@ export const NFSE_MESSAGES = {
   CANCEL_DEADLINE: 'O prazo definido pelo município para cancelar esta nota terminou. Solicite a análise fiscal do cancelamento no Portal Nacional da NFS-e.',
   SUBSTITUTION_DEADLINE: 'O prazo definido pelo município para substituir esta nota terminou. Solicite a análise fiscal do cancelamento no Portal Nacional da NFS-e.',
   COMPETENCE_2027_UNSUPPORTED: 'Notas com competência a partir de 01/01/2027 ainda não podem ser emitidas: o GestãoNF está se adequando ao IBS/CBS do Simples Nacional.',
+  ISS_WITHHOLDING_MUNICIPALITY: 'A SEFIN recusou a retenção do ISS: o município não prevê retenção para este serviço ou este cliente. Nada foi emitido. Revise a Retenção do ISS no controle tributário do serviço e emita de novo.',
   NFSE_COMPANY_LOCKED: 'Nota travada, aguarde.',
   PRODUCTION_UNAVAILABLE: 'Emissão de nota real indisponível no momento. Contate o suporte.',
 } as const;

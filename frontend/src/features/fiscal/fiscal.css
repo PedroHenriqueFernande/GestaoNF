@@ -25,6 +25,7 @@
 .fiscal-form textarea{resize:vertical}.fiscal-form input:focus-visible,.fiscal-form select:focus-visible,.fiscal-form textarea:focus-visible{outline:2px solid #2c91aa;outline-offset:1px}
 .fiscal-form .fiscal-check{display:flex;align-items:center;gap:8px;min-height:38px}.fiscal-check input{width:16px;height:16px;accent-color:#0a718c}
 .fiscal-form .button{min-height:38px}.fiscal-hint{margin-top:14px!important}.fiscal-hint a{color:#0a6884}
+.fiscal-field{display:grid;gap:6px}
 .fiscal-form--tax{grid-template-columns:repeat(2,minmax(0,1fr))}.fiscal-form__rates{display:grid;grid-column:1/-1;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;padding:16px;border-radius:6px;background:#f3f8fa}
 .fiscal-form__actions{display:flex;justify-content:flex-end;gap:9px;grid-column:1/-1}
 .fiscal-list{display:grid;gap:10px}.fiscal-row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;padding:16px;border:1px solid #e2ebef;border-radius:6px;background:#fbfdfd}
@@ -107,3 +108,14 @@
 @media(max-width:740px){.xml-delivery__period{grid-template-columns:1fr 1fr}.xml-dialog__body{padding:16px 18px 20px}.xml-history{min-width:520px}}
 .xml-delivery__auto{margin:4px 0 0;color:var(--muted);font-size:13px}
 .xml-delivery__auto a{color:#176B87}
+
+/* Calculadora do Fator R: sem animação */
+.fiscal-form--calculator{grid-template-columns:minmax(0,200px) repeat(2,minmax(0,1fr)) auto}
+.fiscal-form--calculator .field-error,.fiscal-form .field-error{color:#a42d24;font-size:12px;font-weight:500}
+.fiscal-form .field-hint{color:#566d7c;font-size:12px;font-weight:450;line-height:1.4}
+.fiscal-alert--warning{background:#fff7e6;color:#8a5a00}
+.fator-r-result__live{display:grid;gap:12px;margin-top:12px}.fator-r-result__live p{margin:0}
+.fator-r-result__list{display:flex;flex-wrap:wrap;gap:8px 28px;margin:0;padding:0;list-style:none;font-size:14px}
+.fator-r-result__offers{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}.fator-r-result__offers p{margin:0;color:#637c8b;font-size:13px}
+@media(max-width:950px){.fiscal-form--calculator{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.fiscal-form--calculator{grid-template-columns:1fr}}

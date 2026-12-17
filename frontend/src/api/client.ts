@@ -53,12 +53,12 @@ export type CompanyProfile = Company & {
   postalCode: string | null; cityName: string | null; cityIbgeCode: string | null; stateCode: string | null;
   countryCode: string; municipalRegistration: string | null; cnaeCode: string | null;
   simplesNationalOption: '1' | '2' | '3' | '4' | null;
-  simplesTaxationRegime: '1' | '2' | '3' | null; simplesIbsCbsRegime: '1' | '2' | '3' | null; simplesTotalTaxPercent: string | null; caepfCode: string | null;
+  simplesTaxationRegime: '1' | '2' | '3' | null; simplesIbsCbsRegime: '1' | '2' | '3' | null; simplesTotalTaxPercent: string | null; fatorRAnnex: 'III' | 'V' | null; caepfCode: string | null;
   nfseEnvironment: 'HOMOLOGATION' | 'PRODUCTION';
   specialTaxRegime: '0' | '1' | '2' | '3' | '4' | '5' | '6' | '9' | null;
   timezone: string; locale: string; status: 'ACTIVE' | 'INACTIVE'; createdAt: string; updatedAt: string;
 };
-export type CompanyInput = Pick<CompanyProfile, 'tradeName' | 'legalName' | 'taxId' | 'email' | 'accountingEmail' | 'phone' | 'street' | 'number' | 'complement' | 'district' | 'postalCode' | 'cityName' | 'cityIbgeCode' | 'stateCode' | 'countryCode' | 'municipalRegistration' | 'simplesNationalOption'> & Partial<Pick<CompanyProfile, 'simplesIbsCbsRegime' | 'nfseEnvironment' | 'simplesTotalTaxPercent'>>;
+export type CompanyInput = Pick<CompanyProfile, 'tradeName' | 'legalName' | 'taxId' | 'email' | 'accountingEmail' | 'phone' | 'street' | 'number' | 'complement' | 'district' | 'postalCode' | 'cityName' | 'cityIbgeCode' | 'stateCode' | 'countryCode' | 'municipalRegistration' | 'simplesNationalOption'> & Partial<Pick<CompanyProfile, 'simplesIbsCbsRegime' | 'nfseEnvironment' | 'simplesTotalTaxPercent' | 'fatorRAnnex'>>;
 export type Customer = {
   id: string;
   companyId: string;
@@ -144,14 +144,16 @@ export type XmlDelivery = { id: string; createdAt: string; period: string; recip
 export type FiscalSeriesAdjustment = { id: string; oldNextNumber: string; newNextNumber: string;
   reason: string; actorName: string; createdAt: string };
 export type TaxRates = { issRatePercent: string | null; inssRatePercent: string | null; issWithholdingSuggestion: boolean | null };
-export type TaxRevisionInput = TaxRates & { effectiveFrom: string; notes: string | null };
+export type TaxRevisionInput = TaxRates & { effectiveFrom: string; notes: string | null; simplesTotalTaxPercent: string | null };
 export type TaxProfile = { id: string; companyId: string; name: string; scope: 'COMPANY' | 'SERVICE' | 'SERVICE_MUNICIPALITY';
   serviceId: string | null; municipalityIbgeCode: string | null; status: 'ACTIVE' | 'INACTIVE'; isDefault: boolean;
   version: number; revisions: Array<TaxRevisionInput & { id: string; revision: number; createdAt: string }> };
 export type TaxSnapshot = TaxRates & { profileId?: string; profileName: string; effectiveFrom: string };
 export type TaxPreview = { items: Array<{ serviceId: string; taxProfileId?: string | null; revisionId?: string; snapshot?: TaxSnapshot }>;
   municipalityIbgeCode: string | null; notice: string };
-export type SaleItemInput = { serviceId: string; taxProfileId?: string | null; quantity: string; unitPrice: string; discountAmount: string; description?: string | null; performedOn?: string | null };
+/** Retenção de INSS do item (Spec Anexo IV RN13, RN14): a tela sempre envia os cinco campos, porque o rascunho regrava os itens a cada salvamento. */
+export type SaleItemInput = { serviceId: string; taxProfileId?: string | null; quantity: string; unitPrice: string; discountAmount: string; description?: string | null; performedOn?: string | null;
+  inssRatePercent?: string | null; inssMaterialsAmount?: string; inssEquipmentAmount?: string; inssHospitalCleaning?: boolean; inssContractItemized?: boolean };
 export type SaleInstallmentInput = { paymentMethod: PaymentMethod; amount: string } & ({ dueOn: string; receivedOn?: never } | { receivedOn: string; dueOn?: never });
 export type SaleInput = { customerId: string; soldOn: string | null; fiscalSeriesId?: string | null; workOrderNumber?: string | null; notes?: string | null; attachmentIds?: string[]; items: SaleItemInput[]; installments: SaleInstallmentInput[] };
 export type ConfirmedSaleInput = Omit<SaleInput, 'soldOn' | 'items' | 'installments'> & { soldOn: string; items: (SaleItemInput & { id?: string })[]; installments: (SaleInstallmentInput & { id?: string })[] };
@@ -168,7 +170,10 @@ export type SaleInstallment = { id: string; number: number; paycode: string | nu
   paymentStatus: 'DRAFT' | 'PENDING' | 'PAID' | 'OVERDUE'; movements: SaleMovement[] };
 export type SaleItem = { id: string; serviceId: string; position: number; serviceNameSnapshot: string; descriptionSnapshot: string | null;
   quantity: string; unitPrice: string; grossAmount: string; discountAmount: string; totalAmount: string; performedOn: string | null;
-  taxProfileRevisionId: string | null; taxSnapshot: TaxSnapshot | null };
+  taxProfileRevisionId: string | null; taxSnapshot: TaxSnapshot | null; nationalTaxCodeSnapshot?: string | null;
+  inssRatePercentOverride: string | null; inssMaterialsAmount: string; inssEquipmentAmount: string; inssHospitalCleaning: boolean; inssContractItemized: boolean;
+  /** Estimativa calculada pelo servidor (INSS e ISS retidos e valor líquido). A tela nunca recalcula. */
+  withholdingEstimate: { inssAmount: string; issAmount: string; estimatedNet: string } | null };
 export type SaleDetail = Sale & { items: SaleItem[]; installments: SaleInstallment[]; attachments: StoredFile[] | null };
 export type SaleList = { items: SaleListItem[]; total: number; limit: number; offset: number };
 export type SalesOverview = SaleList & { summary: { amount: string; excludesCanceled: boolean }; companyIds: string[] };
@@ -595,7 +600,7 @@ export const api = {
   billingUndoCancel: (planId: string, expectedVersion: number) => request<PlanView>(`/billing/plans/${planId}/undo-cancel`, { method: 'POST', body: json({ expectedVersion }) }),
   company: (companyId: string) => request<CompanyProfile>('/companies/current', {}, { companyId }),
   createCompany: (input: CompanyInput) => request<CompanyProfile>('/companies', { method: 'POST', body: json(input) }),
-  updateCompany: (companyId: string, input: CompanyInput) => request<CompanyProfile>('/companies/current', { method: 'PATCH', body: json(input) }, { companyId }),
+  updateCompany: (companyId: string, input: Partial<CompanyInput>) => request<CompanyProfile>('/companies/current', { method: 'PATCH', body: json(input) }, { companyId }),
   beginCompanyLogoUpload: (companyId: string, input: { mimeType: CompanyLogoMime; sizeBytes: number }, key: string) => request<CompanyLogoUpload>('/companies/current/logo/uploads', { method: 'POST', headers: { 'Idempotency-Key': key }, body: json(input) }, { companyId }),
   completeCompanyLogoUpload: (companyId: string, id: string) => request<CompanyLogoCompletion>(`/companies/current/logo/uploads/${id}/complete`, { method: 'POST', body: '{}' }, { companyId }),
   setCompanyLogo: (companyId: string, logoId: string | null) => request<CompanyProfile>('/companies/current/logo', { method: 'PUT', body: json({ logoId }) }, { companyId }),

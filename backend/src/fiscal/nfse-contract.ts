@@ -8,6 +8,8 @@ import { NFSE_ENVIRONMENTS, type NfseEnvironment } from './nfse-environments.js'
 import type { NfseGroup, NfseSnapshot } from './nfse.types.js';
 import { normalizeSimplesTotalTax } from './simples-regime.js';
 import { isAnnexViiiNbsCode } from './ibs-cbs-tables.js';
+import { rateE4 } from './nfse-withholding.js';
+import { cents } from '../sales/sales-money.js';
 
 // Chave de acesso de 50 posições como a SEFIN de fato gera: o código numérico final vem alfanumérico (ex.: ...00001BZXU5),
 // embora o TSChaveNFSe publicado só aceite dígitos nesse trecho.
@@ -97,6 +99,15 @@ export function buildDps(snapshot: NfseSnapshot, group: NfseGroup, number: strin
   if (subst && (!ACCESS_KEY_PATTERN.test(subst.accessKey) || !['01', '02', '03', '04', '05', '99'].includes(subst.reasonCode) || (subst.reasonCode === '99' && !subst.reasonText))) throw new Error('Dados de substituição inválidos.');
   const substitution = subst ? `<subst>${tag('chSubstda', subst.accessKey)}${tag('cMotivo', subst.reasonCode)}${tag('xMotivo', subst.reasonText)}</subst>` : '';
   const totalTax = totalTaxTag(snapshot);
+  const withholding = group.withholding ?? null;
+  if (withholding && snapshot.simplesOption !== '3') throw new Error('Retenção na NFS-e só para ME/EPP.');
+  const issRate = withholding?.issRatePercent ?? null;
+  // pAliq (TSDec1V2): 2 casas, de 0,01 a 5,00 (LC 116, art. 8º-A).
+  if ((group.issWithholding || issRate) && !(issRate && /^\d\.\d{2}$/.test(issRate) && rateE4(issRate) > 0n && rateE4(issRate) <= 50000n)) throw new Error('Retenção do ISS sem alíquota válida.');
+  if (withholding?.inss && !(cents(withholding.inss.amount) > 0n && cents(withholding.inss.amount) < cents(group.grossAmount))) throw new Error('Retenção de INSS fora do intervalo aceito pela SEFIN.');
+  // tribMun → tribFed → totTrib (XSD 1.01 e 1.02). tpRetISSQN 2 = retido pelo tomador; pAliq só com retenção (E0621, E0625); vRetCP em (0, vServ) (E0699).
+  const tribMun = `<tribMun>${tag('tribISSQN', '1')}${tag('tpRetISSQN', issRate ? '2' : '1')}${issRate ? tag('pAliq', issRate) : ''}</tribMun>`;
+  const tribFed = withholding?.inss ? `<tribFed>${tag('vRetCP', withholding.inss.amount)}</tribFed>` : '';
   const layout = NFSE_ENVIRONMENTS[snapshot.environment].layoutVersion;
   // NT 009 (1.02): finNFSe e indDest obrigatórios e cNBS antes de xDescServ. No 1.01 (NT 004) os dois não existem e cNBS vem depois (D16).
   const nt009 = layout === '1.02';
@@ -108,7 +119,7 @@ export function buildDps(snapshot: NfseSnapshot, group: NfseGroup, number: strin
   const ibsCbsXml = !ibsCbs ? '' : nt009
     ? `<IBSCBS>${tag('cIndOp', ibsCbs.operationIndicatorCode)}<valores><trib>${tag('CST', ibsCbs.cst)}${tag('cClassTrib', ibsCbs.classCode)}</trib></valores></IBSCBS>`
     : `<IBSCBS>${tag('finNFSe', '0')}${tag('cIndOp', ibsCbs.operationIndicatorCode)}${tag('indDest', '0')}<valores><trib><gIBSCBS>${tag('CST', ibsCbs.cst)}${tag('cClassTrib', ibsCbs.classCode)}</gIBSCBS></trib></valores></IBSCBS>`;
-  const xml = `<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="${layout}"><infDPS Id="${id}">${tag('tpAmb', NFSE_ENVIRONMENTS[snapshot.environment].tpAmb)}${tag('dhEmi', fiscalIssuedAt)}${tag('verAplic', 'GestaoNF-1.0')}${tag('serie', String(series.number))}${tag('nDPS', number)}${tag('dCompet', group.competence)}${tag('tpEmit', '1')}${nt009 ? tag('finNFSe', '0') : ''}${tag('cLocEmi', issuer.cityIbgeCode)}${substitution}<prest>${tag('CNPJ', issuer.taxId)}${snapshot.simplesOption === '2' ? '' : tag('IM', issuer.municipalRegistration)}<regTrib>${tag('opSimpNac', snapshot.simplesOption)}${snapshot.simplesOption === '3' ? tag('regApTribSN', snapshot.simplesTaxationRegime) : ''}${tag('regEspTrib', snapshot.specialTaxRegime)}</regTrib></prest><toma>${tag(customer.taxId.length === 11 ? 'CPF' : 'CNPJ', customer.taxId)}${tag('xNome', customer.name)}${address}${tag('email', customer.email)}</toma>${nt009 ? tag('indDest', '0') : ''}<serv><locPrest>${tag('cLocPrestacao', group.municipalityIbgeCode)}</locPrest><cServ>${tag('cTribNac', group.nationalTaxCode)}${snapshot.simplesOption === '2' ? '' : tag('cTribMun', group.municipalTaxCode)}${serviceText}</cServ></serv><valores><vServPrest>${tag('vServ', group.grossAmount)}</vServPrest>${group.discountAmount === '0.00' ? '' : `<vDescCondIncond>${tag('vDescIncond', group.discountAmount)}</vDescCondIncond>`}<trib><tribMun>${tag('tribISSQN', '1')}${tag('tpRetISSQN', '1')}</tribMun><totTrib>${totalTax}</totTrib></trib></valores>${ibsCbsXml}</infDPS></DPS>`;
+  const xml = `<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="${layout}"><infDPS Id="${id}">${tag('tpAmb', NFSE_ENVIRONMENTS[snapshot.environment].tpAmb)}${tag('dhEmi', fiscalIssuedAt)}${tag('verAplic', 'GestaoNF-1.0')}${tag('serie', String(series.number))}${tag('nDPS', number)}${tag('dCompet', group.competence)}${tag('tpEmit', '1')}${nt009 ? tag('finNFSe', '0') : ''}${tag('cLocEmi', issuer.cityIbgeCode)}${substitution}<prest>${tag('CNPJ', issuer.taxId)}${snapshot.simplesOption === '2' ? '' : tag('IM', issuer.municipalRegistration)}<regTrib>${tag('opSimpNac', snapshot.simplesOption)}${snapshot.simplesOption === '3' ? tag('regApTribSN', snapshot.simplesTaxationRegime) : ''}${tag('regEspTrib', snapshot.specialTaxRegime)}</regTrib></prest><toma>${tag(customer.taxId.length === 11 ? 'CPF' : 'CNPJ', customer.taxId)}${tag('xNome', customer.name)}${address}${tag('email', customer.email)}</toma>${nt009 ? tag('indDest', '0') : ''}<serv><locPrest>${tag('cLocPrestacao', group.municipalityIbgeCode)}</locPrest><cServ>${tag('cTribNac', group.nationalTaxCode)}${snapshot.simplesOption === '2' ? '' : tag('cTribMun', group.municipalTaxCode)}${serviceText}</cServ></serv><valores><vServPrest>${tag('vServ', group.grossAmount)}</vServPrest>${group.discountAmount === '0.00' ? '' : `<vDescCondIncond>${tag('vDescIncond', group.discountAmount)}</vDescCondIncond>`}<trib>${tribMun}${tribFed}<totTrib>${totalTax}</totTrib></trib></valores>${ibsCbsXml}</infDPS></DPS>`;
   return { id, xml };
 }
 

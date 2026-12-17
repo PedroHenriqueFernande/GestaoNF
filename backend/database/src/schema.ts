@@ -292,6 +292,8 @@ export const companies = pgTable(
     simplesIbsCbsRegime: varchar('simples_ibs_cbs_regime', { length: 1 }),
     // Alíquota do Simples Nacional (tributos aproximados, pTotTribSN), só usada pela ME/EPP (Spec Alíquota D1).
     simplesTotalTaxPercent: numeric('simples_total_tax_percent', { precision: 4, scale: 2 }),
+    // Anexo atual dos serviços do Fator R (III ou V): informativo, não vai na DPS. Só ME/EPP (Spec Anexo IV D10).
+    fatorRAnnex: varchar('fator_r_annex', { length: 3 }),
     caepfCode: varchar('caepf_code', { length: 14 }),
     specialTaxRegime: varchar('special_tax_regime', { length: 1 }),
     // Tipo de emissão: escolhe o ambiente (e, com ele, a série) usado pela prévia e pela emissão das vendas.
@@ -318,6 +320,7 @@ export const companies = pgTable(
     check('companies_simples_ibs_cbs_chk', sql`${table.simplesIbsCbsRegime} IS NULL OR ${table.simplesIbsCbsRegime} IN ('1','2','3')`),
     // Limite = SIMPLES_TOTAL_TAX_MAX (backend/src/fiscal/simples-regime.ts); o SQL não importa o código.
     check('companies_simples_total_tax_chk', sql`${table.simplesTotalTaxPercent} IS NULL OR (${table.simplesTotalTaxPercent} > 0 AND ${table.simplesTotalTaxPercent} <= 33)`),
+    check('companies_fator_r_annex_chk', sql`${table.fatorRAnnex} IS NULL OR ${table.fatorRAnnex} IN ('III', 'V')`),
     check('companies_nfse_environment_chk', sql`${table.nfseEnvironment} IN ('HOMOLOGATION','PRODUCTION')`),
     check('companies_caepf_chk', sql`${table.caepfCode} IS NULL OR (${table.kind} = 'PF' AND ${table.caepfCode} ~ '^[0-9]{14}$')`),
     check('companies_status_chk', sql`${table.status} IN ('ACTIVE', 'INACTIVE')`),
@@ -795,13 +798,20 @@ export const saleItems = pgTable(
     operationIndicatorCodeSnapshot: varchar('operation_indicator_code_snapshot', { length: 6 }),
     ibsCbsClassCodeSnapshot: varchar('ibs_cbs_class_code_snapshot', { length: 6 }),
     taxProfileRevisionId: uuid('tax_profile_revision_id'),
-    taxSnapshot: jsonb('tax_snapshot').$type<{ profileId?: string; profileName: string; effectiveFrom: string; issRatePercent: string | null; inssRatePercent: string | null; issWithholdingSuggestion: boolean | null }>(),
+    taxSnapshot: jsonb('tax_snapshot').$type<{ profileId?: string; profileName: string; effectiveFrom: string; issRatePercent: string | null; inssRatePercent: string | null; issWithholdingSuggestion: boolean | null; simplesTotalTaxPercent?: string | null }>(),
     quantity: numeric('quantity', { precision: 15, scale: 4 }).notNull(),
     unitPrice: numeric('unit_price', { precision: 15, scale: 2 }).notNull(),
     grossAmount: numeric('gross_amount', { precision: 15, scale: 2 }).notNull(),
     discountAmount: numeric('discount_amount', { precision: 15, scale: 2 }).default('0.00').notNull(),
     totalAmount: numeric('total_amount', { precision: 15, scale: 2 }).notNull(),
     performedOn: date('performed_on'),
+    // Retenção de INSS do item (Spec Anexo IV D4, D5, RN14): campos da venda, preservados a cada salvamento enquanto não forem enviados.
+    inssRatePercentOverride: numeric('inss_rate_percent_override', { precision: 7, scale: 4 }),
+    inssMaterialsAmount: numeric('inss_materials_amount', { precision: 15, scale: 2 }).default('0').notNull(),
+    inssEquipmentAmount: numeric('inss_equipment_amount', { precision: 15, scale: 2 }).default('0').notNull(),
+    inssHospitalCleaning: boolean('inss_hospital_cleaning').default(false).notNull(),
+    // Valores de materiais e equipamentos discriminados no contrato (IN RFB 2110, art. 116): com true não há base mínima; com false vale o piso do art. 117.
+    inssContractItemized: boolean('inss_contract_itemized').default(false).notNull(),
     ...timestamps,
   },
   (table) => [
@@ -826,6 +836,8 @@ export const saleItems = pgTable(
     check('sale_items_operation_indicator_code_snapshot_chk', sql`${table.operationIndicatorCodeSnapshot} IS NULL OR ${table.operationIndicatorCodeSnapshot} ~ '^[0-9]{6}$'`),
     check('sale_items_ibs_cbs_class_code_snapshot_chk', sql`${table.ibsCbsClassCodeSnapshot} IS NULL OR ${table.ibsCbsClassCodeSnapshot} ~ '^[0-9]{6}$'`),
     check('sale_items_ibs_cbs_pair_chk', sql`(${table.operationIndicatorCodeSnapshot} IS NULL) = (${table.ibsCbsClassCodeSnapshot} IS NULL)`),
+    check('sale_items_inss_rate_chk', sql`${table.inssRatePercentOverride} IS NULL OR ${table.inssRatePercentOverride} BETWEEN 0 AND 11`),
+    check('sale_items_inss_deductions_chk', sql`${table.inssMaterialsAmount} >= 0 AND ${table.inssEquipmentAmount} >= 0 AND ${table.inssMaterialsAmount} + ${table.inssEquipmentAmount} <= ${table.totalAmount}`),
     check('sale_items_amounts_chk', sql`${table.quantity} > 0 AND ${table.unitPrice} >= 0 AND ${table.grossAmount} = round(${table.quantity} * ${table.unitPrice}, 2) AND ${table.discountAmount} >= 0 AND ${table.discountAmount} <= ${table.grossAmount} AND ${table.totalAmount} = ${table.grossAmount} - ${table.discountAmount}`),
   ],
 );
@@ -908,6 +920,8 @@ export const nfseTaxProfileRevisions = pgTable('nfse_tax_profile_revisions', {
   issRatePercent: numeric('iss_rate_percent', { precision: 7, scale: 4 }),
   inssRatePercent: numeric('inss_rate_percent', { precision: 7, scale: 4 }),
   issWithholdingSuggestion: boolean('iss_withholding_suggestion'),
+  // Alíquota do Simples (tributos aproximados) deste controle; vale no lugar da da empresa (Spec Anexo IV D9). Mesmo limite de companies_simples_total_tax_chk.
+  simplesTotalTaxPercent: numeric('simples_total_tax_percent', { precision: 5, scale: 2 }),
   notes: text('notes'),
   createdByUserId: uuid('created_by_user_id').notNull().references(() => users.id, { onDelete: 'restrict' }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -919,6 +933,7 @@ export const nfseTaxProfileRevisions = pgTable('nfse_tax_profile_revisions', {
   check('nfse_tax_revisions_revision_chk', sql`${t.revision} > 0`),
   check('nfse_tax_revisions_iss_chk', sql`${t.issRatePercent} IS NULL OR ${t.issRatePercent} BETWEEN 0 AND 5`),
   check('nfse_tax_revisions_inss_chk', sql`${t.inssRatePercent} IS NULL OR ${t.inssRatePercent} BETWEEN 0 AND 100`),
+  check('nfse_tax_profile_revisions_simples_total_tax_chk', sql`${t.simplesTotalTaxPercent} IS NULL OR (${t.simplesTotalTaxPercent} > 0 AND ${t.simplesTotalTaxPercent} <= 33)`),
 ]);
 
 export const nfseDps = pgTable('nfse_dps', {

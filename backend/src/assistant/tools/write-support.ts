@@ -30,8 +30,8 @@ const FIELD_OPTIONS: Record<string, Record<string, string>> = {
     '10': 'Transporte municipal de passageiros (Anexo III)',
     '11': 'Locação e operações sem incidência de ISS (Anexo III)',
     '12': 'Construção civil (Anexo III)',
-    '13': 'Construção civil (Anexo IV)',
-    '14': 'Serviços tributados pelo Anexo IV',
+    '13': 'Construção civil (Anexo IV, não atendido)',
+    '14': 'Serviços tributados pelo Anexo IV (sem construção civil)',
     '90': 'Operações não tributadas',
   },
 };

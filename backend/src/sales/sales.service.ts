@@ -9,6 +9,7 @@ import { DatabaseService } from '../database/database.module.js';
 import { FilesService, publicFile } from '../files/files.service.js';
 import { FiscalService } from '../fiscal/fiscal.service.js';
 import { saleFiscalState } from '../fiscal/sale-fiscal-state.js';
+import { ANNEX_IV_ACTIVITY, checkWithholding, isCustomerAddressComplete } from '../fiscal/nfse-withholding.js';
 import { can, requirePermission, type Actor } from '../permissions/actor.js';
 import { requireMembershipPermission } from '../permissions/permission-resolver.js';
 import { confirmationIssues, installmentsSumMismatchMessage } from './sale-confirmation-rules.js';
@@ -16,6 +17,9 @@ import { requireItemPrice, takeKeptItem, type PricedItem } from './sale-price-po
 import { amount, cents, itemAmounts } from './sales-money.js';
 import { ORDER_CODE_TAKEN, orderCode, paycodes } from './sales-codes.js';
 import { createSaleSchema, initialReceiptSchema, type ConfirmSaleInput, type CreateSaleInput, type ListSalesInput, type ListSalesOverviewInput, type UpdateConfirmedSaleInput, type UpdateSaleInput } from './sales.schemas.js';
+
+/** O percentual do item vai para `numeric(7,4)`: sempre com 4 casas, para a comparação de itens iguais não regravar sem necessidade. */
+const inssRateColumn = (value: string) => { const [whole, fraction = ''] = value.split('.'); return `${whole}.${fraction.padEnd(4, '0')}`; };
 
 export type SalesTx = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
 type FrozenSaleItem = Pick<typeof saleItems.$inferSelect, 'serviceId' | 'serviceNameSnapshot' | 'descriptionSnapshot' | 'unitLabelSnapshot' | 'nationalTaxCodeSnapshot' | 'nbsCodeSnapshot'>;
@@ -118,6 +122,20 @@ export class SalesService {
       const original = 'id' in item && typeof item.id === 'string' ? existing?.itemSnapshots?.get(item.id) : undefined;
       if (original && original.serviceId !== item.serviceId) throw new BadRequestException('Serviço original do item não corresponde ao cadastro');
       if (!policy.trustedPrices) requireItemPrice(policy.actor, item, original ?? takeKeptItem(keptPool, item), service.suggestedUnitPrice, policy.entry);
+      // RN13: só os campos de INSS enviados diferentes do padrão contam (desvio 3); o resto é preservado (RN14).
+      const sentInss = (item.inssRatePercent ?? null) !== null || (item.inssMaterialsAmount ?? '0.00') !== '0.00'
+        || (item.inssEquipmentAmount ?? '0.00') !== '0.00' || item.inssHospitalCleaning === true || item.inssContractItemized === true;
+      if (sentInss && service.simplesActivityCode !== ANNEX_IV_ACTIVITY) throw new BadRequestException('A retenção de INSS só se aplica a serviços do Anexo IV (categoria 14).');
+      const inssFields = {
+        inssRatePercentOverride: item.inssRatePercent === undefined ? original?.inssRatePercentOverride ?? null : item.inssRatePercent === null ? null : inssRateColumn(item.inssRatePercent),
+        inssMaterialsAmount: item.inssMaterialsAmount ?? original?.inssMaterialsAmount ?? '0.00',
+        inssEquipmentAmount: item.inssEquipmentAmount ?? original?.inssEquipmentAmount ?? '0.00',
+        inssHospitalCleaning: item.inssHospitalCleaning ?? original?.inssHospitalCleaning ?? false,
+        inssContractItemized: item.inssContractItemized ?? original?.inssContractItemized ?? false,
+      };
+      // A segunda barreira é o CHECK do banco; a primeira é esta, para a edição nunca virar erro 500 (inclusive quando o total do item muda).
+      if (cents(inssFields.inssMaterialsAmount) + cents(inssFields.inssEquipmentAmount) > cents(calculated.totalAmount))
+        throw new BadRequestException('Materiais e equipamentos não podem passar do valor do serviço.');
       const tax = original && item.taxProfileId === undefined ? null : await this.fiscal.resolveTax(companyId, service.id,
         input.soldOn ?? new Date().toISOString().slice(0, 10), company?.city ?? null, db, item.taxProfileId);
       itemRows.push({
@@ -135,6 +153,7 @@ export class SalesService {
         quantity: item.quantity, unitPrice: item.unitPrice, grossAmount: calculated.grossAmount,
         discountAmount: item.discountAmount, totalAmount: calculated.totalAmount,
         performedOn: item.performedOn === undefined ? original?.performedOn ?? null : item.performedOn,
+        ...inssFields,
       });
     }
     const subtotal = itemRows.reduce((sum, row) => sum + cents(row.grossAmount), 0n);
@@ -308,6 +327,34 @@ export class SalesService {
       : new NotFoundException('Pedido não encontrado');
   }
 
+  /**
+   * Estimativa de retenções por item (Spec Anexo IV §7), pelo mesmo módulo da prévia. Só consulta o que precisa quando algum item
+   * tem retenção; com achado da prévia (cliente, categoria, piso, MEI) a estimativa é nula e a prévia explica o motivo.
+   */
+  private async withholdingEstimates(tx: SalesTx, companyId: string, customerId: string, items: Array<typeof saleItems.$inferSelect>) {
+    const estimates = new Map<string, NonNullable<ReturnType<typeof checkWithholding>['estimate']>>();
+    const hasWithholding = items.some((item) => item.taxSnapshot?.issWithholdingSuggestion || Number(item.taxSnapshot?.inssRatePercent ?? 0) > 0 || item.inssRatePercentOverride !== null);
+    if (!hasWithholding) return estimates;
+    const [[company], [customer], serviceRows] = await Promise.all([
+      tx.select({ option: companies.simplesNationalOption }).from(companies).where(eq(companies.id, companyId)).limit(1),
+      tx.select().from(customers).where(and(eq(customers.companyId, companyId), eq(customers.id, customerId))).limit(1),
+      tx.select({ id: services.id, simplesActivityCode: services.simplesActivityCode, nationalTaxCode: services.nationalTaxCode }).from(services)
+        .where(and(eq(services.companyId, companyId), inArray(services.id, items.map((item) => item.serviceId)))),
+    ]);
+    if (!company || !customer) return estimates;
+    for (const item of items) {
+      const service = serviceRows.find((row) => row.id === item.serviceId);
+      const result = checkWithholding({
+        serviceName: item.serviceNameSnapshot, simplesOption: company.option, simplesActivityCode: service?.simplesActivityCode ?? null,
+        nationalTaxCode: item.nationalTaxCodeSnapshot ?? service?.nationalTaxCode ?? null, grossAmount: item.grossAmount, discountAmount: item.discountAmount,
+        tax: item.taxSnapshot, sale: item,
+        customer: { kind: customer.kind, taxId: customer.taxId, addressComplete: isCustomerAddressComplete(customer) },
+      });
+      if (!result.findings.length && result.estimate) estimates.set(item.id, result.estimate);
+    }
+    return estimates;
+  }
+
   private async readDetail(tx: SalesTx, companyId: string, id: string) {
     const [sale] = await tx.select().from(sales).where(and(eq(sales.companyId, companyId), eq(sales.id, id))).limit(1);
     if (!sale) throw await this.missingSale(tx, companyId, id);
@@ -323,8 +370,9 @@ export class SalesService {
       .orderBy(receivableMovements.recordedAt) : [];
     const today = new Intl.DateTimeFormat('sv-SE', { timeZone: company?.timezone ?? 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
     const { idempotencyKey: _key, requestHash: _hash, ...publicSale } = sale;
+    const withholdingEstimates = await this.withholdingEstimates(tx, companyId, sale.customerId, items);
     return {
-      ...publicSale, items, attachments: attachments.map(publicFile),
+      ...publicSale, items: items.map((item) => ({ ...item, withholdingEstimate: withholdingEstimates.get(item.id) ?? null })), attachments: attachments.map(publicFile),
       installments: installments.map((part) => {
         const receivable = openReceivables.find((entry) => entry.saleInstallmentId === part.id);
         const partMovements = receivable ? movements.filter((entry) => entry.receivableId === receivable.id) : [];

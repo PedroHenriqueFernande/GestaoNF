@@ -22,7 +22,7 @@ import { danfseContent, danfseFlow, danfseMeasure, nfseDocumentPdf } from '../sr
 import { DANFSE, DANFSE_BLOCKS, DANFSE_HEADER } from '../src/fiscal/danfse-layout.js';
 import { NFSE_MESSAGES, withSefinDetail } from '../src/fiscal/nfse-messages.js';
 import { NFSE_ENVIRONMENTS, asNfseEnvironment, environmentConfig, ibsCbsEnabled } from '../src/fiscal/nfse-environments.js';
-import { ALT_SCHEMA_DIR, CITY, enableHomologation, HOMOLOGATION_BASE_URL, PRODUCTION_BASE_URL, TEST_PRODUCTION_HOST, COMPETENCE, emitAndAuthorize, officialNfseResponse, sefinStub, type SefinRequest, inJob, legacyAdminSalesService, accessKey, addSeries, createConfirmedSale, createIsolatedDatabase, createWorld, enableProduction, lookupStub, salesService, seedCancellationEvent, type NationalCall, testCredential, testPfx, fiscalServices, newCnpj, type World, type Sale, previewAndEmit, allowLegacyMultipleServices, seedEmission, setCompanyEnvironment, setMeEpp, preserveFiscalEnv, nfseWorkerOf, saleCancellationService, restoreProduction, withoutProductionPackage, holdCompanyLock, waitForLockWait, saleRowIsFree, type TestDb } from './nfse-fixtures.js';
+import { ALT_SCHEMA_DIR, CITY, enableHomologation, HOMOLOGATION_BASE_URL, PRODUCTION_BASE_URL, TEST_PRODUCTION_HOST, COMPETENCE, emitAndAuthorize, officialNfseResponse, sefinStub, type SefinRequest, inJob, legacyAdminSalesService, accessKey, addSeries, createConfirmedSale, createIsolatedDatabase, createWorld, enableProduction, lookupStub, salesService, seedCancellationEvent, type NationalCall, testCredential, testPfx, fiscalServices, newCnpj, type World, type Sale, previewAndEmit, allowLegacyMultipleServices, seedEmission, setCompanyEnvironment, setMeEpp, preserveFiscalEnv, nfseWorkerOf, saleCancellationService, restoreProduction, withoutProductionPackage, holdCompanyLock, waitForLockWait, saleRowIsFree, setItemsTax as setTaxSnapshot, type TestDb } from './nfse-fixtures.js';
 
 let database: Awaited<ReturnType<typeof createIsolatedDatabase>>;
 let db: TestDb;
@@ -53,6 +53,7 @@ describe('mensagens fixas (D5)', () => {
       CANCEL_DEADLINE: 'O prazo definido pelo município para cancelar esta nota terminou. Solicite a análise fiscal do cancelamento no Portal Nacional da NFS-e.',
       SUBSTITUTION_DEADLINE: 'O prazo definido pelo município para substituir esta nota terminou. Solicite a análise fiscal do cancelamento no Portal Nacional da NFS-e.',
       COMPETENCE_2027_UNSUPPORTED: 'Notas com competência a partir de 01/01/2027 ainda não podem ser emitidas: o GestãoNF está se adequando ao IBS/CBS do Simples Nacional.',
+      ISS_WITHHOLDING_MUNICIPALITY: 'A SEFIN recusou a retenção do ISS: o município não prevê retenção para este serviço ou este cliente. Nada foi emitido. Revise a Retenção do ISS no controle tributário do serviço e emita de novo.',
       NFSE_COMPANY_LOCKED: 'Nota travada, aguarde.',
       PRODUCTION_UNAVAILABLE: 'Emissão de nota real indisponível no momento. Contate o suporte.',
     });
@@ -746,6 +747,18 @@ describe('prazos municipais e transporte de eventos (RF-10, RF-11)', () => {
     const [original] = await db.select().from(s.nfseDocuments).where(eq(s.nfseDocuments.id, document.id));
     expect(original).toMatchObject({ status: 'AUTHORIZED', substitutionReasonCode: '01' });
   });
+  it.each(['E0655', 'E0657'])('%s (município não prevê a retenção do ISS): REJECTED com o texto fixo e o detalhe da SEFIN', async (code) => {
+    const world = await createWorld(db);
+    const sale = await createConfirmedSale(db, world);
+    const services = fiscalServices(db, world, rejecting(code));
+    const emission = await previewAndEmit(services, world, sale.id);
+    const [dps] = await db.select().from(s.nfseDps).where(eq(s.nfseDps.emissionId, emission.id));
+    expect(await inJob(world.company, () => services.processor.process(world.company, dps.id))).toBe('DONE');
+    const current = await dpsRow(db, dps.id);
+    expect(current.status).toBe('REJECTED');
+    expect(current.lastError).toBe(withSefinDetail('ISS_WITHHOLDING_MUNICIPALITY', `${code} — Prazo encerrado`));
+    expect(current.lastError!.split('\n')[0]).toBe(NFSE_MESSAGES.ISS_WITHHOLDING_MUNICIPALITY);
+  });
   it('E0822 no cancelamento: REJECTED com o texto fixo', async () => {
     const world = await createWorld(db);
     const sale = await createConfirmedSale(db, world);
@@ -848,13 +861,15 @@ describe('migração 0069 (Spec §10)', () => {
     const t = await createTestDatabase('nfse_migration');
     try {
       await t.migrate(69); // para na 0068 (as 69 primeiras, 0000 a 0068; contagem absoluta não muda quando entram migrações novas)
-      // createWorld usa o schema atual (colunas da 0072, da 0074, da 0077 e da 0093, permissão da 0072). Para semear no estado da 0068, cria as colunas e afrouxa o CHECK de permissões.
+      // createWorld usa o schema atual (colunas da 0072, da 0074, da 0077, da 0093 e da 0096, permissão da 0072). Para semear no estado da 0068, cria as colunas e afrouxa o CHECK de permissões.
       // As colunas saem antes de migrar e o CHECK é recriado pela 0072 com o nome original.
       await t.db.execute(sql`ALTER TABLE companies ADD COLUMN accounting_email varchar(254)`);
       await t.db.execute(sql`ALTER TABLE companies ADD COLUMN simples_total_tax_percent numeric(4,2)`);
       await t.db.execute(sql`ALTER TABLE users ADD COLUMN auth_version integer DEFAULT 1 NOT NULL`);
       await t.db.execute(sql`ALTER TABLE services ADD COLUMN operation_indicator_code varchar(6), ADD COLUMN ibs_cbs_class_code varchar(6), ADD COLUMN ibs_cbs_source varchar(8)`);
       await t.db.execute(sql`ALTER TABLE sale_items ADD COLUMN operation_indicator_code_snapshot varchar(6), ADD COLUMN ibs_cbs_class_code_snapshot varchar(6)`);
+      await t.db.execute(sql`ALTER TABLE companies ADD COLUMN fator_r_annex varchar(3)`);
+      await t.db.execute(sql`ALTER TABLE sale_items ADD COLUMN inss_rate_percent_override numeric(7,4), ADD COLUMN inss_materials_amount numeric(15,2) DEFAULT '0' NOT NULL, ADD COLUMN inss_equipment_amount numeric(15,2) DEFAULT '0' NOT NULL, ADD COLUMN inss_hospital_cleaning boolean DEFAULT false NOT NULL, ADD COLUMN inss_contract_itemized boolean DEFAULT false NOT NULL`);
       await t.db.execute(sql`ALTER TABLE account_members DROP CONSTRAINT account_members_permissions_chk`);
       await t.db.execute(sql`ALTER TABLE account_members ADD CONSTRAINT account_members_permissions_chk CHECK (true)`);
       // O resolvedor lê company_plans (0084), que não existe na 0068: versão mínima provisória, removida antes de migrar (Spec Planos 16).
@@ -867,6 +882,8 @@ describe('migração 0069 (Spec §10)', () => {
       await t.db.execute(sql`ALTER TABLE users DROP COLUMN auth_version`);
       await t.db.execute(sql`ALTER TABLE services DROP COLUMN operation_indicator_code, DROP COLUMN ibs_cbs_class_code, DROP COLUMN ibs_cbs_source`);
       await t.db.execute(sql`ALTER TABLE sale_items DROP COLUMN operation_indicator_code_snapshot, DROP COLUMN ibs_cbs_class_code_snapshot`);
+      await t.db.execute(sql`ALTER TABLE companies DROP COLUMN fator_r_annex`);
+      await t.db.execute(sql`ALTER TABLE sale_items DROP COLUMN inss_rate_percent_override, DROP COLUMN inss_materials_amount, DROP COLUMN inss_equipment_amount, DROP COLUMN inss_hospital_cleaning, DROP COLUMN inss_contract_itemized`);
       await t.db.execute(sql`DROP TABLE company_plans`);
       await t.migrate();
       const [row] = await t.db.select({ fiscalSeriesId: s.sales.fiscalSeriesId }).from(s.sales).where(eq(s.sales.id, sale.id));
@@ -1245,17 +1262,18 @@ describe('avisos de recusa para quem pediu (RF-18)', () => {
 
 describe('tributos federais na prévia (Spec Alíquota D18, T4)', () => {
   // SQL explícito: o tipo do snapshot muda na Task 3 e o caso do PIS simula dado antigo.
-  const setItemsTax = (saleId: string, tax: Record<string, unknown>) =>
-    db.execute(sql`UPDATE sale_items SET tax_snapshot = ${JSON.stringify(tax)}::jsonb WHERE sale_id = ${saleId}`);
+  const setItemsTax = (saleId: string, tax: Record<string, unknown>) => setTaxSnapshot(db, saleId, tax);
   const base = { profileName: 'Regra', effectiveFrom: '2026-01-01', issRatePercent: null, inssRatePercent: null, issWithholdingSuggestion: null };
 
-  it('INSS maior que zero barra com a mensagem atual', async () => {
+  it('INSS maior que zero em serviço fora da categoria 14 barra com o texto do Anexo IV (Anexo IV, RN3)', async () => {
     const world = await createWorld(db);
+    await setMeEpp(db, world, '6.00'); // MEI não tem retenção (WITHHOLDING_MEI); o caso do INSS é de ME/EPP
     const sale = await createConfirmedSale(db, world);
     await setItemsTax(sale.id, { ...base, inssRatePercent: '11.0000' });
     const preview = await fiscalServices(db, world).previews.create(world.company, world.owner, sale.id, randomUUID(), {});
-    expect(preview.issues).toContainEqual(expect.objectContaining({ code: 'FEDERAL_TAX_UNSUPPORTED',
-      message: 'Confira a regra de Consultoria: os tributos federais destacados precisam de um cenário específico.', target: 'service' }));
+    expect(preview.issues).toContainEqual(expect.objectContaining({ code: 'INSS_RETENTION_ANNEX_IV_ONLY',
+      message: 'A retenção de INSS só se aplica a serviços do Anexo IV (categoria 14). Zere o INSS de Consultoria no controle tributário ou na venda.', target: 'service' }));
+    expect(preview.issues.map(i => i.code)).not.toContain('FEDERAL_TAX_UNSUPPORTED');
     expect(preview.canEmit).toBe(false);
   });
 
@@ -1264,7 +1282,7 @@ describe('tributos federais na prévia (Spec Alíquota D18, T4)', () => {
     const sale = await createConfirmedSale(db, world);
     await setItemsTax(sale.id, { ...base, pisRatePercent: '0.6500', cofinsRatePercent: '3.0000', csllRatePercent: '1.0000', irRatePercent: '1.5000' });
     const preview = await fiscalServices(db, world).previews.create(world.company, world.owner, sale.id, randomUUID(), {});
-    expect(preview.issues.map(i => i.code)).not.toContain('FEDERAL_TAX_UNSUPPORTED');
+    expect(preview.issues.map(i => i.code)).not.toContain('INSS_RETENTION_ANNEX_IV_ONLY');
   });
 });
 

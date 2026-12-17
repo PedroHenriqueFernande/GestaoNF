@@ -113,6 +113,9 @@ export async function addSeries(db: TestDb, world: World, environment: 'HOMOLOGA
 export async function setCompanyEnvironment(db: TestDb, world: World, environment: 'HOMOLOGATION' | 'PRODUCTION') {
   await db.update(s.companies).set({ nfseEnvironment: environment }).where(eq(s.companies.id, world.company));
 }
+/** Controle tributário do item simulado direto no `tax_snapshot` (o fixture de venda não resolve controle tributário). */
+export const setItemsTax = (db: TestDb, saleId: string, tax: Record<string, unknown>) =>
+  db.execute(sql`UPDATE sale_items SET tax_snapshot = ${JSON.stringify(tax)}::jsonb WHERE sale_id = ${saleId}`);
 /** ME/EPP (opção 3) com a Alíquota do Simples no cadastro (Spec Alíquota D1). */
 export async function setMeEpp(db: TestDb, world: World, simplesTotalTaxPercent: string | null) {
   await db.update(s.companies).set({ simplesNationalOption: '3', simplesTaxationRegime: '1', simplesTotalTaxPercent }).where(eq(s.companies.id, world.company));

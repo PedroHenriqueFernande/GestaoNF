@@ -27,7 +27,8 @@ export type PatchArgs = z.output<typeof patchArgs>;
 type Item = SaleDetail['items'][number];
 type Part = SaleDetail['installments'][number];
 export type PatchSource = Pick<SaleDetail, 'status' | 'orderCode' | 'customerId' | 'soldOn' | 'workOrderNumber' | 'notes' | 'fiscalSeriesId'> & {
-  items: Array<Pick<Item, 'id' | 'position' | 'serviceId' | 'quantity' | 'unitPrice' | 'discountAmount' | 'descriptionSnapshot' | 'performedOn'> & { taxSnapshot: { profileId?: string } | null }>;
+  items: Array<Pick<Item, 'id' | 'position' | 'serviceId' | 'quantity' | 'unitPrice' | 'discountAmount' | 'descriptionSnapshot' | 'performedOn'
+    | 'inssRatePercentOverride' | 'inssMaterialsAmount' | 'inssEquipmentAmount' | 'inssHospitalCleaning' | 'inssContractItemized'> & { taxSnapshot: { profileId?: string } | null }>;
   installments: Array<Pick<Part, 'id' | 'number' | 'paymentMethod' | 'amount' | 'dueOn' | 'initialReceivedOn'>>;
 };
 export type PatchMap = { items: Array<{ from: number | null; to: number }>; installments: Array<{ from: number | null; to: number }> };
@@ -94,7 +95,10 @@ export function applySalePatch(before: PatchSource, args: PatchArgs, { canChange
     const fields = { serviceId: item.serviceId, quantity, unitPrice, discountAmount, description: change?.descricao ?? item.descriptionSnapshot };
     items.push(confirmed
       ? { ...fields, id: item.id }
-      : { ...fields, taxProfileId: item.taxSnapshot?.profileId ?? null, performedOn: item.performedOn });
+      // RN14: o rascunho é regravado a cada salvamento; o Nero não altera o INSS (D15), então reenvia os cinco campos guardados.
+      : { ...fields, taxProfileId: item.taxSnapshot?.profileId ?? null, performedOn: item.performedOn,
+        inssRatePercent: item.inssRatePercentOverride, inssMaterialsAmount: item.inssMaterialsAmount, inssEquipmentAmount: item.inssEquipmentAmount,
+        inssHospitalCleaning: item.inssHospitalCleaning, inssContractItemized: item.inssContractItemized });
     map.items.push({ from: item.position, to: items.length });
   }
   for (const added of args.itens?.incluir ?? []) {

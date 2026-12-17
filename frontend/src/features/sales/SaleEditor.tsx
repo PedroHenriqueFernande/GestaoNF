@@ -8,10 +8,11 @@ import { api, ApiError, type ApiIssue, type Company, type ConfirmedSaleInput, ty
 import { CustomerForm } from '../customers/CustomerForm';
 import { CustomerLookup, customerLookupKey, type CustomerChoice } from '../customers/CustomerLookup';
 import { ServiceCreateModal } from '../services/ServiceCreateModal';
+import { SaleInssRow } from './SaleInssRow';
 import { SaleDropdown } from './SaleDropdown';
 import { SaleAttachments } from '../files/SaleAttachments';
 import { usePermissions, WorkspaceAccessRevoked } from '../permissions/usePermissions';
-import { blockSignKeys, discountCents, discountPercent, fieldIds, fixed, grossCents, lineTotalCents, money, serverFieldId, today, toDraftRequest, unsigned, type DraftRequest, type ItemLine, type PaymentLine } from './sale-draft';
+import { blockSignKeys, discountCents, discountPercent, fieldIds, fixed, grossCents, inssFields, inssPayload, lineMatchesSaved, lineTotalCents, money, NO_INSS, serverFieldId, today, toDraftRequest, trimRate, unsigned, type DraftRequest, type ItemLine, type PaymentLine } from './sale-draft';
 import { SaleDiscardDialog } from './SaleDiscardDialog';
 import { saleActions } from './sale-permissions';
 import { LEAVE_MESSAGE, useSaleAutosave, type SaveState } from './useSaleAutosave';
@@ -95,7 +96,9 @@ export function SaleEditor({ companyId, companies, draft, userId, onCompanyChang
   const [serviceOpen, setServiceOpen] = useState(false);
   const [serviceCreateOpen, setServiceCreateOpen] = useState(false);
   const [serviceHighlight, setServiceHighlight] = useState<number | null>(null);
-  const [items, setItems] = useState<ItemLine[]>(draft?.items.map((item) => ({ key: crypto.randomUUID(), id: item.id, serviceId: item.serviceId, name: item.serviceNameSnapshot, taxProfileId: draft.status === 'DRAFT' ? item.taxSnapshot?.profileId ?? null : undefined, taxSnapshot: item.taxSnapshot, description: item.descriptionSnapshot, performedOn: item.performedOn, quantity: item.quantity, unitPrice: item.unitPrice, discountAmount: item.discountAmount, discountPercent: discountPercent(item.discountAmount, Math.round(Number(item.grossAmount) * 100)), discountBasis: 'AMOUNT', referencePrice: item.unitPrice, referenceDiscount: { amount: item.discountAmount, quantity: item.quantity } })) ?? []);
+  const [items, setItems] = useState<ItemLine[]>(draft?.items.map((item) => ({ key: crypto.randomUUID(), id: item.id, serviceId: item.serviceId, name: item.serviceNameSnapshot, taxProfileId: draft.status === 'DRAFT' ? item.taxSnapshot?.profileId ?? null : undefined, taxSnapshot: item.taxSnapshot, description: item.descriptionSnapshot, performedOn: item.performedOn, quantity: item.quantity, unitPrice: item.unitPrice, discountAmount: item.discountAmount, discountPercent: discountPercent(item.discountAmount, Math.round(Number(item.grossAmount) * 100)), discountBasis: 'AMOUNT', referencePrice: item.unitPrice, referenceDiscount: { amount: item.discountAmount, quantity: item.quantity },
+    inssRatePercent: trimRate(item.inssRatePercentOverride), inssMaterialsAmount: item.inssMaterialsAmount ?? NO_INSS.inssMaterialsAmount, inssEquipmentAmount: item.inssEquipmentAmount ?? NO_INSS.inssEquipmentAmount,
+    inssHospitalCleaning: item.inssHospitalCleaning ?? false, inssContractItemized: item.inssContractItemized ?? false, nationalTaxCode: item.nationalTaxCodeSnapshot ?? null })) ?? []);
   const [selectedTaxProfileId, setSelectedTaxProfileId] = useState<string>(() => {
     const profiles = new Set(draft?.items.map(item => item.taxSnapshot?.profileId ?? '') ?? []);
     return profiles.size > 1 ? '__mixed__' : [...profiles][0] ?? '';
@@ -140,9 +143,14 @@ export function SaleEditor({ companyId, companies, draft, userId, onCompanyChang
   const selectedRuleUnavailable = !taxRules.isPending && !companyProfile.isPending && (confirmedEdit
     ? items.length > 0 && selectedRuleMissing && (ruleChanged || items.some(line => !line.id))
     : items.some(line => line.taxProfileId && !currentRules.some(rule => rule.id === line.taxProfileId && appliesToService(rule, line.serviceId))));
+  const serviceById = new Map((services.data?.items ?? []).map(service => [service.id, service]));
+  /** Categoria conhecida da linha (a do serviço escolhido na tela ou a da lista carregada); `undefined` enquanto desconhecida. */
+  const activityOf = (line: ItemLine) => line.simplesActivityCode !== undefined ? line.simplesActivityCode : serviceById.get(line.serviceId)?.simplesActivityCode;
+  /** RN13: serviço conhecido fora da categoria 14 nunca leva INSS; os padrões vão no lugar de qualquer valor gravado antes (o servidor limpa). */
+  const sentItems = items.map(line => { const activity = activityOf(line); return activity !== undefined && activity !== '14' ? { ...line, ...NO_INSS } : line; });
   const draftRequest: DraftRequest = confirmedEdit ? { kind: 'empty' } : toDraftRequest({ customerId, soldOn, workOrderNumber, notes,
     ...(draft ? { fiscalSeriesId: draft.fiscalSeriesId } : {}),
-    ...(canAttach ? { attachmentIds: attachments.map(file => file.id) } : {}), items, payments, taxRuleInvalid: selectedRuleUnavailable }, { saved: savedSale, canReceive });
+    ...(canAttach ? { attachmentIds: attachments.map(file => file.id) } : {}), items: sentItems, payments, taxRuleInvalid: selectedRuleUnavailable }, { saved: savedSale, canReceive });
   const autosave = useSaleAutosave({ enabled: !confirmedEdit, companyId, initial: draft?.status === 'DRAFT' ? draft : null, request: draftRequest,
     onSaved: sale => { setSavedSale(sale); onDraftSaved(sale); },
     onDiscovered: sale => { setSavedSale(sale); onDraftSaved(sale); }, onGone, onLocked });
@@ -150,6 +158,27 @@ export function SaleEditor({ companyId, companies, draft, userId, onCompanyChang
   const fieldKeys = { itemKeys: items.map(line => line.key), paymentKeys: payments.filter(line => line.touched || line.id).map(line => line.key) };
   const numberValue = (value: string) => confirmedEdit ? value : unsigned(value);
   const numberKeys = confirmedEdit ? undefined : blockSignKeys;
+  function patchItem(key: string, patch: Partial<ItemLine>, immediately = false) {
+    if (immediately) autosave.now();
+    setItems(current => current.map(entry => entry.key === key ? { ...entry, ...patch } : entry));
+  }
+  /** O que o servidor já gravou para a linha: no "Editar venda", o item pelo id; no rascunho, o item da mesma posição e serviço. */
+  const savedItemFor = (line: ItemLine, index: number) => confirmedEdit ? draft?.items.find(item => item.id === line.id)
+    : savedSale?.items[index]?.serviceId === line.serviceId ? savedSale.items[index] : undefined;
+  const hasInssValues = (line: ItemLine) => line.inssRatePercent !== null || Number(line.inssMaterialsAmount || 0) !== 0 || Number(line.inssEquipmentAmount || 0) !== 0 || line.inssHospitalCleaning || line.inssContractItemized;
+  /** A linha de INSS aparece só na categoria 14; com a categoria ainda desconhecida, valores já gravados no item não ficam escondidos. */
+  const showsInss = (line: ItemLine) => activityOf(line) === '14' || (activityOf(line) === undefined && hasInssValues(line));
+  /** Percentual do controle tributário da linha (o do servidor depois de salvar; antes, o da regra escolhida). Só leitura, sem conta. */
+  function inheritedInssRate(line: ItemLine, saved: SaleDetail['items'][number] | undefined) {
+    if (saved) return saved.taxSnapshot?.inssRatePercent ?? null;
+    const rule = taxRules.data?.find(entry => entry.id === line.taxProfileId);
+    const revision = rule?.revisions.filter(entry => entry.effectiveFrom <= competence).sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0];
+    return revision?.inssRatePercent ?? line.taxSnapshot?.inssRatePercent ?? null;
+  }
+  const inssRateError = (line: ItemLine) => {
+    const result = inssFields(line);
+    return 'issue' in result && result.issue.fieldId === fieldIds.inssRate(line.key) ? 'O percentual de INSS vai de 0 a 11.' : null;
+  };
   function focusField(id: string | null) { if (id) document.getElementById(id)?.focus(); }
   function changePayment(key: string, patch: Partial<PaymentLine>, immediately = false) {
     if (immediately) autosave.now();
@@ -196,7 +225,7 @@ export function SaleEditor({ companyId, companies, draft, userId, onCompanyChang
 
   function chooseService(service: Service) {
     setSelectedService(service);
-    setServiceDraft({ key: crypto.randomUUID(), serviceId: service.id, name: service.name, taxProfileId: selectedTaxProfileId && selectedTaxProfileId !== '__mixed__' ? selectedTaxProfileId : null, quantity: '1', unitPrice: service.suggestedUnitPrice ?? '0.00', discountAmount: '0.00', discountPercent: '0.00', discountBasis: 'AMOUNT', referencePrice: service.suggestedUnitPrice ?? null, referenceDiscount: null });
+    setServiceDraft({ key: crypto.randomUUID(), serviceId: service.id, name: service.name, taxProfileId: selectedTaxProfileId && selectedTaxProfileId !== '__mixed__' ? selectedTaxProfileId : null, quantity: '1', unitPrice: service.suggestedUnitPrice ?? '0.00', discountAmount: '0.00', discountPercent: '0.00', discountBasis: 'AMOUNT', referencePrice: service.suggestedUnitPrice ?? null, referenceDiscount: null, ...NO_INSS, simplesActivityCode: service.simplesActivityCode, nationalTaxCode: service.nationalTaxCode });
     setServiceInput(service.name);
     setServiceTerm('');
     setServiceOpen(false);
@@ -258,6 +287,9 @@ export function SaleEditor({ companyId, companies, draft, userId, onCompanyChang
     if (selectedRuleUnavailable) {
       setError({ message: 'A regra tributária selecionada não atende todos os serviços desta venda. Escolha outra regra ou Sem regra.', section: 'sale-identity-section' }); return;
     }
+    if (sentItems.some((line) => 'issue' in inssFields(line))) {
+      setError({ message: 'Revise o percentual de INSS, os materiais e os equipamentos dos serviços.', section: 'sale-services-section' }); return;
+    }
     if (items.some((line) => !validItem(line))) {
       setError({ message: 'Revise as quantidades, os valores e os descontos dos serviços.', section: 'sale-services-section' }); return;
     }
@@ -275,7 +307,7 @@ export function SaleEditor({ companyId, companies, draft, userId, onCompanyChang
     }
     const payload: ConfirmedSaleInput = {
       customerId, soldOn, workOrderNumber: workOrderNumber.trim() || null, notes: notes.trim() || null, ...(canAttach ? { attachmentIds: attachments.map((file) => file.id) } : {}),
-      items: items.map((line) => ({ ...(line.id ? { id: line.id } : {}), serviceId: line.serviceId, ...(line.taxProfileId !== undefined ? { taxProfileId: line.taxProfileId } : {}), quantity: fixed(line.quantity, 4) ?? '', unitPrice: fixed(line.unitPrice, 2) ?? '', discountAmount: fixed(line.discountAmount || '0', 2) ?? '', ...(line.description !== undefined ? { description: line.description } : {}), ...(line.performedOn !== undefined ? { performedOn: line.performedOn } : {}) })),
+      items: sentItems.map((line) => ({ ...(line.id ? { id: line.id } : {}), serviceId: line.serviceId, ...(line.taxProfileId !== undefined ? { taxProfileId: line.taxProfileId } : {}), quantity: fixed(line.quantity, 4) ?? '', unitPrice: fixed(line.unitPrice, 2) ?? '', discountAmount: fixed(line.discountAmount || '0', 2) ?? '', ...(line.description !== undefined ? { description: line.description } : {}), ...(line.performedOn !== undefined ? { performedOn: line.performedOn } : {}), ...inssPayload(line) })),
       installments: payments.map((line) => ({ ...(line.id ? { id: line.id } : {}), paymentMethod: line.paymentMethod, amount: fixed(line.amount, 2) ?? '', ...(line.state === 'PAID' ? { receivedOn: line.receivedOn } : { dueOn: line.dueOn }) })),
     };
     setSaving(true);
@@ -403,7 +435,7 @@ export function SaleEditor({ companyId, companies, draft, userId, onCompanyChang
           {!canChangePrice && <p id="sale-price-hint" className="sale-field-hint">{PERMISSION_DENIED_MESSAGE}</p>}
           {!items.length ? <div className="sale-empty-lines">Nenhum serviço adicionado.</div> : <div className="sale-lines-scroll">
             <div className="sale-lines-head"><span>Serviço</span><span>Quantidade</span><span>Valor unitário</span><span>Desconto R$</span><span>Desconto %</span><span>Total</span><span /></div>
-            {items.map((line) => <div key={line.key} className="sale-item-line">
+            {items.map((line, index) => { const saved = savedItemFor(line, index); return <div key={line.key} className="sale-item-line">
               <strong title={line.name}>{line.name}</strong>
               <label className="sale-item-input"><span>Quantidade</span><input {...selectOnFocus} id={fieldIds.quantity(line.key)} type="number" min="0.0001" step="any" aria-label={`Quantidade de ${line.name}`} value={line.quantity} disabled={saving} onKeyDown={numberKeys} onChange={(event) => setItems((current) => current.map((entry) => { if (entry.key !== line.key) return entry; const next = changeItem(entry, 'quantity', numberValue(event.target.value)); return priceLocked(entry, canChangePrice) ? followReferenceDiscount(next) : next; }))} /></label>
               <label className="sale-item-input"><span>Valor unitário</span><input {...selectOnFocus} id={fieldIds.unitPrice(line.key)} type="number" readOnly={priceLocked(line, canChangePrice)} aria-describedby={priceLocked(line, canChangePrice) ? 'sale-price-hint' : undefined} min={confirmedEdit ? '0' : '0.01'} step="0.01" aria-label={`Valor unitário de ${line.name}`} value={line.unitPrice} disabled={saving} onKeyDown={numberKeys} onChange={(event) => setItems((current) => current.map((entry) => entry.key === line.key ? changeItem(entry, 'unitPrice', numberValue(event.target.value)) : entry))} /></label>
@@ -411,7 +443,9 @@ export function SaleEditor({ companyId, companies, draft, userId, onCompanyChang
               <label className="sale-item-input"><span>Desconto %</span><input {...selectOnFocus} id={fieldIds.discountPercent(line.key)} type="number" readOnly={priceLocked(line, canChangePrice)} aria-describedby={priceLocked(line, canChangePrice) ? 'sale-price-hint' : undefined} min="0" max="100" step="0.01" aria-label={`Desconto percentual de ${line.name}`} value={line.discountPercent} disabled={saving} onKeyDown={numberKeys} onChange={(event) => setItems((current) => current.map((entry) => entry.key === line.key ? changeItem(entry, 'discountPercent', numberValue(event.target.value)) : entry))} /></label>
               <span className="sale-line-total">{brl(lineTotalCents(line) / 100)}</span>
               <button type="button" className="sale-remove-line" disabled={saving} onClick={() => { autosave.now(); setItems(current => current.filter(entry => entry.key !== line.key)); }} aria-label={`Remover ${line.name}`}><Trash2 size={16} /></button>
-            </div>)}
+              {showsInss(line) && <SaleInssRow line={line} inheritedRate={inheritedInssRate(line, saved)} nationalTaxCode={line.nationalTaxCode ?? serviceById.get(line.serviceId)?.nationalTaxCode ?? null}
+                estimate={saved && lineMatchesSaved(sentItems[index], saved) ? saved.withholdingEstimate : null} disabled={saving} error={inssRateError(line)} onPatch={(patch, immediately) => patchItem(line.key, patch, immediately)} />}
+            </div>; })}
           </div>}
           {!!items.length && <div className="sale-subtotal"><span>Total dos serviços</span><strong>{brl(total)}</strong></div>}
         </div>

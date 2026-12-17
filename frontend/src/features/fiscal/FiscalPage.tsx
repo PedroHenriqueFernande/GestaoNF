@@ -1,28 +1,44 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { AlertCircle, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
 import { canOpenScreen, PERMISSION_DENIED_MESSAGE } from '@gestaonf/permissions';
-import { api, ApiError, type FiscalSeries, type TaxProfile, type TaxRevisionInput, type User } from '../../api/client';
+import { api, ApiError, type ApiIssue, type FiscalSeries, type TaxProfile, type TaxRevisionInput, type User } from '../../api/client';
 import { CompanyFilter } from '../../components/CompanyFilter';
 import { useCompanyFilter, type CompanySelection } from '../../components/company-filter';
 import { WorkspaceLayout } from '../../components/WorkspaceLayout';
 import { openListItem } from '../../utils/open-list-item';
 import { anyCompanyCanOpen, permissionView, usePermissions } from '../permissions/usePermissions';
+import { FatorRCalculator } from './FatorRCalculator';
 import { SeriesEditDialog } from './SeriesEditDialog';
 import './fiscal.css';
 
 const today = () => new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const blankRevision = (): TaxRevisionInput => ({ effectiveFrom: today(), issRatePercent: null, inssRatePercent: null,
-  issWithholdingSuggestion: null, notes: null });
+  issWithholdingSuggestion: null, simplesTotalTaxPercent: null, notes: null });
 // PIS, COFINS, CSLL e IR não existem no GestãoNF (Spec Alíquota D10).
 const rateFields: Array<[keyof TaxRevisionInput, string]> = [['issRatePercent', 'ISS (%)'], ['inssRatePercent', 'INSS (%)']];
+/** Retenção de INSS na venda só existe para serviços do Anexo IV (categoria 14; Spec Anexo IV D2). */
+const INSS_ACTIVITY_CODE = '14';
+/** Campos da revisão cujo erro do servidor aparece junto ao campo (a validação é do servidor; a tela só mostra a mensagem). */
+const FIELD_ISSUE_KEYS = ['issRatePercent', 'inssRatePercent', 'simplesTotalTaxPercent'] as const;
+type FieldIssueKey = (typeof FIELD_ISSUE_KEYS)[number];
+const ISS_WITHHOLDING_HINT = 'O ISS (%) deste controle vai na nota como alíquota do ISS retido.';
+const SIMPLES_TAX_HINT = 'Opcional. Se preenchida, vale no lugar da alíquota da empresa nas vendas que usam este controle.';
+const INSS_HINT = 'Retenção de 11% só para serviços do Anexo IV (categoria 14).';
+const INSS_BLOCKED_NOTE = 'A retenção de INSS só se aplica a serviços do Anexo IV.';
 
-export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' }) {
+export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' | 'fator-r' }) {
   const queryClient = useQueryClient();
+  const formId = useId();
+  // A calculadora do Fator R abre pela mesma permissão do controle de tributação (Spec Anexo IV §11).
   const screen = mode === 'series' ? 'fiscal-series' : 'fiscal-tax';
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  /** Erros de campo devolvidos pelo servidor (a validação do INSS é dele; a tela só mostra a mensagem no campo). */
+  const [issues, setIssues] = useState<ApiIssue[]>([]);
+  /** O erro geral veio só de campos: as mensagens ficam junto deles e o alerta geral não volta ao corrigi-los. */
+  const [fieldOnly, setFieldOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [seriesForm, setSeriesForm] = useState({ environment: 'HOMOLOGATION' as FiscalSeries['environment'], seriesNumber: '1', nextNumber: '1', isDefault: true });
   const [editingSeries, setEditingSeries] = useState<FiscalSeries | null>(null);
@@ -44,7 +60,7 @@ export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' 
   const companyId = filterScope.kind === 'single' ? filterScope.companyId : '';
   /** Troca de empresa (ou perda de acesso) descarta rascunhos e modais da empresa anterior: nada segue para outro destino. */
   useEffect(() => {
-    setError(''); setMessage(''); setEditingProfile(null); setTouched(false);
+    setError(''); setMessage(''); setIssues([]); setFieldOnly(false); setEditingProfile(null); setTouched(false);
     setSeriesForm({ environment: 'HOMOLOGATION', seriesNumber: '1', nextNumber: '1', isDefault: true });
     setName(''); setScope('COMPANY'); setServiceId(''); setServiceSearch(''); setMunicipality(''); setIsDefault(true); setRevision(blankRevision());
   }, [companyId, mode]);
@@ -63,6 +79,16 @@ export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' 
   const selectedSeriesId = availableSeries.length === 1 ? availableSeries[0].id : defaults.length === 1 ? defaults[0].id : null;
   const rules = useQuery({ queryKey: ['fiscal-tax', companyId], queryFn: () => api.taxProfiles(companyId), enabled: !!companyId && mode === 'tax' });
   const services = useQuery({ queryKey: ['fiscal-services', companyId, serviceSearch], queryFn: () => api.services(companyId, { status: 'ACTIVE', search: serviceSearch, page: 0, limit: 100 }), enabled: !!companyId && mode === 'tax' && canListServices });
+  /** Derivado do escopo e do serviço escolhido: sem estado novo. Serviço ainda não carregado ou não escolhido não bloqueia; o servidor confere. */
+  const chosenService = scope === 'COMPANY' ? undefined : services.data?.items.find(item => item.id === serviceId);
+  const issueField = (issue: ApiIssue) => issue.path.split('.').pop() ?? '';
+  const fieldIssue = (key: FieldIssueKey) => issues.find(issue => issueField(issue) === key)?.message;
+  const clearIssue = (key: FieldIssueKey) => setIssues(previous => previous.filter(issue => issueField(issue) !== key));
+  const inssError = fieldIssue('inssRatePercent');
+  const simplesError = fieldIssue('simplesTotalTaxPercent');
+  const issError = fieldIssue('issRatePercent');
+  const onlyFieldIssues = (list: ApiIssue[]) => list.length > 0 && list.every(issue => FIELD_ISSUE_KEYS.includes(issueField(issue) as FieldIssueKey));
+  const inssBlocked = !!chosenService && chosenService.simplesActivityCode !== INSS_ACTIVITY_CODE;
   const logout = useMutation({ mutationFn: api.logout, onSuccess: () => { queryClient.clear(); window.location.assign('/Clientes'); } });
   const accessError = [profile.error, series.error, rules.error].find(cause => cause instanceof ApiError && cause.status === 403);
   useEffect(() => { if (accessError) companyFilter.revokeSelection(accessError); }, [accessError, companyFilter.revokeSelection]);
@@ -73,14 +99,19 @@ export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' 
   }
 
   async function run(action: () => Promise<unknown>, success: string) {
-    setBusy(true); setError(''); setMessage('');
+    setBusy(true); setError(''); setMessage(''); setIssues([]); setFieldOnly(false);
     try {
       await action();
       setTouched(false);
       await Promise.all([queryClient.invalidateQueries({ queryKey: ['fiscal-series', companyId] }),
         queryClient.invalidateQueries({ queryKey: ['fiscal-tax', companyId] })]);
       setMessage(success);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Não foi possível salvar. Tente novamente.'); }
+    } catch (cause) {
+      const causeIssues = cause instanceof ApiError ? cause.issues : [];
+      setIssues(causeIssues);
+      setFieldOnly(onlyFieldIssues(causeIssues));
+      setError(cause instanceof Error ? cause.message : 'Não foi possível salvar. Tente novamente.');
+    }
     finally { setBusy(false); }
   }
 
@@ -106,12 +137,14 @@ export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' 
 
   function saveRule(event: FormEvent) {
     event.preventDefault();
+    // O INSS bloqueado vai como null mesmo que o campo já tenha sido digitado antes de trocar o serviço.
+    const revisionToSend: TaxRevisionInput = { ...revision, inssRatePercent: inssBlocked ? null : revision.inssRatePercent };
     void run(async () => {
       if (editingProfile) {
-        await api.addTaxRevision(companyId, editingProfile.id, { ...revision, expectedVersion: editingProfile.version });
+        await api.addTaxRevision(companyId, editingProfile.id, { ...revisionToSend, expectedVersion: editingProfile.version });
       } else {
         await api.createTaxProfile(companyId, { name: name.trim(), scope, serviceId: scope === 'COMPANY' ? null : serviceId,
-          municipalityIbgeCode: scope === 'SERVICE_MUNICIPALITY' ? municipality : null, isDefault, revision });
+          municipalityIbgeCode: scope === 'SERVICE_MUNICIPALITY' ? municipality : null, isDefault, revision: revisionToSend });
       }
       setEditingProfile(null); setName(''); setRevision(blankRevision()); setScope('COMPANY'); setServiceId(''); setMunicipality('');
     }, editingProfile ? 'Nova revisão tributária registrada.' : 'Regra tributária cadastrada.');
@@ -119,7 +152,7 @@ export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' 
 
   /** Cancelar devolve o formulário ao estado de nova regra: sem nome, escopo ou valores herdados e sem rascunho a proteger. */
   function cancelRevision() {
-    setEditingProfile(null); setName(''); setScope('COMPANY'); setServiceId(''); setServiceSearch(''); setMunicipality(''); setIsDefault(true); setRevision(blankRevision()); setTouched(false);
+    setEditingProfile(null); setName(''); setScope('COMPANY'); setServiceId(''); setServiceSearch(''); setMunicipality(''); setIsDefault(true); setRevision(blankRevision()); setTouched(false); setIssues([]); setFieldOnly(false);
   }
 
   function editRule(rule: TaxProfile) {
@@ -132,22 +165,23 @@ export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' 
     setServiceId(rule.serviceId ?? '');
     setMunicipality(rule.municipalityIbgeCode ?? '');
     setRevision({ effectiveFrom: dayAfterCurrent.toISOString().slice(0, 10) > today() ? dayAfterCurrent.toISOString().slice(0, 10) : today(), issRatePercent: current.issRatePercent,
-      inssRatePercent: current.inssRatePercent, issWithholdingSuggestion: current.issWithholdingSuggestion, notes: current.notes });
+      inssRatePercent: current.inssRatePercent, issWithholdingSuggestion: current.issWithholdingSuggestion,
+      simplesTotalTaxPercent: current.simplesTotalTaxPercent ?? null, notes: current.notes });
     document.getElementById('fiscal-rule-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   return <WorkspaceLayout user={user} companies={companies.data} operationCompanyId={companyId}
     supportCompanyId={companyId || undefined} onLogout={() => logout.mutate()} loggingOut={logout.isPending} className="fiscal-workspace">
     <main id="workspace-main" className="fiscal-page" tabIndex={-1}>
-      <h1 className="sr-only">{mode === 'series' ? 'Séries e numeração' : 'Controle de tributação'}</h1>
-      <nav className="fiscal-tabs" aria-label="Seções fiscais">{anyCompanyCanOpen(companies.data ?? [], 'fiscal-series') && <Link to="/fiscal/series" aria-current={mode === 'series' ? 'page' : undefined}>Séries e numeração</Link>}{anyCompanyCanOpen(companies.data ?? [], 'fiscal-tax') && <Link to="/fiscal/tributacao" aria-current={mode === 'tax' ? 'page' : undefined}>Controle de tributação</Link>}</nav>
+      <h1 className="sr-only">{mode === 'series' ? 'Séries e numeração' : mode === 'tax' ? 'Controle de tributação' : 'Fator R'}</h1>
+      <nav className="fiscal-tabs" aria-label="Seções fiscais">{anyCompanyCanOpen(companies.data ?? [], 'fiscal-series') && <Link to="/fiscal/series" aria-current={mode === 'series' ? 'page' : undefined}>Séries e numeração</Link>}{anyCompanyCanOpen(companies.data ?? [], 'fiscal-tax') && <Link to="/fiscal/tributacao" aria-current={mode === 'tax' ? 'page' : undefined}>Controle de tributação</Link>}{anyCompanyCanOpen(companies.data ?? [], 'fiscal-tax') && <Link to="/fiscal/fator-r" aria-current={mode === 'fator-r' ? 'page' : undefined}>Fator R</Link>}</nav>
       {companyFilter.announcement && <p role="status">{companyFilter.announcement}</p>}
       {companies.isError && <p className="fiscal-alert fiscal-alert--error" role="alert"><AlertCircle size={17} />Não foi possível carregar as empresas. <button type="button" onClick={() => companies.refetch()}>Tentar novamente</button></p>}
       <div className="fiscal-company"><CompanyFilter mode="single" companies={eligible ?? []} value={companyFilter.filterSelection} onChange={changeCompany} disabled={busy || !eligible?.length} /></div>
       {companyFilter.revalidationBlocked && <p className="fiscal-alert fiscal-alert--error" role="alert"><AlertCircle size={17} />Não foi possível validar o acesso das empresas. <button type="button" onClick={companyFilter.retryScope}>Tentar novamente</button></p>}
-      {error && <p className="fiscal-alert fiscal-alert--error" role="alert"><AlertCircle size={17} />{error}</p>}
+      {error && !fieldOnly && <p className="fiscal-alert fiscal-alert--error" role="alert"><AlertCircle size={17} />{error}</p>}
       {message && <p className="fiscal-alert fiscal-alert--success" role="status"><ShieldCheck size={17} />{message}</p>}
-      {mode === 'series' ? <>
+      {mode === 'fator-r' ? (companyId ? <FatorRCalculator key={companyId} companyId={companyId} /> : null) : mode === 'series' ? <>
         {canManage && <section className="fiscal-card"><h2><Plus size={18} /> Nova série</h2>
           <p>A empresa precisa ter CPF/CNPJ e município preenchidos. Use uma série exclusiva deste sistema.</p>
           <form className="fiscal-form" onSubmit={createSeries} onChange={() => setTouched(true)}>
@@ -191,8 +225,23 @@ export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' 
               <label className="fiscal-check"><input type="checkbox" checked={isDefault} onChange={event => setIsDefault(event.target.checked)} />Aplicar automaticamente como padrão</label>
             </>}
             <label>Válida a partir de<input type="date" required value={revision.effectiveFrom} onChange={event => setRevision(value => ({ ...value, effectiveFrom: event.target.value }))} /></label>
-            <div className="fiscal-form__rates">{rateFields.map(([key, label]) => <label key={key}>{label}<input type="number" min="0" max={key === 'issRatePercent' ? '5' : '100'} step="0.0001" value={revision[key] as string ?? ''} onChange={event => setRevision(value => ({ ...value, [key]: event.target.value || null }))} placeholder="Não sugerir" /></label>)}</div>
-            <label>Retenção do ISS<select value={revision.issWithholdingSuggestion === null ? '' : revision.issWithholdingSuggestion ? 'yes' : 'no'} onChange={event => setRevision(value => ({ ...value, issWithholdingSuggestion: event.target.value === '' ? null : event.target.value === 'yes' }))}><option value="">Não sugerir</option><option value="yes">Sugerir ISS retido</option><option value="no">Sugerir sem retenção</option></select></label>
+            <div className="fiscal-form__rates">
+              <label>ISS (%)<input type="number" min="0" max="5" step="0.0001" aria-invalid={issError ? true : undefined} aria-describedby={issError ? `${formId}-iss-error` : undefined}
+                value={revision.issRatePercent ?? ''} onChange={event => { clearIssue('issRatePercent'); setRevision(value => ({ ...value, issRatePercent: event.target.value || null })); }} placeholder="Não sugerir" />
+                {issError && <small id={`${formId}-iss-error`} className="field-error" role="alert">{issError}</small>}</label>
+              <label>INSS (%)<input type="number" min="0" max="11" step="0.0001" disabled={inssBlocked} aria-invalid={inssError ? true : undefined}
+                aria-describedby={[`${formId}-inss-hint`, inssBlocked ? `${formId}-inss-blocked` : null, inssError ? `${formId}-inss-error` : null].filter(Boolean).join(' ')}
+                value={inssBlocked ? '' : revision.inssRatePercent ?? ''} onChange={event => { clearIssue('inssRatePercent'); setRevision(value => ({ ...value, inssRatePercent: event.target.value || null })); }} placeholder="Não sugerir" />
+                <small id={`${formId}-inss-hint`} className="field-hint">{INSS_HINT}</small>
+                {inssError && <small id={`${formId}-inss-error`} className="field-error" role="alert">{inssError}</small>}
+                {inssBlocked && <small id={`${formId}-inss-blocked`} className="field-hint">{INSS_BLOCKED_NOTE}</small>}</label>
+              <label>Alíquota do Simples (tributos aproximados)<input inputMode="decimal" aria-invalid={simplesError ? true : undefined} aria-describedby={simplesError ? `${formId}-simples-hint ${formId}-simples-error` : `${formId}-simples-hint`} placeholder="Usar a da empresa"
+                value={revision.simplesTotalTaxPercent?.replace('.', ',') ?? ''} onChange={event => { clearIssue('simplesTotalTaxPercent'); setRevision(value => ({ ...value, simplesTotalTaxPercent: event.target.value.trim().replace(',', '.') || null })); }} />
+                <small id={`${formId}-simples-hint`} className="field-hint">{SIMPLES_TAX_HINT}</small>
+                {simplesError && <small id={`${formId}-simples-error`} className="field-error" role="alert">{simplesError}</small>}</label>
+            </div>
+            <div className="fiscal-field"><label>Retenção do ISS<select aria-describedby={`${formId}-iss-withholding-hint`} value={revision.issWithholdingSuggestion === null ? '' : revision.issWithholdingSuggestion ? 'yes' : 'no'} onChange={event => setRevision(value => ({ ...value, issWithholdingSuggestion: event.target.value === '' ? null : event.target.value === 'yes' }))}><option value="">Não sugerir</option><option value="yes">Sugerir ISS retido</option><option value="no">Sugerir sem retenção</option></select></label>
+              <small id={`${formId}-iss-withholding-hint`} className="field-hint">{ISS_WITHHOLDING_HINT}</small></div>
             <label>Observação<textarea maxLength={2000} rows={2} value={revision.notes ?? ''} onChange={event => setRevision(value => ({ ...value, notes: event.target.value || null }))} /></label>
             <div className="fiscal-form__actions">{editingProfile && <button type="button" className="button button--secondary" data-workspace-close onClick={cancelRevision}>Cancelar revisão</button>}<button className="button button--primary" disabled={busy}>{editingProfile ? 'Salvar nova revisão' : 'Cadastrar regra'}</button></div>
           </form>
@@ -201,7 +250,7 @@ export function FiscalPage({ user, mode }: { user: User; mode: 'series' | 'tax' 
           {rules.isPending ? <p>Carregando regras...</p> : rules.isError ? <p role="alert">Não foi possível carregar as regras.</p> : !rules.data?.length ? <p>Nenhuma regra tributária cadastrada.</p> : <div className="fiscal-list">{rules.data.map(row => <article className="fiscal-row list-item-open" key={row.id} onClick={openListItem}>
             <div><strong>{row.name}</strong><span>{row.scope === 'COMPANY' ? 'Empresa inteira' : row.scope === 'SERVICE' ? 'Serviço específico' : `Serviço no município ${row.municipalityIbgeCode}`} · {row.isDefault ? 'Padrão' : 'Manual'} · {row.status === 'ACTIVE' ? 'Ativa' : 'Inativa'}</span>
               <small>Revisão {row.revisions[0]?.revision ?? '-'} · Vigente desde {row.revisions[0]?.effectiveFrom ?? '-'}</small>
-              <div className="fiscal-rate-tags">{rateFields.flatMap(([key, label]) => row.revisions[0]?.[key] === null || row.revisions[0]?.[key] === undefined ? [] : [<span key={key}>{label} {row.revisions[0][key]}%</span>])}</div></div>
+              <div className="fiscal-rate-tags">{[...rateFields, ['simplesTotalTaxPercent', 'Simples'] as [keyof TaxRevisionInput, string]].flatMap(([key, label]) => row.revisions[0]?.[key] === null || row.revisions[0]?.[key] === undefined ? [] : [<span key={key}>{label} {row.revisions[0][key]}%</span>])}</div></div>
             {canManage && <div className="fiscal-row__actions"><button type="button" disabled={busy} data-row-open onClick={() => editRule(row)}>Nova revisão</button>
               {row.status === 'ACTIVE' && !row.isDefault && <button type="button" disabled={busy} onClick={() => void run(() => api.updateTaxProfile(companyId, row.id, { expectedVersion: row.version, isDefault: true }), 'Regra padrão atualizada.')}>Tornar padrão</button>}
               <button type="button" disabled={busy} onClick={() => void run(() => api.updateTaxProfile(companyId, row.id, { expectedVersion: row.version, status: row.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' }), 'Situação da regra atualizada.')}>{row.status === 'ACTIVE' ? 'Inativar' : 'Ativar'}</button></div>}

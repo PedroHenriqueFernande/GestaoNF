@@ -53,7 +53,7 @@ beforeAll(async () => {
   await db.insert(s.nfseTaxProfileRevisions).values([
     { companyId: seed.companyId, profileId, revision: 1, effectiveFrom: '2026-01-01', issRatePercent: '2.0000', createdByUserId: seed.ownerId },
     { companyId: seed.companyId, profileId, revision: 2, effectiveFrom: '2026-07-01', issRatePercent: '3.5000', issWithholdingSuggestion: true, createdByUserId: seed.ownerId },
-    { companyId: seed.companyId, profileId, revision: 3, effectiveFrom: '2027-01-01', issRatePercent: '4.0000', createdByUserId: seed.ownerId },
+    { companyId: seed.companyId, profileId, revision: 3, effectiveFrom: '2027-01-01', issRatePercent: '4.0000', simplesTotalTaxPercent: '8.50', createdByUserId: seed.ownerId },
     { companyId: seed.companyId, profileId, revision: 4, effectiveFrom: '2027-06-01', issRatePercent: '5.0000', createdByUserId: seed.ownerId },
   ]);
   await db.update(s.companies).set({
@@ -225,6 +225,25 @@ describe('consultar_empresa: alíquota do Simples (Spec Alíquota D13)', () => {
   });
 });
 
+describe('consultar_empresa: anexo do Fator R (Spec Anexo IV D15)', () => {
+  it('mostra o anexo da ME/EPP, "não informado" sem valor e omite a chave para MEI', async () => {
+    const ctx = await createNeroContext(db, { userId: seed.ownerId, companyId: seed.companyId, companyName: 'Empresa Fiscal' });
+    const companyOf = eq(s.companies.id, seed.companyId);
+    try {
+      await db.update(s.companies).set({ simplesNationalOption: '3', fatorRAnnex: 'V' }).where(companyOf);
+      expect((await companyTool().run(ctx, {})).output.empresa).toMatchObject({ anexoFatorR: 'Anexo V' });
+      await db.update(s.companies).set({ fatorRAnnex: 'III' }).where(companyOf);
+      expect((await companyTool().run(ctx, {})).output.empresa).toMatchObject({ anexoFatorR: 'Anexo III' });
+      await db.update(s.companies).set({ fatorRAnnex: null }).where(companyOf);
+      expect((await companyTool().run(ctx, {})).output.empresa).toMatchObject({ anexoFatorR: 'não informado' });
+      await db.update(s.companies).set({ simplesNationalOption: '2' }).where(companyOf);
+      expect((await companyTool().run(ctx, {})).output.empresa).not.toHaveProperty('anexoFatorR');
+    } finally {
+      await db.update(s.companies).set({ simplesNationalOption: '3', fatorRAnnex: null }).where(companyOf);
+    }
+  });
+});
+
 /** Como em produção, a leitura passa pelo registro, que a executa sob o contexto da execução (Spec RLS 00, R16). */
 const registered = (tool: ReadTool): ReadTool => new ToolRegistry().registerRead(tool).all()[0] as ReadTool;
 const seriesTool = () => registered(createSeriesTool(app.get(FiscalService), app.get(CompaniesService)));
@@ -268,10 +287,11 @@ describe('consultar_tributacao', () => {
     expect(rules.find((rule) => rule.nome === 'ISS consultoria')).toMatchObject({
       alcance: 'Serviço', servico: 'Consultoria contábil', municipio: null, padrao: true, situacao: 'Ativa',
       vigente: { vigenteDesde: '01/07/2026', iss: '3,5%', inss: 'não informado', retencaoIssSugerida: 'Sim' },
-      proxima: { vigenteDesde: '01/01/2027', iss: '4%' },
+      proxima: { vigenteDesde: '01/01/2027', iss: '4%', aliquotaSimples: '8,50%' },
     });
     expect(Object.keys(rules.find((rule) => rule.nome === 'ISS consultoria')?.vigente as object))
-      .toEqual(['vigenteDesde', 'iss', 'inss', 'retencaoIssSugerida', 'observacoes']);
+      .toEqual(['vigenteDesde', 'iss', 'inss', 'aliquotaSimples', 'retencaoIssSugerida', 'observacoes']);
+    expect(rules.find((rule) => rule.nome === 'ISS consultoria')?.vigente).toMatchObject({ aliquotaSimples: 'não informado' });
     expect(rules.find((rule) => rule.nome === 'Auditoria SP')).toMatchObject({ alcance: 'Serviço e município', municipio: 'São Paulo' });
     expect(rules.find((rule) => rule.nome === 'Auditoria RJ')).toMatchObject({ municipio: '3304557' });
     const notes = (rules.find((rule) => rule.nome === 'Auditoria SP')?.vigente as { observacoes: string }).observacoes;

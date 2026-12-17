@@ -62,6 +62,8 @@ export function createCompanyTool(companies: CompaniesService, certificates: Cer
         opcaoSimples: company.simplesNationalOption ? SIMPLES_OPTION[company.simplesNationalOption] ?? company.simplesNationalOption : null,
         // Spec Alíquota D13: só leitura (alterar continua só no site). Fora da ME/EPP o valor guardado é ignorado (D8).
         aliquotaSimples: company.simplesNationalOption === '3' ? (totalTax ? formatSimplesTotalTax(totalTax) : 'não informada') : null,
+        // Spec Anexo IV D10/D15: só leitura e só da ME/EPP; MEI não tem Fator R, então a chave some.
+        ...(company.simplesNationalOption === '3' ? { anexoFatorR: company.fatorRAnnex ? `Anexo ${company.fatorRAnnex}` : 'não informado' } : {}),
         apuracaoIbsCbs: company.simplesIbsCbsRegime ? IBS_CBS_REGIME[company.simplesIbsCbsRegime] ?? company.simplesIbsCbsRegime : null,
         ...(ibsCbsObservation ? { observacaoIbsCbs: ibsCbsObservation } : {}),
         tipoEmissao: NFSE_ENVIRONMENT_LABEL[company.nfseEnvironment] ?? company.nfseEnvironment,

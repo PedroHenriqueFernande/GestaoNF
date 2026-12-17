@@ -32,6 +32,8 @@ const fields = {
   simplesIbsCbsRegime: z.enum(['1', '2', '3']).nullable(),
   // Alíquota do Simples Nacional (tributos aproximados): só a ME/EPP usa; fica guardada se o regime mudar (Spec Alíquota D8).
   simplesTotalTaxPercent: simplesTotalTaxPercentSchema.nullable(),
+  // Anexo atual dos serviços do Fator R (Spec Anexo IV D10): informativo, não vai na DPS. Só ME/EPP.
+  fatorRAnnex: z.enum(['III', 'V']).nullable(),
   // Tipo de emissão das NFS-e das vendas. Produção pode ser escolhida, mas a emissão fica bloqueada até ser implementada.
   nfseEnvironment: z.enum(['HOMOLOGATION', 'PRODUCTION']),
 };

@@ -13,7 +13,7 @@ const profile = (over: Record<string, unknown> = {}) => ({
   ...company, kind: 'PJ', legalName: 'Empresa de teste LTDA', taxId: '11222333000181', email: null, accountingEmail: null, phone: null,
   street: 'Rua A', number: '1', complement: null, district: 'Centro', postalCode: '20000000', cityName: 'Rio de Janeiro', cityIbgeCode: '3304557', stateCode: 'RJ',
   countryCode: 'BR', municipalRegistration: null, cnaeCode: null, simplesNationalOption: '3', simplesTaxationRegime: '1', simplesIbsCbsRegime: null,
-  simplesTotalTaxPercent: '6.00', caepfCode: null, nfseEnvironment: 'HOMOLOGATION', specialTaxRegime: null, timezone: 'America/Sao_Paulo', locale: 'pt-BR',
+  simplesTotalTaxPercent: '6.00', fatorRAnnex: null, caepfCode: null, nfseEnvironment: 'HOMOLOGATION', specialTaxRegime: null, timezone: 'America/Sao_Paulo', locale: 'pt-BR',
   status: 'ACTIVE', createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', ...over,
 });
 const savedService = (over: Record<string, unknown> = {}) => ({
@@ -304,6 +304,48 @@ test.describe('fieldset IBS/CBS', () => {
     await expect.poll(() => calls.bodies.length).toBeGreaterThan(0);
     await expect(page.getByRole('dialog', { name: 'Novo serviço' })).toBeHidden();
     expect(calls.bodies.map(item => `${item.method} ${item.path}`)).toEqual(['POST /services']);
+  });
+});
+
+test.describe('categoria da atividade: Anexo IV e Fator R (Spec Anexo IV §11)', () => {
+  const category = (page: Page) => page.getByLabel('Categoria da atividade no Simples Nacional');
+  const option = (page: Page, value: string) => category(page).locator(`option[value="${value}"]`);
+
+  test('a categoria 14 é atendida e a 13 fica desabilitada num serviço novo', async ({ page }) => {
+    await openNew(page);
+    await fiscalTab(page);
+    await expect(option(page, '14')).toHaveText('Serviços tributados pelo Anexo IV (sem construção civil)');
+    await expect(option(page, '14')).toHaveJSProperty('disabled', false);
+    await expect(option(page, '13')).toHaveText('Construção civil - Anexo IV (não atendido)');
+    await expect(option(page, '13')).toHaveJSProperty('disabled', true);
+  });
+
+  test('serviço salvo com a categoria 13 mantém a opção selecionada', async ({ page }) => {
+    await openEdit(page, savedService({ simplesActivityCode: '13' }));
+    await fiscalTab(page);
+    await expect(category(page)).toHaveValue('13');
+    await expect(option(page, '13')).toHaveJSProperty('disabled', false);
+  });
+
+  test('com a categoria 09 mostra o anexo atual do Fator R da empresa', async ({ page }) => {
+    await openNew(page, { profile: { fatorRAnnex: 'V' } });
+    await fiscalTab(page);
+    await expect(page.getByText('Anexo atual do Fator R da empresa')).toHaveCount(0);
+    await category(page).selectOption('09');
+    const hint = page.getByText('Anexo atual do Fator R da empresa: Anexo V');
+    await expect(hint).toBeVisible();
+    const hintId = await hint.getAttribute('id');
+    expect(hintId).toBeTruthy();
+    await expect(category(page)).toHaveAttribute('aria-describedby', new RegExp(hintId as string));
+    await category(page).selectOption('07');
+    await expect(hint).toHaveCount(0);
+  });
+
+  test('sem anexo gravado a dica diz "não informado"', async ({ page }) => {
+    await openNew(page, { profile: { fatorRAnnex: null } });
+    await fiscalTab(page);
+    await category(page).selectOption('09');
+    await expect(page.getByText('Anexo atual do Fator R da empresa: não informado')).toBeVisible();
   });
 });
 

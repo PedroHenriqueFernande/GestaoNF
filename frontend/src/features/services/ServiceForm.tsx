@@ -100,6 +100,8 @@ export function ServiceForm({ companyId, service, companyChoice, canEditPrice, o
   }, [companyId, service, form]);
   const validCompany = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(companyId) && access.can('services.access') && (!!service || access.can('services.create')) && (!companyChoice || companyChoice.companies.some(company => company.id === companyId));
   const descriptionLength = form.watch('description')?.length ?? 0;
+  const showFatorRHint = form.watch('simplesActivityCode') === '09';
+  const fatorRHintId = `${baseId}-fator-r`;
   const company = useQuery({ queryKey: ['company', companyId], queryFn: () => api.company(companyId), enabled: validCompany && !accessRevoked });
   const companyProfile = validCompany ? company.data : undefined;
   const cityIbgeCode = companyProfile?.cityIbgeCode ?? null;
@@ -224,17 +226,19 @@ export function ServiceForm({ companyId, service, companyChoice, canEditPrice, o
               <input placeholder="000" inputMode="numeric" maxLength={3} disabled={!cityIbgeCode} title={companyProfile?.cityName ? `Código de tributação do serviço em ${companyProfile.cityName}` : undefined} aria-invalid={!!errors.municipalTaxCode} {...form.register('municipalTaxCode', { onChange: (event) => { event.target.value = event.target.value.replace(/\D/g, '').slice(0, 3); } })} />
             </Field>}
             {!isMei && <Field label="Categoria da atividade no Simples Nacional" error={errors.simplesActivityCode?.message} hint="Opcional. Indica como este serviço se enquadra no Simples. Confirme a categoria com seu contador.">
-              <select {...form.register('simplesActivityCode')}><option value="">Não informado</option>
+              <select aria-describedby={showFatorRHint ? fatorRHintId : undefined} {...form.register('simplesActivityCode')}><option value="">Não informado</option>
                 <option value="07">Serviços tributados exclusivamente pelo Anexo III</option>
                 <option value="08">Contabilidade com ISS fixo no município - Anexo III</option>
                 <option value="09">Serviços sujeitos ao Fator R - Anexo III ou V</option>
                 <option value="10">Transporte municipal de passageiros - Anexo III</option>
                 <option value="11">Locação e operações sem incidência de ISS - Anexo III</option>
                 <option value="12">Construção civil - Anexo III</option>
-                <option value="13">Construção civil - Anexo IV</option>
-                <option value="14">Serviços tributados pelo Anexo IV</option>
+                {/* A 13 não é atendida: só continua selecionável num serviço que já a tem gravada (Spec Anexo IV D1). */}
+                <option value="13" disabled={service?.simplesActivityCode !== '13'}>Construção civil - Anexo IV (não atendido)</option>
+                <option value="14">Serviços tributados pelo Anexo IV (sem construção civil)</option>
                 <option value="90">Operações não tributadas</option>
               </select>
+              {showFatorRHint && <small id={fatorRHintId} className="field-hint">Anexo atual do Fator R da empresa: {companyProfile?.fatorRAnnex ? `Anexo ${companyProfile.fatorRAnnex}` : 'não informado'}</small>}
             </Field>}
             <ServiceIbsCbsFields companyId={companyId} enabled={validCompany && !accessRevoked} form={form} service={service} chosen={pairChosen} onChoose={() => setPairChosen(true)} />
           </div>

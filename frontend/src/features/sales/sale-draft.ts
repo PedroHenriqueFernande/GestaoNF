@@ -1,7 +1,15 @@
 import type { KeyboardEvent } from 'react';
 import type { PaymentMethod, SaleDetail, SaleInput, SaleInstallmentInput, SaleItemInput, TaxSnapshot } from '../../api/client';
 
-export type ItemLine = { key: string; id?: string; serviceId: string; name: string; taxProfileId?: string | null; taxSnapshot?: TaxSnapshot | null; description?: string | null; performedOn?: string | null; quantity: string; unitPrice: string; discountAmount: string; discountPercent: string; discountBasis: 'AMOUNT' | 'PERCENT'; referencePrice: string | null; referenceDiscount: Readonly<{ amount: string; quantity: string }> | null };
+export type ItemLine = { key: string; id?: string; serviceId: string; name: string; taxProfileId?: string | null; taxSnapshot?: TaxSnapshot | null; description?: string | null; performedOn?: string | null; quantity: string; unitPrice: string; discountAmount: string; discountPercent: string; discountBasis: 'AMOUNT' | 'PERCENT'; referencePrice: string | null; referenceDiscount: Readonly<{ amount: string; quantity: string }> | null;
+  /** Retenção de INSS do item (Spec Anexo IV D4, D7). Percentual vazio usa o do controle tributário; os demais têm padrão e vão sempre no payload (RN14). */
+  inssRatePercent: string | null; inssMaterialsAmount: string; inssEquipmentAmount: string; inssHospitalCleaning: boolean; inssContractItemized: boolean;
+  /** Dados do serviço escolhido na tela, para decidir o que mostrar. Itens carregados do servidor usam o código gravado no item. */
+  simplesActivityCode?: string | null; nationalTaxCode?: string | null };
+/** Padrões da retenção de INSS: o que a tela envia para os itens fora da categoria 14 (nunca '0', que a RN13 recusa fora da 14). */
+export const NO_INSS = { inssRatePercent: null, inssMaterialsAmount: '0.00', inssEquipmentAmount: '0.00', inssHospitalCleaning: false, inssContractItemized: false } as const;
+/** '11.0000' vira '11'; '3.5000' vira '3.5'. */
+export const trimRate = (value: string | null | undefined) => value == null ? null : value.includes('.') ? value.replace(/0+$/, '').replace(/\.$/, '') : value;
 /** `touched`: a linha foi alterada nesta sessão do editor. Linha nova nunca tocada não é enviada (Plan, item 1). */
 export type PaymentLine = { key: string; id?: string; paycode?: string | null; hasHistory?: boolean; initiallyPaid?: boolean; paidAmount?: string; paymentMethod: PaymentMethod; amount: string; dueOn: string; state: 'PAID' | 'PENDING'; receivedOn: string; touched?: boolean };
 
@@ -20,6 +28,7 @@ export const lineTotalCents = (line: ItemLine) => Math.max(0, grossCents(line) -
 export const fieldIds = {
   customer: 'sale-customer-input', soldOn: 'sale-sold-on', taxRule: 'sale-tax-rule', service: 'sale-service-input', addPayment: 'sale-add-payment',
   quantity: (key: string) => `sale-item-${key}-quantity`, unitPrice: (key: string) => `sale-item-${key}-unit-price`,
+  inssRate: (key: string) => `sale-item-${key}-inss-rate`, inssMaterials: (key: string) => `sale-item-${key}-inss-materials`, inssEquipment: (key: string) => `sale-item-${key}-inss-equipment`,
   discountAmount: (key: string) => `sale-item-${key}-discount-amount`, discountPercent: (key: string) => `sale-item-${key}-discount-percent`,
   amount: (key: string) => `sale-payment-${key}-amount`, dueOn: (key: string) => `sale-payment-${key}-due-on`, receivedOn: (key: string) => `sale-payment-${key}-received-on`,
 } as const;
@@ -47,6 +56,25 @@ const units = (value: string) => BigInt(value.replace('.', ''));
 /** Bruto exato, com o mesmo arredondamento do servidor (`itemAmounts`). */
 const exactGrossCents = (quantity: string, unitPrice: string) => (units(quantity) * units(unitPrice) + 5000n) / 10000n;
 
+/** Os cinco campos de INSS de uma linha já validada (a tela valida antes de montar o payload). */
+export function inssPayload(line: ItemLine) {
+  const result = inssFields(line);
+  if ('issue' in result) throw new Error('Retenção de INSS inválida.');
+  return result;
+}
+
+/** Os cinco campos de INSS no formato da API. Percentual 0 a 11 com até 4 casas (vazio usa o do controle); valores em reais com 2 casas. */
+export function inssFields(line: ItemLine): { inssRatePercent: string | null; inssMaterialsAmount: string; inssEquipmentAmount: string; inssHospitalCleaning: boolean; inssContractItemized: boolean } | { issue: FieldIssue } {
+  const rateText = (line.inssRatePercent ?? '').trim().replace(',', '.');
+  const inssRatePercent = rateText === '' ? null : /^(?:0|[1-9]\d?)(?:\.\d{1,4})?$/.test(rateText) && Number(rateText) <= 11 ? rateText : undefined;
+  if (inssRatePercent === undefined) return { issue: { fieldId: fieldIds.inssRate(line.key), label: `percentual de INSS de ${line.name}` } };
+  const inssMaterialsAmount = normalized(line.inssMaterialsAmount || '0', 2, MONEY);
+  if (!inssMaterialsAmount) return { issue: { fieldId: fieldIds.inssMaterials(line.key), label: `materiais de ${line.name}` } };
+  const inssEquipmentAmount = normalized(line.inssEquipmentAmount || '0', 2, MONEY);
+  if (!inssEquipmentAmount) return { issue: { fieldId: fieldIds.inssEquipment(line.key), label: `equipamentos de ${line.name}` } };
+  return { inssRatePercent, inssMaterialsAmount, inssEquipmentAmount, inssHospitalCleaning: line.inssHospitalCleaning, inssContractItemized: line.inssContractItemized };
+}
+
 function itemInput(line: ItemLine): { input: SaleItemInput } | { issue: FieldIssue } {
   const quantity = normalized(line.quantity, 4, QUANTITY);
   if (!quantity || units(quantity) <= 0n) return { issue: { fieldId: fieldIds.quantity(line.key), label: `quantidade de ${line.name}` } };
@@ -57,7 +85,13 @@ function itemInput(line: ItemLine): { input: SaleItemInput } | { issue: FieldIss
   if (!Number.isFinite(percent) || percent < 0 || percent > 100) return { issue: { fieldId: fieldIds.discountPercent(line.key), label: `desconto percentual de ${line.name}` } };
   const discountAmount = normalized(line.discountAmount || '0', 2, MONEY);
   if (!discountAmount || units(discountAmount) > exactGrossCents(quantity, unitPrice)) return { issue: { fieldId: fieldIds.discountAmount(line.key), label: `desconto em reais de ${line.name}` } };
+  // Retenção de INSS (RN13, RN14): sempre os cinco campos.
+  const inss = inssFields(line);
+  if ('issue' in inss) return { issue: inss.issue };
+  if (units(inss.inssMaterialsAmount) + units(inss.inssEquipmentAmount) > exactGrossCents(quantity, unitPrice) - units(discountAmount))
+    return { issue: { fieldId: fieldIds.inssMaterials(line.key), label: `materiais e equipamentos de ${line.name} (não podem passar do valor do serviço)` } };
   return { input: { serviceId: line.serviceId, ...(line.taxProfileId !== undefined ? { taxProfileId: line.taxProfileId } : {}), quantity, unitPrice, discountAmount,
+    ...inss,
     ...(line.description !== undefined ? { description: line.description } : {}), ...(line.performedOn !== undefined ? { performedOn: line.performedOn } : {}) } };
 }
 
@@ -110,17 +144,39 @@ export function toDraftRequest(form: DraftForm, context: { saved: SaleDetail | n
   return { kind: 'ready', input, itemKeys: form.items.map((line) => line.key), paymentKeys };
 }
 
-const optional = (value: string | null | undefined) => value === undefined ? [] : [value];
+const optional = <T>(value: T | undefined) => value === undefined ? [] : [value];
 
 /** Chave estável do que seria enviado: decide se há algo novo a salvar. */
 export function draftKey(input: SaleInput) {
   return JSON.stringify([input.customerId, input.soldOn ?? null, input.workOrderNumber ?? null, input.notes ?? null, optional(input.fiscalSeriesId), input.attachmentIds ? [...input.attachmentIds].sort() : null,
-    input.items.map((item) => [item.serviceId, optional(item.taxProfileId), item.quantity, item.unitPrice, item.discountAmount, optional(item.description), optional(item.performedOn)]),
+    input.items.map((item) => [item.serviceId, optional(item.taxProfileId), item.quantity, item.unitPrice, item.discountAmount, optional(item.description), optional(item.performedOn),
+      optional(item.inssRatePercent), optional(item.inssMaterialsAmount), optional(item.inssEquipmentAmount), optional(item.inssHospitalCleaning), optional(item.inssContractItemized)]),
     input.installments.map((part) => [part.paymentMethod, part.amount, part.dueOn ?? null, part.receivedOn ?? null])]);
 }
 /** Identidade de cada estado do pedido de salvamento (o efeito do hook só reage quando ela muda). */
 export function requestKey(request: DraftRequest) {
   return request.kind === 'ready' ? draftKey(request.input) : request.kind === 'invalid' ? `invalid:${request.issue.fieldId}` : request.kind;
+}
+
+/** Retenção de INSS gravada x enviada, comparada em número ('3.5000' = '3.5'). Detalhe sem os campos (versão antiga) não é comparado. */
+function sameInss(stored: SaleDetail['items'][number], item: Pick<SaleItemInput, 'inssRatePercent' | 'inssMaterialsAmount' | 'inssEquipmentAmount' | 'inssHospitalCleaning' | 'inssContractItemized'>) {
+  if (stored.inssRatePercentOverride === undefined) return true;
+  const rate = (value: string | null | undefined) => value == null ? null : Number(value);
+  return rate(stored.inssRatePercentOverride) === rate(item.inssRatePercent) && (item.inssMaterialsAmount === undefined || Number(stored.inssMaterialsAmount) === Number(item.inssMaterialsAmount)) &&
+    (item.inssEquipmentAmount === undefined || Number(stored.inssEquipmentAmount) === Number(item.inssEquipmentAmount)) &&
+    (item.inssHospitalCleaning === undefined || stored.inssHospitalCleaning === item.inssHospitalCleaning) && (item.inssContractItemized === undefined || stored.inssContractItemized === item.inssContractItemized);
+}
+
+/**
+ * A linha da tela é igual ao item gravado (quantidade, preço, desconto, regra e os cinco campos de INSS)? Só então a estimativa do servidor
+ * ainda vale; com qualquer diferença, ou com erro de campo, ela está velha e a tela mostra "Calculado ao salvar" (Spec §7).
+ */
+export function lineMatchesSaved(line: ItemLine, saved: SaleDetail['items'][number]) {
+  const same = (a: string, b: string) => Number(a.replace(',', '.')) === Number(b);
+  if (!same(line.quantity, saved.quantity) || !same(line.unitPrice, saved.unitPrice) || !same(line.discountAmount || '0', saved.discountAmount)) return false;
+  if (line.taxProfileId !== undefined && (saved.taxSnapshot?.profileId ?? null) !== line.taxProfileId) return false;
+  const inss = inssFields(line);
+  return !('issue' in inss) && sameInss(saved, inss);
 }
 
 /** Compara os campos persistidos que o pedido definiu. Entradas omitidas podem ter valores derivados. */
@@ -137,7 +193,7 @@ export function sameDraft(sale: SaleDetail, input: SaleInput): boolean {
       stored.unitPrice === item.unitPrice && stored.discountAmount === item.discountAmount &&
       (item.taxProfileId === undefined || (stored.taxSnapshot?.profileId ?? null) === item.taxProfileId) &&
       (item.description === undefined || stored.descriptionSnapshot === (item.description?.trim() ?? null)) &&
-      (item.performedOn === undefined || stored.performedOn === item.performedOn);
+      (item.performedOn === undefined || stored.performedOn === item.performedOn) && sameInss(stored, item);
   }) && input.installments.every((part, index) => {
     const stored = sale.installments[index];
     return stored.paymentMethod === part.paymentMethod && stored.amount === part.amount &&
@@ -153,6 +209,9 @@ export function serverFieldId(path: string, keys: { itemKeys: string[]; paymentK
   if (root === 'items') {
     const key = index === undefined ? undefined : keys.itemKeys[Number(index)];
     if (!key) return fieldIds.service;
+    if (field === 'inssRatePercent') return fieldIds.inssRate(key);
+    if (field === 'inssMaterialsAmount') return fieldIds.inssMaterials(key);
+    if (field === 'inssEquipmentAmount') return fieldIds.inssEquipment(key);
     return field === 'unitPrice' ? fieldIds.unitPrice(key) : field === 'discountAmount' ? fieldIds.discountAmount(key) : fieldIds.quantity(key);
   }
   if (root === 'installments') {

@@ -27,6 +27,7 @@ const emptyForm: FormState = {
   simplesNationalOption: '',
   simplesIbsCbsRegime: '',
   simplesTotalTaxPercent: '',
+  fatorRAnnex: '',
   nfseEnvironment: 'HOMOLOGATION',
 };
 
@@ -49,7 +50,8 @@ function toInput(form: FormState): CompanyInput {
     simplesNationalOption: optional('simplesNationalOption') as CompanyInput['simplesNationalOption'],
     simplesIbsCbsRegime: optional('simplesIbsCbsRegime') as CompanyInput['simplesIbsCbsRegime'],
     // Só a ME/EPP envia a alíquota; fora dela o PATCH parcial preserva o valor guardado (Spec Alíquota D8, RN8).
-    ...(form.simplesNationalOption === '3' ? { simplesTotalTaxPercent: optional('simplesTotalTaxPercent') } : {}),
+    // O anexo do Fator R também é só da ME/EPP e informativo (Spec Anexo IV D10); o servidor o zera fora dela.
+    ...(form.simplesNationalOption === '3' ? { simplesTotalTaxPercent: optional('simplesTotalTaxPercent'), fatorRAnnex: optional('fatorRAnnex') as CompanyInput['fatorRAnnex'] } : {}),
     nfseEnvironment: form.nfseEnvironment === 'PRODUCTION' ? 'PRODUCTION' : 'HOMOLOGATION',
   };
 }
@@ -265,6 +267,7 @@ export function CompanyPage({ user }: { user: User }) {
             {field('legalName', 'Razão social', { placeholder: 'Nome legal da empresa', wide: true })}
             {select('simplesNationalOption', 'Opção pelo Simples Nacional', [['1', '1 - Não optante'], ['2', '2 - MEI'], ['3', '3 - ME/EPP'], ['4', '4 - Optante pendente']])}
             {form.simplesNationalOption === '3' && field('simplesTotalTaxPercent', 'Alíquota do Simples Nacional (tributos aproximados)', { placeholder: '0,00', inputMode: 'decimal', hint: SIMPLES_TOTAL_TAX_HINT, wide: true })}
+            {form.simplesNationalOption === '3' && select('fatorRAnnex', 'Anexo atual dos serviços do Fator R', [['III', 'Anexo III'], ['V', 'Anexo V']], 'Use a calculadora do Fator R em Fiscal para conferir.')}
             {field('email', 'E-mail', { type: 'email', placeholder: 'contato@empresa.com.br' })}
             {field('accountingEmail', 'E-mail contabilidade', { type: 'email', placeholder: 'contabilidade@escritorio.com.br' })}
             {field('phone', 'Telefone / WhatsApp', { placeholder: '(00) 00000-0000' })}

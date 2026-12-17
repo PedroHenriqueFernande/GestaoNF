@@ -1,3 +1,4 @@
+import type { NfseWithholding } from './nfse-withholding.js';
 export type NfseIssue = { code: string; message: string; field: string; target: 'company' | 'customer' | 'service' | 'sale' | 'series' | 'integration'; severity: 'ERROR' | 'WARNING' };
 export type NfseParty = { name: string; taxId: string | null; email: string | null; street: string | null; number: string | null; district: string | null; cityName: string | null; cityIbgeCode: string | null; postalCode: string | null; stateCode: string | null; municipalRegistration?: string | null };
 /** Grupo IBSCBS da DPS (Spec IBS/CBS 6.3): cIndOp, CST derivado do cClassTrib e cClassTrib. */
@@ -9,6 +10,8 @@ export type NfseGroup = {
   items: Array<{ id: string; serviceId: string; name: string; quantity: string; unitPrice: string; grossAmount: string; discountAmount: string; totalAmount: string }>;
   /** Só com competência a partir de 2027 (D6). Snapshot antigo não tem a propriedade: ler como null. */
   ibsCbs?: NfseIbsCbs | null;
+  /** Retenções de ISS e INSS calculadas na prévia (Spec Anexo IV). Snapshot antigo não tem a propriedade: ler como null. */
+  withholding?: NfseWithholding | null;
 };
 export type NfseSnapshot = {
   schemaVersion: 1; saleId: string; saleVersion: number; orderCode: string; generatedAt: string; contractVersion: string;

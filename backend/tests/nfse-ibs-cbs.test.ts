@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as s from '@gestaonf/database/schema';
-import { checkIbsCbsItem, companyIbsCbsFinding, simplesAnnexFinding } from '../src/fiscal/nfse-ibs-cbs-rules.js';
+import { checkIbsCbsItem, companyIbsCbsFinding, IBS_CBS_PENDING_SERVICE_ITEMS, simplesAnnexFinding } from '../src/fiscal/nfse-ibs-cbs-rules.js';
 import { buildDps, hash, validateFiscalXml } from '../src/fiscal/nfse-contract.js';
 import { danfseContent } from '../src/fiscal/nfse-pdf.js';
 import { COMPETENCE, CITY, createConfirmedSale, inJob, sefinStub, createIsolatedDatabase, createWorld, enableProduction, fiscalServices, preserveFiscalEnv, restoreProduction, seedEmission, setMeEpp, type TestDb } from './nfse-fixtures.js';
@@ -80,11 +80,29 @@ describe('regras IBS/CBS (textos da Spec 9)', () => {
     expect(companyIbsCbsFinding('3', null)).toEqual({ code: 'IBS_CBS_REGIME_REQUIRED', message: 'Informe como a empresa apura o IBS e a CBS em Cadastros › Empresa. Notas com competência a partir de 01/01/2027 precisam dessa informação.' });
     expect(companyIbsCbsFinding('3', '2')).toEqual({ code: 'IBS_CBS_REGIME_UNSUPPORTED', message: 'O GestãoNF emite notas apenas para empresas que recolhem o IBS e a CBS pelo Simples Nacional (no DAS). Revise a apuração do IBS e da CBS em Cadastros › Empresa.' });
   });
-  it('RN10', () => {
-    expect(simplesAnnexFinding('13', 'Consultoria')?.message).toBe('Consultoria está na categoria do Anexo IV do Simples Nacional, que o GestãoNF ainda não atende.');
-    expect(simplesAnnexFinding('14', 'X')).not.toBeNull();
-    expect(simplesAnnexFinding('09', 'X')).toBeNull();
+});
+
+describe('itens pendentes do IBS/CBS (Spec Anexo IV D12, RN9)', () => {
+  const pending = 'ERROR:IBS_CBS_ITEM_PENDING:Limpeza é de limpeza e conservação e ainda não pode ser emitido com competência a partir de 01/01/2027: o GestãoNF aguarda a confirmação da classificação do IBS/CBS deste serviço na SEFIN.';
+  it('071001 e 071002 barrados mesmo com o par escolhido à mão, sem grupo', () => {
+    for (const nationalTaxCode of ['071001', '071002']) {
+      const result = checkIbsCbsItem(item({ serviceName: 'Limpeza', nationalTaxCode, nbsCode: '118031000', operationIndicatorCode: '100301', classCode: '000001' }));
+      expect(codes(result)).toContain(pending);
+      expect(result.group).toBeNull();
+    }
   });
+  it('a lista pendente é só 07.10', () => expect(IBS_CBS_PENDING_SERVICE_ITEMS).toEqual(['07.10']));
+  it('071301 não é afetado', () => expect(codes(checkIbsCbsItem(item({ nationalTaxCode: '071301' }))).some(c => c.includes('IBS_CBS_ITEM_PENDING'))).toBe(false));
+  it('as demais verificações continuam rodando junto', () => expect(codes(checkIbsCbsItem(item({ serviceName: 'Limpeza', nationalTaxCode: '071002', nbsCode: null, operationIndicatorCode: null, classCode: null }))).map(c => c.split(':')[1]))
+    .toEqual(expect.arrayContaining(['IBS_CBS_ITEM_PENDING', 'IBS_CBS_NBS_REQUIRED', 'IBS_CBS_CLASSIFICATION_REQUIRED'])));
+});
+
+describe('Anexo IV sem construção (Spec Anexo IV D1, RN1)', () => {
+  it('categoria 13 continua barrada com o texto de construção civil', () =>
+    expect(simplesAnnexFinding('13', 'Reforma')).toEqual({ code: 'SIMPLES_ANNEX_UNSUPPORTED',
+      message: 'Reforma está na categoria de construção civil do Anexo IV do Simples Nacional, que o GestãoNF não atende.' }));
+  it('categoria 14 não gera achado', () => expect(simplesAnnexFinding('14', 'Advocacia')).toBeNull());
+  it('categoria 09 não gera achado', () => expect(simplesAnnexFinding('09', 'X')).toBeNull());
 });
 
 const IBS_CBS_PAIR = { operationIndicatorCode: '100301', ibsCbsClassCode: '000001', ibsCbsSource: 'AUTO' as const };
@@ -185,11 +203,21 @@ describe('prévia de 2026 não muda (RN1, RN10, D18)', () => {
     const sale = await createConfirmedSale(db, world);
     const blocked = await fiscalServices(db, world).previews.create(world.company, world.owner, sale.id, randomUUID(), {});
     expect(blocked.issues).toContainEqual(expect.objectContaining({ code: 'SIMPLES_ANNEX_UNSUPPORTED', target: 'service', field: world.service.id, severity: 'ERROR',
-      message: 'Consultoria está na categoria do Anexo IV do Simples Nacional, que o GestãoNF ainda não atende.' }));
+      message: 'Consultoria está na categoria de construção civil do Anexo IV do Simples Nacional, que o GestãoNF não atende.' }));
     await db.update(s.services).set({ simplesActivityCode: '09' }).where(eq(s.services.id, world.service.id));
     const sale2 = await createConfirmedSale(db, world);
     const ok = await fiscalServices(db, world).previews.create(world.company, world.owner, sale2.id, randomUUID(), {});
     expect(issueCodes(ok)).not.toContain('SIMPLES_ANNEX_UNSUPPORTED');
+  });
+
+  it('categoria 14 (advocacia, 17.14) de ME/EPP com alíquota emite em 2026', async () => {
+    const world = await createWorld(db);
+    await setMeEpp(db, world, '6.00');
+    await db.update(s.services).set({ simplesActivityCode: '14', nationalTaxCode: '171401' }).where(eq(s.services.id, world.service.id));
+    const sale = await createConfirmedSale(db, world);
+    const preview = await fiscalServices(db, world).previews.create(world.company, world.owner, sale.id, randomUUID(), {});
+    expect(issueCodes(preview)).not.toContain('SIMPLES_ANNEX_UNSUPPORTED');
+    expect(preview.canEmit).toBe(true);
   });
 
   it('sem pendências novas, grupo sem IBS/CBS e a chave do grupo igual à de antes', async () => {

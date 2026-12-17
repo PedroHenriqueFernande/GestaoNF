@@ -16,6 +16,13 @@ const item = z.strictObject({
   discountAmount: money.default('0.00'),
   description: optionalText(2000),
   performedOn: date.nullable().optional(),
+  // Retenção de INSS do item (Spec Anexo IV RN13, RN14): ausente preserva; o valor retido é sempre calculado no servidor.
+  inssRatePercent: z.string().regex(/^(?:0|[1-9]\d?)(?:\.\d{1,4})?$/, 'Use o percentual de INSS com até 4 casas decimais.')
+    .refine((value) => Number(value) <= 11, 'O percentual de INSS vai de 0 a 11.').nullable().optional(),
+  inssMaterialsAmount: money.optional(),
+  inssEquipmentAmount: money.optional(),
+  inssHospitalCleaning: z.boolean().optional(),
+  inssContractItemized: z.boolean().optional(),
 });
 
 const installmentFields = {

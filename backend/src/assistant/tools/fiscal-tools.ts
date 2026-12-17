@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import type { CompaniesService } from '../../companies/companies.service.js';
 import { TAX_SUGGESTION_NOTICE, type FiscalService, type TaxRevisionRow } from '../../fiscal/fiscal.service.js';
+import { formatSimplesTotalTax } from '../../fiscal/simples-regime.js';
 import { brDate, brDateIn, NFSE_ENVIRONMENT_LABEL } from '../nero-format.js';
 import { optionalSearch, parseToolArgs, truncate } from './read-support.js';
 import type { ReadTool } from './types.js';
@@ -65,6 +66,8 @@ function revisionView(row: TaxRevisionRow | null) {
   if (!row) return null;
   return {
     vigenteDesde: brDate(row.effectiveFrom), iss: percent(row.issRatePercent), inss: percent(row.inssRatePercent),
+    // Spec Anexo IV D9/D15: alíquota do Simples do controle, no mesmo formato da empresa (duas casas).
+    aliquotaSimples: row.simplesTotalTaxPercent === null ? 'não informado' : formatSimplesTotalTax(row.simplesTotalTaxPercent),
     retencaoIssSugerida: row.issWithholdingSuggestion === null ? 'não informado' : row.issWithholdingSuggestion ? 'Sim' : 'Não',
     observacoes: row.notes ? truncate(row.notes, 200) : null,
   };

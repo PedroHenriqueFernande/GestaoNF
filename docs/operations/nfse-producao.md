@@ -67,7 +67,7 @@ Para o Simples (MEI e ME/EPP, Anexo III), o grupo IBSCBS passa a ser obrigatóri
 
 **Variáveis (uma por ambiente, lidas no início do processo):**
 - `NFSE_IBSCBS_HOMOLOGATION_ENABLED` e `NFSE_IBSCBS_PRODUCTION_ENABLED`, com `true` para ligar. Qualquer outro valor, ou ausente, é desligada. `.env.example` traz as duas com `false`.
-- Desligada: competência a partir de 2027 gera `COMPETENCE_2027_UNSUPPORTED` na prévia (as demais pendências do IBS/CBS continuam aparecendo) e nada muda para 2026, exceto o bloqueio das categorias 13 e 14 (Anexo IV, D12) e os dois avisos novos da prontidão (`IBS_CBS_REGIME`, `SERVICES_IBS_CBS`).
+- Desligada: competência a partir de 2027 gera `COMPETENCE_2027_UNSUPPORTED` na prévia (as demais pendências do IBS/CBS continuam aparecendo) e nada muda para 2026, exceto o bloqueio da categoria 13 (Anexo IV com construção civil; a 14 foi liberada pela funcionalidade "Anexo IV e Fator R", seção abaixo) e os dois avisos novos da prontidão (`IBS_CBS_REGIME`, `SERVICES_IBS_CBS`).
 - Ligada: a prévia aplica as regras do IBS/CBS e a DPS leva o grupo, no leiaute do ambiente (1.02 na homologação, 1.01 na produção).
 - Ligar ou desligar exige reiniciar API e worker.
 
@@ -104,6 +104,44 @@ Chaves de acesso das notas de homologação arquivadas (conferência no Portal N
 **Ainda por fazer (a partir de 01/01/2027):** T0.4 (competência 01/2027 sem o grupo, recusa esperada) e T0.5 (competência 01/2027 com o grupo, autorizada, DANFSe conferido). ME/EPP não foi testado (sem CNPJ e certificado ME/EPP): o comportamento continua inferido.
 
 **DANFSe:** lê CST, cClassTrib e finalidade pelo caminho de cada leiaute (1.02 em `trib/CST` e `infDPS/finNFSe`; 1.01 em `trib/gIBSCBS` e `IBSCBS/finNFSe`). "Valor líquido + IBS/CBS" é o `vTotNF` do XML e "Total do IBS/CBS" é `vIBSTot + vCBS` do XML, também para MEI (decisão do Pedro, 16/12). O documento não leva aviso.
+
+## Retenções e Anexo IV
+Spec: "GestãoNF - Anexo IV e Fator R - Spec" (seção 13). A funcionalidade libera a categoria 14 do Simples (Anexo IV sem construção civil), a retenção de ISS e de INSS na NFS-e de ME/EPP, serviços de local da prestação no município da empresa (vigilância, limpeza) e a calculadora do Fator R.
+
+**Sem flag e sem variável de ambiente:** o comportamento vale no deploy. **Reversão:** deploy da versão anterior; as notas já emitidas não mudam. A migration `0096_anexo_iv_fator_r` só acrescenta colunas e checks (journal idx 94; 0094 e 0095 ficam reservadas à RLS do CRM) e fica no banco numa reversão.
+
+**O que muda para os controles tributários existentes.** Antes, controle com `inss_rate_percent > 0` ou `iss_withholding_suggestion = true` bloqueava a prévia (`FEDERAL_TAX_UNSUPPORTED` e `WITHHOLDING_UNSUPPORTED`). Agora ele vale: a nota de ME/EPP sai com a retenção; MEI recebe `WITHHOLDING_MEI`; INSS fora da categoria 14 recebe `INSS_RETENTION_ANNEX_IV_ONLY`; cliente sem CNPJ e endereço completo recebe `WITHHOLDING_CUSTOMER_REQUIRED`.
+
+**Contagem prévia em produção (só com pedido explícito do Pedro).** Só leitura, no Neon (`PROD_US_DATABASE_URL` informada na execução), em transação `READ ONLY`, sem imprimir nomes nem CNPJs no log.
+
+**Atenção ao papel:** as tabelas têm RLS forçado (`FORCE ROW LEVEL SECURITY`) com políticas só para `gestaonf_app` e `gestaonf_system`. Um dono sem `BYPASSRLS` recebe **0 linhas, sem erro**, e isso pareceria "nenhuma empresa afetada". Rode a consulta com o papel `gestaonf_system` (ou confira antes que `SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user` dá `true`) e use o `SELECT count(*)` de sanidade abaixo: ele precisa dar **mais que zero**; se der zero, o papel não enxerga os dados e a contagem não vale.
+```sql
+BEGIN TRANSACTION READ ONLY;
+-- 0) Sanidade: precisa dar mais que zero, senão o papel não enxerga as linhas (RLS forçado).
+SELECT count(*) AS controles_visiveis FROM nfse_tax_profiles;
+-- 1) Controles ativos com alguma revisão que passa a valer (contagem conservadora: qualquer revisão, não só a vigente).
+SELECT p.company_id,
+       count(DISTINCT p.id) FILTER (WHERE r.inss_rate_percent > 0) AS controles_inss,
+       count(DISTINCT p.id) FILTER (WHERE r.iss_withholding_suggestion) AS controles_iss_retido
+FROM nfse_tax_profiles p JOIN nfse_tax_profile_revisions r ON r.profile_id = p.id AND r.company_id = p.company_id
+WHERE p.status = 'ACTIVE' AND (r.inss_rate_percent > 0 OR r.iss_withholding_suggestion)
+GROUP BY p.company_id;
+-- 2) Itens de venda com o snapshot congelado que, sem nota ativa, passariam a emitir com retenção (teto: conta também itens já emitidos).
+SELECT i.company_id, count(*) AS itens
+FROM sale_items i
+WHERE ((i.tax_snapshot->>'inssRatePercent')::numeric > 0 OR (i.tax_snapshot->>'issWithholdingSuggestion')::boolean)
+GROUP BY i.company_id;
+ROLLBACK;
+```
+O resultado (quantidade por empresa, em ids) vai para o Pedro antes do deploy, e a decisão de avisar alguém é dele. Para o número exato dos itens, cruzar com as notas ativas pelo mesmo critério de `saleFiscalState`.
+
+**Deploy:** na ordem segura do projeto (migration no Neon só com pedido do Pedro, depois backend, depois frontend). Depois do deploy do backend: uma prévia em homologação de uma venda ME/EPP com retenção (sem enviar) para conferir o aviso `WITHHOLDING_SUMMARY` e o XML gerado. Não há teste real na SEFIN: a empresa do Pedro é MEI.
+
+**Prévias abertas no deploy.** O hash da prévia passou a incluir o grupo `withholding`. Prévias geradas antes do deploy e ainda não emitidas caem em "Os cadastros mudaram. Gere outra prévia." ao emitir. Basta abrir a prévia de novo. A chave do grupo das notas de 2026 sem retenção não muda.
+
+**Recusas da SEFIN.** E0655 e E0657 (o município não prevê a retenção do ISS para o serviço ou o tomador) viram a mensagem "A SEFIN recusou a retenção do ISS: o município não prevê retenção para este serviço ou este cliente. Nada foi emitido. Revise a Retenção do ISS no controle tributário do serviço e emita de novo.", com o detalhe da SEFIN na linha seguinte. A DPS fica `REJECTED` e cada tentativa usa um número novo. A solução da pessoa é mudar a Retenção do ISS do controle para "Sugerir sem retenção".
+
+**07.10 (limpeza e conservação).** Emite com competência até 31/12/2026. A partir de 01/01/2027 a prévia barra com `IBS_CBS_ITEM_PENDING` até o teste em homologação (pendência P-5 da Spec): depois dele, tirar `'07.10'` de `IBS_CBS_PENDING_SERVICE_ITEMS` em `backend/src/fiscal/nfse-ibs-cbs-rules.ts` e atualizar a ajuda (`servicos.md` e `emitir-nfse.md`).
 
 ## Chave dos certificados
 - O que protege: `FISCAL_CERTIFICATE_ENCRYPTION_KEY` (32 bytes em base64) cifra os certificados A1 das empresas no banco. `FISCAL_CERTIFICATE_ENCRYPTION_KEY_ID` identifica a chave em uso (padrão `v1`).

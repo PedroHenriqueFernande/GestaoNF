@@ -61,11 +61,12 @@ queryClient.setQueryDefaults(['companies'], { refetchOnWindowFocus: true });
 /** `/nilo` é o endereço antigo do Nero: preserva a empresa pedida (`?empresa=`). */
 function NiloRedirect() { return <Navigate to={`/nero${useLocation().search}`} replace />; }
 
-type GatePage = ScreenId | 'no-access' | 'home' | 'plans' | 'payment';
+/** `fiscal-fator-r` é uma aba da área Fiscal, aberta pela permissão de `fiscal-tax` (Spec Anexo IV §11). */
+type GatePage = ScreenId | 'no-access' | 'home' | 'plans' | 'payment' | 'fiscal-fator-r';
 
 function SessionGate({ page }: { page: GatePage }) {
   const location = useLocation();
-  useEffect(() => { document.title = `GestãoNF · ${page === 'profile' ? 'Meu perfil' : page === 'plans' ? 'Planos' : page === 'payment' ? 'Pagamento' : page === 'settings' ? 'Configurações' : page === 'fiscal-series' ? 'Séries fiscais' : page === 'fiscal-tax' ? 'Tributação' : page === 'fiscal-xml' ? 'Envio de XML' : page === 'services' ? 'Serviços' : page === 'company' ? 'Empresa' : page === 'sales' ? 'Portal de Serviços' : page === 'finance' ? 'Financeiro' : page === 'reports' ? 'Relatórios' : page === 'crm' ? 'CRM' : page === 'agenda' ? 'Agenda' : page === 'proposals' ? 'Propostas' : page === 'forms' ? 'Formulários' : page === 'nero' ? 'Nero' : page === 'no-access' ? 'Sem acesso' : page === 'users' ? 'Usuários' : 'Clientes'}`; }, [page]);
+  useEffect(() => { document.title = `GestãoNF · ${page === 'profile' ? 'Meu perfil' : page === 'plans' ? 'Planos' : page === 'payment' ? 'Pagamento' : page === 'settings' ? 'Configurações' : page === 'fiscal-series' ? 'Séries fiscais' : page === 'fiscal-tax' ? 'Tributação' : page === 'fiscal-fator-r' ? 'Fator R' : page === 'fiscal-xml' ? 'Envio de XML' : page === 'services' ? 'Serviços' : page === 'company' ? 'Empresa' : page === 'sales' ? 'Portal de Serviços' : page === 'finance' ? 'Financeiro' : page === 'reports' ? 'Relatórios' : page === 'crm' ? 'CRM' : page === 'agenda' ? 'Agenda' : page === 'proposals' ? 'Propostas' : page === 'forms' ? 'Formulários' : page === 'nero' ? 'Nero' : page === 'no-access' ? 'Sem acesso' : page === 'users' ? 'Usuários' : 'Clientes'}`; }, [page]);
   const session = useQuery({ queryKey: ['me'], queryFn: api.me });
   const companies = useQuery({ queryKey: ['companies'], queryFn: api.companies, enabled: session.isSuccess, refetchOnWindowFocus: true, refetchInterval: 15 * 60_000 });
   // Sem empresa, o destino depende dos planos (Spec 12.1); com empresas, a lista basta.
@@ -88,10 +89,11 @@ function SessionGate({ page }: { page: GatePage }) {
     ? <PlansPage user={session.data} companies={companies.data} /> : <PaymentPage user={session.data} companies={companies.data} />}</Suspense>;
   if (companies.data.length > 0 && page !== 'no-access') {
     const canOpen = (screen: ScreenId) => anyCompanyCanOpen(companies.data, screen);
-    if (page === 'home' || !canOpen(page)) return <Navigate to={landingPath(canOpen)} replace />;
+    const screen = page === 'fiscal-fator-r' ? 'fiscal-tax' : page;
+    if (screen === 'home' || !canOpen(screen)) return <Navigate to={landingPath(canOpen)} replace />;
   }
   return <Suspense fallback={<div className="startup"><Brand /><div className="loading-line" /><p>Carregando sua área de trabalho...</p></div>}>
-    {page === 'settings' ? <SettingsPage user={session.data} /> : page === 'fiscal-series' || page === 'fiscal-tax' ? <FiscalPage user={session.data} mode={page === 'fiscal-series' ? 'series' : 'tax'} /> : page === 'fiscal-xml' ? <XmlDeliveryPage user={session.data} /> : page === 'services' ? <ServicesPage user={session.data} /> : page === 'company' ? <CompanyPage user={session.data} /> : page === 'sales' ? <SalesPage user={session.data} /> : page === 'finance' ? <FinancePage user={session.data} /> : page === 'reports' ? <ReportsPage user={session.data} /> : page === 'crm' ? <CrmPage user={session.data} /> : page === 'agenda' ? <AgendaPage user={session.data} /> : page === 'proposals' ? <ProposalsPage user={session.data} /> : page === 'forms' ? <FormsPage user={session.data} /> : page === 'no-access' ? <NoAccessPage user={session.data} /> : page === 'nero' ? <NiloPage user={session.data} /> : page === 'users' ? <UsersPage user={session.data} /> : <CustomersPage user={session.data} />}
+    {page === 'settings' ? <SettingsPage user={session.data} /> : page === 'fiscal-series' || page === 'fiscal-tax' || page === 'fiscal-fator-r' ? <FiscalPage user={session.data} mode={page === 'fiscal-series' ? 'series' : page === 'fiscal-tax' ? 'tax' : 'fator-r'} /> : page === 'fiscal-xml' ? <XmlDeliveryPage user={session.data} /> : page === 'services' ? <ServicesPage user={session.data} /> : page === 'company' ? <CompanyPage user={session.data} /> : page === 'sales' ? <SalesPage user={session.data} /> : page === 'finance' ? <FinancePage user={session.data} /> : page === 'reports' ? <ReportsPage user={session.data} /> : page === 'crm' ? <CrmPage user={session.data} /> : page === 'agenda' ? <AgendaPage user={session.data} /> : page === 'proposals' ? <ProposalsPage user={session.data} /> : page === 'forms' ? <FormsPage user={session.data} /> : page === 'no-access' ? <NoAccessPage user={session.data} /> : page === 'nero' ? <NiloPage user={session.data} /> : page === 'users' ? <UsersPage user={session.data} /> : <CustomersPage user={session.data} />}
   </Suspense>;
 }
 
@@ -113,6 +115,7 @@ const router = createBrowserRouter(createRoutesFromElements(
     <Route path="/fiscal" element={<Navigate to="/fiscal/series" replace />} />
     <Route path="/fiscal/series" element={<SessionGate page="fiscal-series" />} />
     <Route path="/fiscal/tributacao" element={<SessionGate page="fiscal-tax" />} />
+    <Route path="/fiscal/fator-r" element={<SessionGate page="fiscal-fator-r" />} />
     <Route path="/envioxml" element={<SessionGate page="fiscal-xml" />} />
     <Route path="/crm" element={<SessionGate page="crm" />} />
     <Route path="/agenda" element={<SessionGate page="agenda" />} />

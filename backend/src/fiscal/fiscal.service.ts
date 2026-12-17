@@ -16,10 +16,10 @@ function publicSeries(row: typeof nfseSeries.$inferSelect) {
   return { ...row, initialNumber: row.initialNumber.toString(), nextNumber: row.nextNumber.toString() };
 }
 
-function rateValues(input: Pick<AddTaxRevisionInput, 'issRatePercent' | 'inssRatePercent' | 'issWithholdingSuggestion' | 'notes'>) {
+function rateValues(input: Pick<AddTaxRevisionInput, 'issRatePercent' | 'inssRatePercent' | 'issWithholdingSuggestion' | 'simplesTotalTaxPercent' | 'notes'>) {
   return {
     issRatePercent: input.issRatePercent, inssRatePercent: input.inssRatePercent,
-    issWithholdingSuggestion: input.issWithholdingSuggestion, notes: input.notes,
+    issWithholdingSuggestion: input.issWithholdingSuggestion, simplesTotalTaxPercent: input.simplesTotalTaxPercent ?? null, notes: input.notes,
   };
 }
 
@@ -287,7 +287,9 @@ export class FiscalService {
     const revision = match.revision;
     return { revisionId: revision.id, snapshot: { profileId: match.profile.id, profileName: match.profile.name,
       effectiveFrom: revision.effectiveFrom, issRatePercent: revision.issRatePercent,
-      inssRatePercent: revision.inssRatePercent, issWithholdingSuggestion: revision.issWithholdingSuggestion } };
+      inssRatePercent: revision.inssRatePercent, issWithholdingSuggestion: revision.issWithholdingSuggestion,
+      // Só quando preenchido: a chave do grupo (hash do taxSnapshot) das notas sem este campo não muda (Spec Anexo IV, desvio 3).
+      ...(revision.simplesTotalTaxPercent ? { simplesTotalTaxPercent: revision.simplesTotalTaxPercent } : {}) } };
   }
 
   async previewTax(companyId: string, items: Array<{ serviceId: string; taxProfileId?: string | null }>, competence: string, municipality?: string | null) {

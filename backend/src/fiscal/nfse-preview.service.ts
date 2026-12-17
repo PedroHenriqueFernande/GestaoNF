@@ -13,6 +13,7 @@ import type { NfsePreviewInput } from './nfse.schemas.js';
 import type { NfseGroup, NfseIbsCbs, NfseIssue, NfseParty, NfsePreview, NfseSnapshot } from './nfse.types.js';
 import { CertificateService } from './certificate.service.js';
 import { saleFiscalState } from './sale-fiscal-state.js';
+import { brl, checkWithholding, inssDescriptionLine, isCustomerAddressComplete } from './nfse-withholding.js';
 import { SPECIAL_TAX_REGIME, resolveSimplesTotalTax, simplesTaxationRegimeFor } from './simples-regime.js';
 
 type Db = DatabaseService['db'] | Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
@@ -91,13 +92,20 @@ export class NfsePreviewService {
       if (!code) add('SERVICE_CODE_REQUIRED', `Informe a classificação nacional de ${item.serviceNameSnapshot}.`, item.serviceId, 'service');
       const official = code ? officialService(code) : undefined;
       if (code && !official) add('SERVICE_CODE_INVALID', `O código nacional de ${item.serviceNameSnapshot} não consta na tabela oficial desta versão.`, item.serviceId, 'service');
-      if (official && (official.specificGroup !== '-' || official.incidenceAt !== 'PROVIDER')) add('SPECIAL_SERVICE_UNSUPPORTED', `${item.serviceNameSnapshot} exige informações ou regra de incidência específicas ainda não disponíveis nesta emissão.`, item.serviceId, 'service');
+      // D2: local da prestação só no município da empresa; outro município cai em SERVICE_CITY_UNSUPPORTED logo abaixo.
+      if (official && (official.specificGroup !== '-' || !['PROVIDER', 'PERFORMANCE'].includes(official.incidenceAt))) add('SPECIAL_SERVICE_UNSUPPORTED', `${item.serviceNameSnapshot} exige informações ou regra de incidência específicas ainda não disponíveis nesta emissão.`, item.serviceId, 'service');
       if (nbs && !isOfficialNbsCode(nbs)) add('NBS_CODE_INVALID', `O código NBS de ${item.serviceNameSnapshot} não consta na tabela oficial desta versão.`, item.serviceId, 'service');
       if (city !== company.cityIbgeCode) add('SERVICE_CITY_UNSUPPORTED', 'A primeira versão atende prestação no município da empresa. A incidência em outro município precisa de validação específica.', 'municipalityIbgeCode', 'sale');
       const tax = item.taxSnapshot;
-      if (tax?.issWithholdingSuggestion) add('WITHHOLDING_UNSUPPORTED', `A regra de ${item.serviceNameSnapshot} sugere retenção. Esta operação precisa do fluxo de retenções.`, item.serviceId, 'service');
-      // D18: só o INSS barra (retenção de 11% ainda sem fluxo). PIS, COFINS, CSLL e IR não existem mais.
-      if (Number(tax?.inssRatePercent ?? 0) > 0) add('FEDERAL_TAX_UNSUPPORTED', `Confira a regra de ${item.serviceNameSnapshot}: os tributos federais destacados precisam de um cenário específico.`, item.serviceId, 'service');
+      // Retenções (Spec Anexo IV): o módulo puro é a fonte única das regras e do dinheiro; aqui só se traduz em achados e no grupo.
+      const withholdingCheck = checkWithholding({
+        serviceName: item.serviceNameSnapshot, simplesOption: company.simplesNationalOption, simplesActivityCode: service.simplesActivityCode,
+        nationalTaxCode: code, grossAmount: item.grossAmount, discountAmount: item.discountAmount, tax, sale: item,
+        customer: { kind: customer.kind, taxId: customer.taxId, addressComplete: isCustomerAddressComplete(recipient) },
+      });
+      for (const f of withholdingCheck.findings) addOnce(f.code, f.message, item.serviceId, f.target);
+      const est = withholdingCheck.estimate;
+      if (est) addOnce('WITHHOLDING_SUMMARY', `Retenções desta nota: INSS ${brl(est.inssAmount)} e ISS ${brl(est.issAmount)}. Valor estimado que o cliente vai pagar: ${brl(est.estimatedNet)}. Se precisar, ajuste as parcelas da venda.`, item.serviceId, 'sale', 'WARNING');
       const annex = simplesAnnexFinding(service.simplesActivityCode, item.serviceNameSnapshot);
       if (annex) addOnce(annex.code, annex.message, item.serviceId, 'service');
       let ibsCbs: NfseIbsCbs | null = null;
@@ -115,13 +123,18 @@ export class NfsePreviewService {
         if (check.requiresCustomerAddress && !addressParts.every(Boolean)) addOnce('CUSTOMER_ADDRESS_REQUIRED', CUSTOMER_ADDRESS_REQUIRED_MESSAGE, 'street', 'customer');
         ibsCbs = check.group;
       }
-      // ibsCbs só entra no hash quando existe: a chave das notas de 2026 não muda.
-      const key = hash(JSON.stringify(ibsCbs ? [competence, city, code, nbs, munCode, tax, ibsCbs] : [competence, city, code, nbs, munCode, tax]));
+      // ibsCbs e withholding só entram no hash quando existem: a chave das notas de 2026 sem retenção não muda.
+      const keyParts: unknown[] = [competence, city, code, nbs, munCode, tax];
+      if (ibsCbs) keyParts.push(ibsCbs);
+      if (withholdingCheck.withholding) keyParts.push({ withholding: withholdingCheck.withholding });
+      const key = hash(JSON.stringify(keyParts));
       let group = groups.get(key);
       if (!group) {
-        group = { key, competence, municipalityIbgeCode: city, nationalTaxCode: code, nbsCode: nbs, municipalTaxCode: munCode, description: '', grossAmount: '0.00', discountAmount: '0.00', totalAmount: '0.00', ruleName: tax?.profileName ?? null, issWithholding: !!tax?.issWithholdingSuggestion, issRatePercent: tax?.issRatePercent ?? null, items: [], ibsCbs };
+        group = { key, competence, municipalityIbgeCode: city, nationalTaxCode: code, nbsCode: nbs, municipalTaxCode: munCode, description: '', grossAmount: '0.00', discountAmount: '0.00', totalAmount: '0.00', ruleName: tax?.profileName ?? null, issWithholding: !!tax?.issWithholdingSuggestion, issRatePercent: tax?.issRatePercent ?? null, items: [], ibsCbs, withholding: withholdingCheck.withholding };
         groups.set(key, group);
       }
+      // Invariante: a retenção é calculada por item e não se soma. Se a regra de um serviço por nota for relaxada, itens com retenção não podem se fundir.
+      if (withholdingCheck.withholding && group.items.length) addOnce('WITHHOLDING_MULTIPLE_ITEMS', 'A retenção de ISS ou INSS só vale para nota com um serviço. Separe os serviços em vendas diferentes.', 'items', 'sale');
       group.description += `${group.description ? '\n' : ''}${item.descriptionSnapshot || item.serviceNameSnapshot}`;
       group.grossAmount = amount(cents(group.grossAmount) + cents(item.grossAmount));
       group.discountAmount = amount(cents(group.discountAmount) + cents(item.discountAmount));
@@ -154,13 +167,17 @@ export class NfsePreviewService {
     }
     if (substitution && groups.size > 1) add('SUBSTITUTION_SINGLE_GROUP', 'A NFS-e substituta precisa ser uma única nota, mas os serviços atuais da venda têm classificações fiscais diferentes. Ajuste os serviços ou cancele a nota e emita novamente.', 'items', 'sale');
     if (groupedTotal !== (wholeSale ? cents(sale.totalAmount) : includedTotal)) add('SALE_TOTAL_MISMATCH', 'O total dos serviços não corresponde ao total da venda. Revise o pedido.', 'totalAmount', 'sale');
+    // D8: a discriminação de materiais e equipamentos que a Receita exige vai no fim da descrição, antes do limite de tamanho.
+    for (const g of groups.values()) if (g.withholding?.inss) g.description += `\n${inssDescriptionLine(g.withholding.inss)}`;
     for (const g of groups.values()) {
       if (g.description.length > 2000) add('DESCRIPTION_LENGTH', 'A descrição agrupada excede 2.000 caracteres. Revise os serviços.', 'description', 'sale');
       if (cents(g.totalAmount) <= 0n) add('VALUE_REQUIRED', 'O valor dos serviços da nota deve ser maior que zero.', 'totalAmount', 'sale');
     }
-    // D16: input da API > nota substituída (valor congelado ou, em DPS antiga, o input dela) > cadastro. Só ME/EPP.
+    // D16 e Spec Anexo IV D9: input da API > nota substituída (valor congelado ou, em DPS antiga, o input dela) > controle do item
+    // (uma nota tem um único serviço) > cadastro da empresa. Só ME/EPP.
     const simplesTotalTaxPercent = resolveSimplesTotalTax(company.simplesNationalOption,
-      [input.simplesTotalTaxPercent, before?.simplesTotalTaxPercent, before?.input?.simplesTotalTaxPercent, company.simplesTotalTaxPercent]);
+      [input.simplesTotalTaxPercent, before?.simplesTotalTaxPercent, before?.input?.simplesTotalTaxPercent,
+        ...included.map(({ item }) => item.taxSnapshot?.simplesTotalTaxPercent), company.simplesTotalTaxPercent]);
     if (company.simplesNationalOption === '3' && !simplesTotalTaxPercent) add('TOTAL_TAX_REQUIRED', 'Informe a Alíquota do Simples Nacional (tributos aproximados) no cadastro da empresa, em Cadastros › Empresa. Ela é diferente da alíquota do ISS.', 'simplesTotalTaxPercent', 'company');
     if (!cert) add('CERTIFICATE_MISSING', 'Cadastre o certificado A1 da empresa para poder emitir. A prévia pode ser consultada.', 'certificate', 'company', 'WARNING');
     const snapshot: NfseSnapshot = { schemaVersion: 1, saleId, saleVersion: sale.version, orderCode: sale.orderCode, generatedAt: new Date().toISOString(), contractVersion: definition.contractId ?? '',

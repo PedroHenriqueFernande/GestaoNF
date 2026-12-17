@@ -126,7 +126,9 @@ export class NfseProcessorService {
         }
         if (verdict === 'REJECTED') {
           const detail = errors ?? rawBodySummary(response.status, response.body);
-          const reason = codes.includes('E0050') ? withSefinDetail('SUBSTITUTION_DEADLINE', detail) : detail;
+          // E0655 e E0657: o município não prevê a retenção do ISS para este serviço ou tomador (D14, RN15).
+          const reason = codes.includes('E0050') ? withSefinDetail('SUBSTITUTION_DEADLINE', detail)
+            : codes.some(c => c === 'E0655' || c === 'E0657') ? withSefinDetail('ISS_WITHHOLDING_MUNICIPALITY', detail) : detail;
           await this.database.db.update(nfseDps).set({ status: 'REJECTED', lastError: reason, updatedAt: new Date() }).where(owns());
           await this.event(dps, 'REJECTED', reason);
           return 'DONE';

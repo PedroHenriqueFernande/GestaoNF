@@ -250,3 +250,14 @@
   .sales-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
   .sales-filters>.field{grid-column:1/-1}
 }
+/* Retenção de INSS do item (Spec Anexo IV §11): linha, painel Alterar (sem animação) e valores estimados do servidor. */
+.sale-inss{grid-column:1/-1;display:grid;gap:8px;padding-top:6px;color:var(--sale-muted);font-size:12px}
+.sale-inss__line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.sale-inss__line>span{color:var(--sale-ink);font-weight:650}
+.sale-inss__toggle{min-height:30px;padding:0 12px;border:1px solid #b3c0c8;border-radius:4px;background:var(--surface);color:var(--primary);font:inherit;font-weight:650;cursor:pointer}
+.sale-inss__toggle:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.sale-inss__panel{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:10px;border:1px solid var(--sale-border);border-radius:4px;background:var(--sale-soft)}
+.sale-inss__panel .sale-item-input span{display:block;color:var(--sale-muted);font-size:11px;font-weight:700}
+.sale-inss__checks{grid-column:1/-1;display:grid;gap:6px}.sale-inss__check{display:flex;align-items:center;gap:8px;color:var(--sale-ink)}
+.sale-inss__check input{width:auto;min-width:0;min-height:0}
+.sale-inss__summary{display:grid;gap:2px;margin:0;padding:0;list-style:none;color:var(--sale-ink)}.sale-inss__pending{margin:0}
+@media(max-width:740px){.sale-inss__panel{grid-template-columns:1fr}}
