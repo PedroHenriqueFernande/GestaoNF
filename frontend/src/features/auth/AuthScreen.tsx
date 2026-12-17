@@ -2,8 +2,7 @@ import { useEffect, useState } from 'react';
 import { LockKeyhole, ShieldCheck, Sparkles } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router';
 import { Brand } from '../../components/Brand';
-import heroImage from '../../assets/auth/nero-whatsapp.webp';
-import heroImageSmall from '../../assets/auth/nero-whatsapp-960.webp';
+import { AuthShowcase } from './AuthShowcase';
 import { ForgotPasswordForm } from './ForgotPasswordForm';
 import { LoginForm } from './LoginForm';
 import { RegisterForm } from './RegisterForm';
@@ -47,22 +46,13 @@ export function AuthScreen() {
     <main className="auth-layout">
       <section className="auth-visual" aria-label="Conheça o GestãoNF">
         <div className="auth-visual__brand"><Brand /></div>
-        <figure className="auth-visual__media">
-          <img
-            src={heroImage}
-            srcSet={`${heroImageSmall} 960w, ${heroImage} 1507w`}
-            sizes="(max-width: 960px) 100vw, 60vw"
-            width={1507}
-            height={940}
-            fetchPriority="high"
-            decoding="async"
-            alt="Empreendedor pede ao Nero, por áudio no WhatsApp, para lançar uma venda e emitir a nota fiscal; o Nero responde com a venda registrada e o PDF da NFS-e."
-          />
-        </figure>
-        <div className="auth-visual__caption">
-          <p className="auth-visual__eyebrow"><Sparkles size={14} aria-hidden="true" /> NERO · SEU ASSISTENTE NO WHATSAPP</p>
-          <h1>Venda, emita e gerencie.<br /><span>Sem perder tempo.</span></h1>
-          <p className="auth-visual__lead">Peça por mensagem ou áudio: o Nero lança a venda e emite a nota fiscal para você.</p>
+        <div className="auth-visual__body">
+          <div className="auth-visual__caption">
+            <p className="auth-visual__eyebrow"><Sparkles size={14} aria-hidden="true" /> NERO · SEU ASSISTENTE NO WHATSAPP</p>
+            <h1>Venda, emita e gerencie.<br /><span>Sem perder tempo.</span></h1>
+            <p className="auth-visual__lead">Peça por mensagem ou áudio: o Nero lança a venda e emite a nota fiscal para você.</p>
+          </div>
+          <AuthShowcase />
         </div>
       </section>
       <section className="auth-panel" aria-label="Acesso ao GestãoNF">

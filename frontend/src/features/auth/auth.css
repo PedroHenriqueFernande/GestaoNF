@@ -1,72 +1,45 @@
 /*
  * Tela de acesso (login/cadastro).
- * O fundo usa os tons da parede da própria foto (#e3dee1 → #eae8ea, amostrados nas bordas)
- * para que a imagem, com as bordas dissolvidas por máscara, pareça parte da página.
+ * O formulário é a tarefa principal e leva o maior contraste (cartão branco, botão primário).
+ * O painel da esquerda é secundário: fundo liso em tom claro da cor da marca, sem degradê,
+ * e uma prova do produto desenhada com os mesmos elementos do sistema (cartão, borda, primária).
  */
 .auth-layout {
-  --auth-wall: #e7e4e6;
-  --auth-wall-deep: #dfdadd;
-  --auth-paper: #f7f6f7;
-  --auth-gutter: clamp(28px, 4vw, 56px);
-  --auth-photo-ratio: 1.603; /* 1507 / 940 */
+  --auth-paper: #f5f7f8;
+  --auth-panel: #eaf1f4;
+  --auth-gutter: clamp(28px, 4vw, 64px);
+  --auth-ease: cubic-bezier(.2, .7, .2, 1);
 
   min-height: 100dvh;
   display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(440px, 1fr);
-  background:
-    radial-gradient(70% 60% at 32% 42%, #ecebee 0%, transparent 70%),
-    radial-gradient(60% 80% at 0% 100%, var(--auth-wall-deep) 0%, transparent 60%),
-    var(--auth-wall);
+  grid-template-columns: minmax(0, 1.3fr) minmax(440px, 1fr);
+  background: var(--auth-paper);
   color: var(--text);
 }
 
-/* ---------- Lado esquerdo: foto ---------- */
+/* ---------- Lado esquerdo: mensagem e prova ---------- */
 .auth-visual {
-  position: relative;
-  isolation: isolate;
-  min-height: 100dvh;
+  min-height: calc(100dvh - 28px);
+  margin: 14px 0 14px 14px;
   display: flex;
   flex-direction: column;
-  padding: 34px 0 44px;
-  overflow: hidden;
+  padding: 34px 0 40px;
+  border-radius: 14px;
+  background: var(--auth-panel);
 }
 
-.auth-visual__brand {
-  position: relative;
-  z-index: 2;
-  padding: 0 var(--auth-gutter);
-}
+.auth-visual__brand { padding: 0 var(--auth-gutter); }
 
-.auth-visual__media {
+.auth-visual__body {
   flex: 1;
-  min-height: 0;
-  margin: 0;
-  display: flex;
-  align-items: center;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 40px;
+  padding: 40px var(--auth-gutter) 0;
 }
 
-.auth-visual__media img {
-  display: block;
-  width: min(100%, calc((100dvh - 190px) * var(--auth-photo-ratio)));
-  height: auto;
-  /* Esquerda encosta na borda da tela; topo, base e direita se dissolvem no fundo. */
-  -webkit-mask-image:
-    linear-gradient(to right, #000 0%, #000 84%, transparent 100%),
-    linear-gradient(to bottom, transparent 0%, #000 10%, #000 70%, transparent 100%);
-  -webkit-mask-composite: source-in;
-  mask-image:
-    linear-gradient(to right, #000 0%, #000 84%, transparent 100%),
-    linear-gradient(to bottom, transparent 0%, #000 10%, #000 70%, transparent 100%);
-  mask-composite: intersect;
-}
-
-.auth-visual__caption {
-  position: relative;
-  z-index: 2;
-  max-width: 640px;
-  margin-top: clamp(-110px, -9vh, -40px);
-  padding: 0 var(--auth-gutter);
-}
+.auth-visual__caption { max-width: 520px; }
 
 .auth-visual__eyebrow {
   display: inline-flex;
@@ -82,22 +55,185 @@
 .auth-visual__caption h1 {
   margin: 0 0 12px;
   font-family: var(--display-font);
-  font-size: clamp(28px, 2.55vw, 44px);
+  font-size: clamp(30px, 2.6vw, 44px);
   font-weight: 700;
   line-height: 1.08;
   letter-spacing: -1.4px;
-  color: #1b252d;
+  color: #16232b;
 }
 
 .auth-visual__caption h1 span { color: var(--primary); }
 
 .auth-visual__lead {
-  max-width: 470px;
+  max-width: 440px;
   margin: 0;
   color: #56646d;
   font-size: 14.5px;
   line-height: 1.65;
 }
+
+/* ---------- Conversa com o Nero (mesma linguagem dos cartões do sistema) ---------- */
+.showcase {
+  width: min(100%, 400px);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgb(16 42 54 / 4%), 0 18px 40px -26px rgb(16 42 54 / 22%);
+}
+
+.showcase__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid #edf1f3;
+}
+
+.showcase__head strong { display: block; font-size: 13px; font-weight: 700; color: var(--text); }
+.showcase__head small { display: block; font-size: 11px; color: var(--muted); }
+
+.showcase__avatar {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--primary-light);
+  color: var(--primary);
+}
+
+.showcase__thread {
+  display: grid;
+  padding: 16px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.showcase__msg { border-radius: 10px; }
+
+.showcase__msg--out {
+  justify-self: end;
+  width: 250px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 11px 8px 8px;
+  border-bottom-right-radius: 3px;
+  background: var(--primary-light);
+}
+
+.showcase__play {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding-left: 2px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+}
+
+.showcase__wave {
+  flex: 1;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.showcase__wave b {
+  flex: 1;
+  height: calc(var(--h) * 100%);
+  min-height: 3px;
+  border-radius: 1px;
+  background: #8dbccb;
+}
+
+.showcase__time { font-size: 10.5px; color: #5d7983; font-variant-numeric: tabular-nums; }
+
+.showcase__transcript {
+  justify-self: end;
+  width: 250px;
+  margin: 5px 0 12px;
+  color: #7d8b93;
+  font-size: 11px;
+  font-style: italic;
+}
+
+.showcase__reply { position: relative; justify-self: start; width: 300px; }
+
+.showcase__typing {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  gap: 4px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  border-bottom-left-radius: 3px;
+  background: #f1f4f6;
+  opacity: 0;
+}
+
+.showcase__typing b { width: 5px; height: 5px; border-radius: 50%; background: #9aa8af; }
+
+.showcase__msg--in {
+  padding: 10px 10px 7px 12px;
+  border-bottom-left-radius: 3px;
+  background: #f1f4f6;
+  color: #24323a;
+}
+
+.showcase__msg--in p { margin: 0; }
+
+.showcase__doc {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 8px 10px 8px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.showcase__doc-icon {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: #fbeceb;
+  color: #c8423c;
+}
+
+.showcase__doc-text { min-width: 0; }
+.showcase__doc-text strong { display: block; font-size: 12px; font-weight: 650; white-space: nowrap; }
+.showcase__doc-text small { display: block; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.showcase__badge {
+  margin-left: auto;
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: #e8f5ed;
+  color: var(--success);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.showcase__meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  margin-top: 5px;
+  font-size: 10px;
+  color: #8a979e;
+}
+
+.showcase__meta svg { color: var(--primary); }
 
 /* ---------- Lado direito: formulário ---------- */
 .auth-panel {
@@ -111,30 +247,17 @@
   padding: 48px clamp(24px, 4vw, 64px) 64px;
 }
 
-/* Transição suave da parede da foto para um tom mais claro, sem linha de divisão. */
-.auth-panel::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--auth-paper) 70%, transparent) 38%, var(--auth-paper) 100%);
-  pointer-events: none;
-}
-
 .auth-panel__brand { display: none; }
 
-/* Mesmo vidro claro dos balões de conversa da foto. */
 .auth-card {
   width: min(100%, 420px);
   padding: 36px;
-  background: color-mix(in srgb, #fff 88%, transparent);
-  border: 1px solid color-mix(in srgb, #fff 70%, var(--border));
+  background: #fff;
+  border: 1px solid var(--border);
   border-radius: 12px;
   box-shadow:
     0 1px 2px rgb(18 44 56 / 4%),
     0 28px 56px -28px rgb(18 44 56 / 22%);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
 }
 
 .auth-card__icon {
@@ -212,57 +335,61 @@
   font-size: 10.5px;
 }
 
-/* ---------- Entrada ---------- */
-@keyframes auth-photo-in {
-  from { opacity: 0; transform: scale(1.025); }
+/* ---------- Entrada ----------
+ * Uma única sequência curta e suave, sem nada em loop (movimento contínuo disputa atenção com o formulário):
+ * texto → cartão → áudio → "digitando" → resposta com a nota. Sem animação, tudo aparece no estado final.
+ */
+@keyframes auth-rise {
+  from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: none; }
 }
 
-@keyframes auth-rise {
-  from { opacity: 0; transform: translateY(12px); }
-  to { opacity: 1; transform: none; }
+@keyframes auth-typing {
+  0%, 100% { opacity: 0; }
+  12%, 85% { opacity: 1; }
+}
+
+@keyframes auth-dot {
+  0%, 60%, 100% { opacity: .45; }
+  30% { opacity: 1; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .auth-visual__media img { animation: auth-photo-in 1100ms cubic-bezier(.2, .7, .2, 1) both; transform-origin: 30% 50%; }
-  .auth-visual__caption > * { animation: auth-rise 600ms cubic-bezier(.2, .7, .2, 1) both; }
-  .auth-visual__caption > :nth-child(1) { animation-delay: 380ms; }
-  .auth-visual__caption > :nth-child(2) { animation-delay: 460ms; }
-  .auth-visual__caption > :nth-child(3) { animation-delay: 540ms; }
-  .auth-card { animation: auth-rise 600ms 160ms cubic-bezier(.2, .7, .2, 1) both; }
+  .auth-visual__caption > * { animation: auth-rise 500ms var(--auth-ease) both; }
+  .auth-visual__caption > :nth-child(1) { animation-delay: 100ms; }
+  .auth-visual__caption > :nth-child(2) { animation-delay: 160ms; }
+  .auth-visual__caption > :nth-child(3) { animation-delay: 220ms; }
+  .auth-card { animation: auth-rise 500ms 80ms var(--auth-ease) both; }
+
+  .showcase { animation: auth-rise 500ms 320ms var(--auth-ease) both; }
+  .showcase__msg--out, .showcase__transcript { animation: auth-rise 400ms 700ms var(--auth-ease) both; }
+  .showcase__typing { animation: auth-typing 900ms 1150ms linear both; }
+  .showcase__typing b { animation: auth-dot 900ms ease-in-out infinite; }
+  .showcase__typing b:nth-child(2) { animation-delay: 150ms; }
+  .showcase__typing b:nth-child(3) { animation-delay: 300ms; }
+  .showcase__msg--in { animation: auth-rise 400ms 2000ms var(--auth-ease) both; }
 }
 
 /* ---------- Responsivo ---------- */
+/* Telas largas: painel e formulário dividem a tela ao meio, e a conversa recua um pouco à direita do texto,
+   criando uma diagonal de leitura da promessa à prova e daí ao formulário. */
+@media (min-width: 1440px) {
+  .auth-layout { grid-template-columns: minmax(0, 1fr) minmax(440px, 1fr); }
+  .showcase { width: 420px; margin-left: clamp(0px, 5vw, 96px); }
+}
+
 @media (max-width: 1180px) {
-  .auth-layout { grid-template-columns: minmax(0, 1.2fr) minmax(400px, 1fr); }
+  .auth-layout { grid-template-columns: minmax(0, 1.1fr) minmax(400px, 1fr); }
 }
 
 @media (max-width: 960px) {
   .auth-layout { grid-template-columns: minmax(0, 1fr); }
 
-  .auth-visual { min-height: 0; padding: 26px 0 0; }
+  .auth-visual { min-height: 0; margin: 12px 12px 0; padding: 26px 0 34px; }
 
-  .auth-visual__media { justify-content: center; }
-
-  .auth-visual__media img {
-    width: min(100%, 760px);
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 68%, transparent 100%);
-    mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 68%, transparent 100%);
-  }
-
-  .auth-visual__caption {
-    max-width: none;
-    margin-top: -48px;
-    text-align: center;
-  }
-
-  .auth-visual__lead { margin: 0 auto; }
+  .auth-visual__body { padding-top: 32px; gap: 32px; }
 
   .auth-panel { justify-content: flex-start; padding: 30px 20px 72px; }
-
-  .auth-panel::before {
-    background: linear-gradient(180deg, transparent 0%, var(--auth-paper) 45%);
-  }
 }
 
 @media (max-width: 600px) {
