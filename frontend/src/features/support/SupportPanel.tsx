@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, LifeBuoy, MessageCircleQuestion, RotateCcw, Send, X } from 'lucide-react';
+import { ArrowUp, ChevronRight, RotateCcw, X } from 'lucide-react';
 import { api, type Company, type SupportMessage } from '../../api/client';
 import { exportableReports } from '../reports/report-definitions';
 import { usePermissions } from '../permissions/usePermissions';
@@ -9,6 +9,7 @@ import { ReportPdfForm } from './ReportPdfForm';
 import { SupportBlocks } from './SupportBlocks';
 import { HelpArticleView, HelpTopics } from './SupportHelp';
 import { SupportText } from './SupportText';
+import ninaSprite from './nina-sprite.webp';
 
 type View = 'chat' | 'report' | 'topics' | { article: string };
 
@@ -88,26 +89,35 @@ export function SupportPanel({ companyId, userId, closing, onClose }: { companyI
   const prompt = (value: string) => { setView('chat'); if (aiEnabled && !send.isPending && !reset.isPending) send.mutate(value); };
   const shortcuts = (layout: 'list' | 'chips') => <QuickActions aiEnabled={aiEnabled} canReport={canReport} layout={layout} onReport={() => setView('report')} onTopics={() => setView('topics')} onPrompt={prompt} />;
 
-  return <aside id="support-panel" ref={panelRef} tabIndex={-1} onKeyDown={onKeyDown} className="support-panel" data-state={closing ? 'closed' : 'open'} role="dialog" aria-label="Ajuda do GestãoNF">
+  const subtitle = !assistant ? 'Ajuda do GestãoNF' : send.isPending ? 'digitando...' : aiEnabled ? 'Assistente virtual do GestãoNF' : 'Atalhos de ajuda';
+
+  // O painel é a fala da Nina: um balão cujo rabicho aponta para ela, no canto da tela.
+  return <aside id="support-panel" ref={panelRef} tabIndex={-1} onKeyDown={onKeyDown} className="support-panel" data-state={closing ? 'closed' : 'open'} role="dialog" aria-label="Nina, ajuda do GestãoNF">
+    <svg className="support-panel__tail" viewBox="0 0 34 22" aria-hidden="true" focusable="false">
+      <path className="support-panel__tail-fill" d="M0 0H34V2C31 9 31 15 33 21C23 18 13 11 6 2V0Z" />
+      <path className="support-panel__tail-line" d="M6 1.5C13 11 23 18 33 21C31 15 31 9 31 1.5" />
+    </svg>
     <header className="support-panel__header">
-      <span className="support-panel__mark" aria-hidden="true"><LifeBuoy size={20} /></span>
-      <div className="support-panel__title"><strong ref={titleRef} tabIndex={-1}>Ajuda do GestãoNF</strong><span>{!assistant ? 'Tópicos de ajuda' : aiEnabled ? 'Nina, assistente virtual' : 'Atalhos de ajuda'}</span></div>
+      <span className="support-panel__face" style={{ backgroundImage: `url(${ninaSprite})` }} aria-hidden="true" />
+      <div className="support-panel__title">
+        <strong ref={titleRef} tabIndex={-1}>Nina</strong>
+        <span>{subtitle}</span>
+      </div>
       <div className="support-panel__tools">
         {assistant && <button type="button" className="support-tool" aria-label="Nova conversa" title="Nova conversa" disabled={reset.isPending || send.isPending || !messages.length} onClick={() => reset.mutate()}><RotateCcw size={16} /></button>}
         <button type="button" className="support-tool" aria-label="Fechar ajuda" title="Fechar" onClick={onClose}><X size={18} /></button>
       </div>
     </header>
     <div className="support-sr" role="status" aria-live="polite">{announcement}</div>
-    {assistant && <div className="support-target"><span>Empresa: <strong>{activeName}</strong></span>{canSwitch && <button type="button" className="support-link" disabled={send.isPending || reset.isPending} onClick={() => { setChosen(null); setView('chat'); }}>Trocar empresa</button>}</div>}
+    {assistant && <div className="support-target"><span>Falando de <strong>{activeName}</strong></span>{canSwitch && <button type="button" className="support-link" disabled={send.isPending || reset.isPending} onClick={() => { setChosen(null); setView('chat'); }}>Trocar empresa</button>}</div>}
     {shown === 'report' && active ? <div className="support-body"><ReportPdfForm companyId={active} onBack={() => setView('chat')} /></div>
       : shown === 'topics' ? <div className="support-body"><HelpTopics userId={userId} companyId={active} onBack={assistant || needsTarget ? () => setView('chat') : undefined} onOpen={(id) => setView({ article: id })} /></div>
       : typeof shown === 'object' ? <div className="support-body"><HelpArticleView userId={userId} companyId={active} id={shown.article} onBack={() => setView('topics')} /></div>
       : needsTarget ? <div className="support-body support-target-choice">
         <div className="support-empty">
-          <span className="support-empty__icon" aria-hidden="true"><MessageCircleQuestion size={26} /></span>
           <h3>Em qual empresa?</h3>
-          <p>As conversas e ações do assistente pertencem a uma empresa. Escolha onde deseja continuar; a ajuda abaixo vale para todas.</p>
-          <ul>{assistantCompanies.map(item => <li key={item.id}><button type="button" className="support-topic" aria-label={`Conversar com o assistente em ${item.tradeName}`} onClick={() => setChosen(item.id)}><span>{item.tradeName}</span><ChevronRight size={15} aria-hidden="true" /></button></li>)}</ul>
+          <p>Cada conversa comigo fica guardada numa empresa. Escolha onde quer continuar; os guias abaixo valem para todas.</p>
+          <ul>{assistantCompanies.map(item => <li key={item.id}><button type="button" className="support-topic" aria-label={`Conversar com a Nina sobre ${item.tradeName}`} onClick={() => setChosen(item.id)}><span>{item.tradeName}</span><ChevronRight size={15} aria-hidden="true" /></button></li>)}</ul>
         </div>
         {shortcuts('list')}
       </div>
@@ -116,9 +126,8 @@ export function SupportPanel({ companyId, userId, closing, onClose }: { companyI
           {loading && <p className="support-muted">Carregando...</p>}
           {conversation.isError && <div className="support-notice support-notice--error" role="alert">Não foi possível carregar a conversa. <button type="button" className="support-link" onClick={() => conversation.refetch()}>Tentar novamente</button></div>}
           {empty && <div className="support-empty">
-            <span className="support-empty__icon" aria-hidden="true"><MessageCircleQuestion size={26} /></span>
-            <h3>Como posso ajudar?</h3>
-            <p>{aiEnabled ? 'Escreva sua dúvida ou use um atalho.' : 'Use um dos atalhos abaixo.'}</p>
+            <h3>Oi, eu sou a Nina.</h3>
+            <p>{aiEnabled ? 'Me conte sua dúvida sobre o GestãoNF ou comece por aqui:' : 'Comece por um destes caminhos:'}</p>
             {shortcuts('list')}
           </div>}
           {messages.map((message) => <div key={message.id} className={`support-message support-message--${message.role}`}>
@@ -126,17 +135,17 @@ export function SupportPanel({ companyId, userId, closing, onClose }: { companyI
           </div>)}
           {send.isPending && <>
             <div className="support-message support-message--user"><SupportText text={send.variables ?? ''} /></div>
-            <div className="support-message support-message--assistant support-typing" role="status" aria-label="Nina digitando"><span /><span /><span /></div>
+            <div className="support-message support-message--assistant support-typing" role="status" aria-label="Nina digitando"><i /><i /><i /></div>
           </>}
           {send.isError && <p className="support-notice support-notice--error" role="alert">{send.error.message}</p>}
           {reset.isError && <p className="support-notice support-notice--error" role="alert">{reset.error.message}</p>}
         </div>
         {!empty && !loading && shortcuts('chips')}
         <form className="support-input" onSubmit={submit}>
-          <textarea ref={inputRef} aria-label="Mensagem para o assistente" placeholder={aiEnabled ? 'Escreva sua dúvida...' : 'Chat com IA desativado'} disabled={!aiEnabled || send.isPending || reset.isPending}
+          <textarea ref={inputRef} aria-label="Mensagem para a Nina" placeholder={aiEnabled ? 'Escreva para a Nina...' : 'Conversa com a Nina desativada'} disabled={!aiEnabled || send.isPending || reset.isPending}
             maxLength={1000} rows={1} value={text} onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
-          <button className="button button--primary button--icon support-send" aria-label="Enviar" disabled={!aiEnabled || send.isPending || reset.isPending || !text.trim()}><Send size={16} /></button>
+          <button className="support-send" aria-label="Enviar" title="Enviar" disabled={!aiEnabled || send.isPending || reset.isPending || !text.trim()}><ArrowUp size={17} strokeWidth={2.4} /></button>
         </form>
       </>}
   </aside>;
