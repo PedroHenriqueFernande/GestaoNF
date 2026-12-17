@@ -294,7 +294,6 @@
   transition: background .16s, border-color .16s;
 }
 .workspace-nero:hover:not(:disabled) { border-color: #bfdfe8; background: #f7fbfc; }
-.workspace-nero.is-active { border-color: var(--primary); background: var(--primary-light); }
 .workspace-nero--disabled { cursor: not-allowed; opacity: .5; }
 .workspace-nero__icon {
   display: grid;
@@ -302,12 +301,10 @@
   width: 36px;
   height: 36px;
   flex: none;
+  overflow: hidden;
   border-radius: 8px;
-  background: transparent;
-  box-shadow: inset 0 0 0 1px #9fcfdc;
-  color: var(--primary);
 }
-.workspace-nero.is-active .workspace-nero__icon { background: var(--primary); box-shadow: none; color: #fff; }
+.workspace-nero__icon img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .workspace-nero__text { min-width: 0; }
 .workspace-nero__text strong { display: block; font-size: 14px; font-weight: 700; }
 .workspace-nero__text small { display: block; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }

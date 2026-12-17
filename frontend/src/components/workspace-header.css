@@ -9,7 +9,7 @@
   align-items: center;
   gap: 16px;
   height: var(--header-height);
-  padding: 0 40px;
+  padding: 0 20px 0 40px;
   background: var(--surface);
   border-bottom: 1px solid #e4e9ed;
 }

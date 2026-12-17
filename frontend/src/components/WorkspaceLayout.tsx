@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent, ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router';
-import { Bot, ChevronDown, ChevronLeft, ChevronRight, Menu, Plus, Settings, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Menu, Plus, Settings, X } from 'lucide-react';
 import { canOpenScreen, type ScreenGroup, type ScreenId, type ScreenViewer } from '@gestaonf/permissions';
 import type { Company, User } from '../api/client';
 import { UserAvatar } from './UserAvatar';
@@ -209,8 +209,8 @@ export function WorkspaceLayout({ user, companies, operationCompanyId, supportCo
 
         {showNero && <div className="workspace-sidebar__assistant">
           {onboarding
-            ? <button type="button" className="workspace-nero workspace-nero--disabled" disabled title="Cadastre uma empresa para liberar esta opção"><span className="workspace-nero__icon"><Bot size={19} aria-hidden="true" /></span><span className="workspace-nero__text"><strong>Nero</strong><small>Seu secretário no WhatsApp</small></span></button>
-            : <Link to="/nero" className={`workspace-nero${section === 'nero' ? ' is-active' : ''}`} aria-current={section === 'nero' ? 'page' : undefined} aria-label="Nero" title={isCollapsed ? 'Nero' : undefined} onClick={closeNavigation}><span className="workspace-nero__icon"><Bot size={19} aria-hidden="true" /></span><span className="workspace-nero__text"><strong>Nero</strong><small>Seu secretário no WhatsApp</small></span></Link>}
+            ? <button type="button" className="workspace-nero workspace-nero--disabled" disabled title="Cadastre uma empresa para liberar esta opção"><span className="workspace-nero__icon"><img src="/nero-avatar.png" alt="" width={36} height={36} /></span><span className="workspace-nero__text"><strong>Nero</strong><small>Seu secretário no WhatsApp</small></span></button>
+            : <Link to="/nero" className={`workspace-nero${section === 'nero' ? ' is-active' : ''}`} aria-current={section === 'nero' ? 'page' : undefined} aria-label="Nero" title={isCollapsed ? 'Nero' : undefined} onClick={closeNavigation}><span className="workspace-nero__icon"><img src="/nero-avatar.png" alt="" width={36} height={36} /></span><span className="workspace-nero__text"><strong>Nero</strong><small>Seu secretário no WhatsApp</small></span></Link>}
         </div>}
 
         <div className="workspace-sidebar__footer">

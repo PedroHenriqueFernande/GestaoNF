@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react';
 import { Link } from 'react-router';
 import { ChevronDown, CreditCard, LogOut, UserRound } from 'lucide-react';
 import type { User } from '../api/client';
+import { NeroPeek } from './NeroPeek';
 import { UserAvatar } from './UserAvatar';
 import { useDropdown } from './useDropdown';
 
@@ -25,6 +26,8 @@ export function UserMenu({ user, roleLabel, profileActive, onLogout, loggingOut 
       </span>
       <ChevronDown className="dropdown-chevron" size={17} strokeWidth={2.2} aria-hidden="true" />
     </button>
+
+    <NeroPeek />
 
     <div id="workspace-user-menu" ref={dropdown.panelRef} className={`dropdown-panel dropdown-panel--center header-user__panel${dropdown.open ? ' is-open' : ''}`} inert={!dropdown.open}>
       <div className="header-user__card">
